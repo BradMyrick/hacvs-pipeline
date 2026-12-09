@@ -1,4 +1,4 @@
-# HACVSP tools image — every version digest/sha256-pinned via docker/pins.env.
+# HACVSP tools image: every version digest/sha256-pinned via docker/pins.env.
 # syntax=docker/dockerfile:1.7
 # Build: docker compose --env-file docker/pins.env -f docker/compose.yaml build tools
 
@@ -11,6 +11,7 @@ ARG SOLC_SHA256=UNPINNED
 ARG FOUNDRY_VERSION=v1.9.0
 ARG FOUNDRYUP_SHA256=UNPINNED
 ARG SLITHER_VERSION=0.11.6
+ARG CRYTIC_COMPILE_VERSION=0.4.2
 ARG ADERYN_VERSION=0.6.8
 ARG ADERYN_SHA256=UNPINNED
 ARG ECHIDNA_VERSION=2.4.0
@@ -51,7 +52,7 @@ RUN set -eux; \
       -o /usr/local/bin/solc; \
     if [ "${SOLC_SHA256}" != "UNPINNED" ]; then \
       echo "${SOLC_SHA256}  /usr/local/bin/solc" | sha256sum -c -; \
-    else echo "!! WARN: solc artifact UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: solc artifact UNPINNED: run make pin"; fi; \
     chmod +x /usr/local/bin/solc; \
     solc --version
 
@@ -62,7 +63,7 @@ RUN set -eux; \
     curl -fsSL https://foundry.paradigm.xyz -o /tmp/foundryup.sh; \
     if [ "${FOUNDRYUP_SHA256}" != "UNPINNED" ]; then \
       echo "${FOUNDRYUP_SHA256}  /tmp/foundryup.sh" | sha256sum -c -; \
-    else echo "!! WARN: foundryup UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: foundryup UNPINNED: run make pin"; fi; \
     bash /tmp/foundryup.sh; \
     export PATH="/root/.foundry/bin:${PATH}"; \
     foundryup --install "${FOUNDRY_VERSION}"; \
@@ -75,7 +76,7 @@ RUN set -eux; \
     forge --version
 
 # --- Python tooling (isolated venvs: mythril's pinned legacy deps conflict
-#     with slither's modern dependency tree — each analyzer gets its own env) --
+#     with slither's modern dependency tree, so each analyzer gets its own env) --
 RUN set -eux; \
     python3 -m venv /opt/venv-slither; \
     /opt/venv-slither/bin/pip install --no-cache-dir "slither-analyzer==${SLITHER_VERSION}"; \
@@ -87,6 +88,15 @@ RUN set -eux; \
     ln -s /opt/venv-mythril/bin/mythril /usr/local/bin/mythril || true; \
     slither --version; myth version || true
 
+# --- crytic-compile (echidna 2.4.0 will not run without it, and it is medusa's
+#     other compilation platform. Its own venv and an explicit version, as the
+#     two analyzers above have) --
+RUN set -eux; \
+    python3 -m venv /opt/venv-crytic; \
+    /opt/venv-crytic/bin/pip install --no-cache-dir "crytic-compile==${CRYTIC_COMPILE_VERSION}"; \
+    ln -s /opt/venv-crytic/bin/crytic-compile /usr/local/bin/crytic-compile; \
+    crytic-compile --version
+
 # --- Node tooling (npm, version-pinned) ---------------------------------------
 RUN set -eux; \
     npm install -g "eth-scribble@${SCRIBBLE_VERSION}"; \
@@ -94,14 +104,14 @@ RUN set -eux; \
 
 # --- Prebuilt release binaries (sha256-pinned when frozen) ---------------------
 
-# Aderyn (prebuilt x86_64-linux tarball — no Rust toolchain in the supply chain)
+# Aderyn (prebuilt x86_64-linux tarball, no Rust toolchain in the supply chain)
 RUN set -eux; \
     curl -fsSL \
       "https://github.com/Cyfrin/aderyn/releases/download/aderyn-v${ADERYN_VERSION}/aderyn-x86_64-unknown-linux-gnu.tar.xz" \
       -o /tmp/aderyn.tar.xz; \
     if [ "${ADERYN_SHA256}" != "UNPINNED" ]; then \
       echo "${ADERYN_SHA256}  /tmp/aderyn.tar.xz" | sha256sum -c -; \
-    else echo "!! WARN: aderyn UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: aderyn UNPINNED: run make pin"; fi; \
     tar -xJf /tmp/aderyn.tar.xz -C /tmp; \
     install -m 0755 /tmp/aderyn-x86_64-unknown-linux-gnu/aderyn /usr/local/bin/aderyn; \
     aderyn --version
@@ -113,18 +123,18 @@ RUN set -eux; \
       -o /usr/local/bin/gambit; \
     if [ "${GAMBIT_SHA256}" != "UNPINNED" ]; then \
       echo "${GAMBIT_SHA256}  /usr/local/bin/gambit" | sha256sum -c -; \
-    else echo "!! WARN: gambit UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: gambit UNPINNED: run make pin"; fi; \
     chmod +x /usr/local/bin/gambit; \
     gambit --version || true
 
-# hevm (symbolic execution of forge tests; argotorg fork — halmos successor)
+# hevm (symbolic execution of forge tests; argotorg fork, halmos successor)
 RUN set -eux; \
     curl -fsSL \
       "https://github.com/argotorg/hevm/releases/download/release/${HEVM_VERSION}/hevm-x86_64-linux" \
       -o /usr/local/bin/hevm; \
     if [ "${HEVM_SHA256}" != "UNPINNED" ]; then \
       echo "${HEVM_SHA256}  /usr/local/bin/hevm" | sha256sum -c -; \
-    else echo "!! WARN: hevm UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: hevm UNPINNED: run make pin"; fi; \
     chmod +x /usr/local/bin/hevm; \
     hevm --help > /dev/null
 
@@ -135,7 +145,7 @@ RUN set -eux; \
       -o /tmp/echidna.tar.gz; \
     if [ "${ECHIDNA_SHA256}" != "UNPINNED" ]; then \
       echo "${ECHIDNA_SHA256}  /tmp/echidna.tar.gz" | sha256sum -c -; \
-    else echo "!! WARN: echidna UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: echidna UNPINNED: run make pin"; fi; \
     tar -xzf /tmp/echidna.tar.gz -C /tmp; \
     install -m 0755 /tmp/echidna /usr/local/bin/echidna; \
     echidna --version
@@ -147,7 +157,7 @@ RUN set -eux; \
       -o /tmp/medusa.tar.gz; \
     if [ "${MEDUSA_SHA256}" != "UNPINNED" ]; then \
       echo "${MEDUSA_SHA256}  /tmp/medusa.tar.gz" | sha256sum -c -; \
-    else echo "!! WARN: medusa UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: medusa UNPINNED: run make pin"; fi; \
     tar -xzf /tmp/medusa.tar.gz -C /tmp; \
     install -m 0755 /tmp/medusa /usr/local/bin/medusa; \
     medusa --help > /dev/null
@@ -159,7 +169,7 @@ RUN set -eux; \
       -o /usr/local/bin/cosign; \
     if [ "${COSIGN_SHA256}" != "UNPINNED" ]; then \
       echo "${COSIGN_SHA256}  /usr/local/bin/cosign" | sha256sum -c -; \
-    else echo "!! WARN: cosign UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: cosign UNPINNED: run make pin"; fi; \
     chmod +x /usr/local/bin/cosign; \
     cosign version
 
@@ -170,7 +180,7 @@ RUN set -eux; \
       -o /tmp/syft.tar.gz; \
     if [ "${SYFT_SHA256}" != "UNPINNED" ]; then \
       echo "${SYFT_SHA256}  /tmp/syft.tar.gz" | sha256sum -c -; \
-    else echo "!! WARN: syft UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: syft UNPINNED: run make pin"; fi; \
     tar -xzf /tmp/syft.tar.gz -C /tmp; \
     install -m 0755 /tmp/syft /usr/local/bin/syft; \
     syft version
@@ -182,7 +192,7 @@ RUN set -eux; \
       -o /tmp/trivy.tar.gz; \
     if [ "${TRIVY_SHA256}" != "UNPINNED" ]; then \
       echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c -; \
-    else echo "!! WARN: trivy UNPINNED — run make pin"; fi; \
+    else echo "!! WARN: trivy UNPINNED: run make pin"; fi; \
     tar -xzf /tmp/trivy.tar.gz -C /tmp; \
     install -m 0755 /tmp/trivy /usr/local/bin/trivy; \
     trivy --version

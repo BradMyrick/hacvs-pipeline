@@ -74,6 +74,7 @@ TOOL_PIN_VARS = {
     "solc": ["SOLC_VERSION", "SOLC_SHA256"],
     "foundry": ["FOUNDRY_VERSION"],
     "slither": ["SLITHER_VERSION"],
+    "crytic_compile": ["CRYTIC_COMPILE_VERSION"],
     "aderyn": ["ADERYN_VERSION"],
     "echidna": ["ECHIDNA_VERSION", "ECHIDNA_SHA256"],
     "medusa": ["MEDUSA_VERSION", "MEDUSA_SHA256"],
