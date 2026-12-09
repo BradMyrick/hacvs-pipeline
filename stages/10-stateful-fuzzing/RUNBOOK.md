@@ -8,8 +8,11 @@
 | Engine | Config | Spec targets |
 |---|---|---|
 | forge invariants | runs: `FOUNDRY_INVARIANT_RUNS=100000`; depth: `--invariant-depth 500` | handler-based stateful invariants |
-| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It needs `crytic-compile` on the PATH. A property function is named `echidna_...` unless the config sets `prefix`. | property functions |
+| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It needs `crytic-compile` on the PATH. | property functions named `property_...` |
 | Medusa 1.5.1 | `fuzz/medusa.json`. Its compilation platforms are `solc` and `crytic-compile`. | parallel stateful fuzzing, optimization |
+
+The scaffold's `fuzz/echidna.yaml` sets property mode and the prefix `property_`, which is also
+medusa's, so one set of property functions serves both engines.
 
 The scaffold's `fuzz/medusa.json` does not run as it ships: medusa 1.5.1 answers `compilation
 platform 'foundry' is unsupported`, and its `targetContracts` is empty.

@@ -32,7 +32,8 @@ get these files.
 
 | File | What was run | Exit |
 |---|---|---|
-| `assertion-as-shipped.txt`, `assertion-config.yaml` | the scaffold's config unchanged, on `EngineProbeSafe` | 0 |
+| `assertion-as-shipped.txt`, `assertion-config.yaml` | the scaffold's config as it shipped before it set a mode and a prefix, on `EngineProbeSafe` | 0 |
+| `scaffold-config.txt` | the scaffold's config as it ships now, on `EngineProbeSafe`, the contract medusa fuzzes | 0 |
 | `property-holds.txt`, `property-config.yaml` | property mode on `EngineProbeEchidnaSafe`: one property, which holds | 0 |
 | `property-breaks.txt` | property mode on `EngineProbeEchidna`: a property a fuzzer breaks | 1 |
 | `property-stopped-by-clock.txt`, `property-stopped-config.yaml` | `EngineProbeEchidnaSafe`, `timeout: 6`, `testLimit: 100000000` | 0 |
@@ -40,15 +41,19 @@ get these files.
 
 The command was `echidna <file> --contract <Contract> --config echidna.yaml --format json`.
 `property-config.yaml` is the scaffold's config with `testMode: property` and
-`testLimit: 1000000` in place of its `assertion` and `5000000`. The clock-stopped
+`testLimit: 1000000` in place of the `assertion` mode and `5000000` it shipped with then. The clock-stopped
 config has `testLimit: 100000000` and `timeout: 6` instead.
 
 ## What these runs settled about echidna 2.4.0
 
-- **Property functions are found by a prefix, and the scaffold's config names
-  none.** With no `prefix` in the config, echidna's default applies and a property
-  must be named `echidna_...`. A contract whose properties are named `property_...`
-  gets `No tests found in ABI` on stderr and writes nothing on stdout.
+- **Property functions are found by a prefix.** With no `prefix` in the config,
+  echidna's default applies and a property must be named `echidna_...`. A contract
+  whose properties are named `property_...` then gets `No tests found in ABI` on
+  stderr and writes nothing on stdout. The scaffold's config sets `prefix:
+  "property_"` now, which is medusa's prefix. `scaffold-config.txt` is that
+  config run on `EngineProbeSafe`: one `property_` function, held, 5000000 of
+  5000000 tests. With `property_` set, a contract with only `echidna_...`
+  properties gets `No tests found in ABI`.
 - **The scaffold's config ships assertion mode.** There the five tests of
   `EngineProbeSafe` are the compiler's inserted checks, all named "name".
 - **A campaign stopped by its time limit exits 0 and writes `success: true`.**

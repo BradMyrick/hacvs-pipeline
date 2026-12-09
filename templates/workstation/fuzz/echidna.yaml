@@ -1,11 +1,17 @@
 # HACVSP echidna config (Stage 10)
 coverage: true
-testMode: assertion
+# Property mode. echidna checks every function of the target contract whose
+# name starts with `prefix` and that returns bool. The Stage 10 gate accepts
+# property mode only: in assertion mode the tests are the compiler's inserted
+# checks and carry no name. `property_` is also the prefix medusa uses, so one
+# set of property functions serves both engines.
+testMode: property
+prefix: "property_"
 testLimit: 5000000
 shrinkLimit: 5000
 seqLen: 100
 deployer: "0x30000"
 sender: ["0x10000", "0x20000", "0x30000"]
-# OPERATOR: set the fuzzing target contract:
-# testMode: property   (for echidna-style property functions)
-# contractAddr: "TestContract"
+# OPERATOR: the target contract is `applicability.echidna_contract` in
+# engagement.json. Give it property functions: `property_<name>()` returning
+# bool.

@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 import support
-from hacvsp import solast
+from hacvsp import echidna, solast
 from hacvsp.gates import stage_10 as gate
 from support import evaluate, failed_ids
 from test_gates import forge_json, forge_text
@@ -407,6 +407,16 @@ class Stage10(support.FixtureCase):
         self.assertEqual((reached.ok, reached.blocking), (False, False))
         self.assertIn("1 assertion(s) were never reached: assertion at file: "
                       "../../src/EngineProbeEchidna.sol starting at line: 32", reached.detail)
+
+    def test_the_echidna_config_a_client_gets_is_one_the_gate_accepts(self):
+        """The scaffold's config as it ships, run by the real echidna 2.4.0 on
+        the contract medusa fuzzes: one property function, two engines."""
+        scaffold = (ROOT / "templates" / "workstation" / "fuzz" / "echidna.yaml").read_text()
+        self.assertEqual(echidna.parse_config(scaffold)["testMode"], "property")
+        verdict = self.verdict(engines=("forge", "echidna"), tools=(FORGE, ECHIDNA_TOOL),
+                               files={"echidna-report.txt": echidna_text("scaffold-config.txt"),
+                                      "echidna-config.yaml": scaffold})
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
 
     def test_a_falsified_property_is_no_go_and_is_named_from_the_log(self):
         """echidna's JSON says `success: true` in this capture. The property is
