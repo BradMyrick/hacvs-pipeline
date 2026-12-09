@@ -16,8 +16,15 @@ RESULTS = "invariant-results.ndjson"
 BUILD_INFO = "out/build-info/bi.json"
 HANDLERS = "build-info-handlers.json"
 FORGE = {"name": "forge", "exit": 0, "seconds": 1.0, "tolerated": False, "reason": ""}
+
+
+def medusa_text(name: str) -> str:
+    """A captured medusa report, as medusa wrote it to stdout."""
+    return (MEDUSA / name).read_text()
 CAMPAIGN = "InvariantTest.invariant_callsMatchNumber"
 ROOT = Path(__file__).resolve().parents[1]
+MEDUSA_TOOL = {"name": "medusa", "exit": 0, "seconds": 1.0, "tolerated": False, "reason": ""}
+MEDUSA = ROOT / "tests" / "fixtures" / "medusa-1.5.1"
 
 
 def campaigns(name, keep=None, edit=None) -> str:
@@ -43,10 +50,11 @@ def metric(result, suffix) -> str:
 
 class Stage10(support.FixtureCase):
     def verdict(self, results=None, build_info="build-info-invariant.json",
-                engines=("forge",), tools=(FORGE,), run=None, **engagement):
-        """`results` is the content of the results file. `build_info` is the
-        name of a captured build-info, or None for no build-info."""
-        files = {}
+                engines=("forge",), tools=(FORGE,), run=None, files=None, **engagement):
+        """`results` is the content of the forge results file. `build_info` is
+        the name of a captured build-info, or None for no build-info. `files`
+        holds any other artifact, by name."""
+        files = dict(files or {})
         if results is None:
             results = campaigns("results-invariant-100000.json")
         files[RESULTS] = results
@@ -243,21 +251,138 @@ class Stage10(support.FixtureCase):
                 self.assertIn("fuzz.forge.ran", failed_ids(verdict))
                 self.assertIn(said, self.text(verdict))
 
-    def test_an_engine_this_gate_cannot_read_is_no_go_by_name(self):
-        for declared in (("forge", "echidna"), ("forge", "medusa"), ("forge", "echidna", "medusa")):
+    def test_an_engine_this_gate_cannot_read_is_no_go_by_name_and_says_why(self):
+        """echidna 2.4.0 wrote nothing without crytic-compile, so none of its
+        output has been captured (tests/fixtures/echidna-2.4.0)."""
+        for declared in (("echidna",), ("forge", "echidna"), ("forge", "medusa", "echidna")):
             with self.subTest(declared=declared):
                 verdict = self.verdict(engines=declared)
                 self.assertEqual(verdict.decision(), "NO_GO")
                 self.assertIn("fuzz.engines.read", failed_ids(verdict))
-                unread = [e for e in declared if e != "forge"]
-                self.assertIn(f"declared and not read: {unread}. This evaluator has no reader for "
-                              "their reports", self.text(verdict))
+                self.assertIn("declared and not read: echidna: echidna 2.4.0 will not run without "
+                              "crytic-compile on the PATH", self.text(verdict))
 
     def test_the_intake_template_declares_engines_this_gate_cannot_read(self):
         template = json.loads((ROOT / "engagements" / "_template" / "engagement.json").read_text())
         self.assertEqual(template["applicability"]["fuzz_engines"], ["forge", "echidna", "medusa"])
         self.assertEqual(self.verdict(engines=template["applicability"]["fuzz_engines"]).decision(),
                          "NO_GO")
+
+    # ---- medusa, from its real reports (tests/fixtures/medusa-1.5.1) ----
+
+    def medusa(self, report="pass.txt", exit_code=0, engines=("forge", "medusa"), edit=None):
+        text = medusa_text(report)
+        if edit is not None:
+            text = edit(text)
+        tool = {"name": "medusa", "exit": exit_code, "seconds": 1.0, "tolerated": False, "reason": ""}
+        return self.verdict(engines=engines, tools=(FORGE, tool),
+                            files={"medusa-report.txt": text})
+
+    def test_a_real_medusa_campaign_is_read(self):
+        verdict = self.medusa()
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["engines"]["read"], ["forge", "medusa"])
+        self.assertEqual(verdict.details["medusa"], {
+            "tests": 4, "properties": 1, "passed": 4, "failed": 0, "calls": 160332,
+            "elapsed_s": 3})
+
+    def test_a_failed_medusa_test_is_no_go_and_names_it(self):
+        """The report has four [FAILED] lines: two from shrinking during the
+        run and two in the final block. Two tests failed."""
+        verdict = self.medusa("fail.txt", exit_code=7)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("fuzz.medusa.none_failed", failed_ids(verdict))
+        self.assertIn("2 medusa test(s) failed", self.text(verdict))
+        self.assertIn("Property Test: EngineProbe.property_flagIsNeverSeven()", self.text(verdict))
+        self.assertIn("Assertion Test: EngineProbe.trip(uint256)", self.text(verdict))
+        self.assertNotIn("fuzz.medusa.verdicts", failed_ids(verdict))
+        self.assertNotIn("fuzz.medusa.summary", failed_ids(verdict))
+
+    def test_a_medusa_campaign_stopped_by_its_clock_is_a_dry_run(self):
+        verdict = self.medusa("timeout.txt")
+        self.assertEqual(verdict.decision(), "DRY_RUN")
+        self.assertEqual(verdict.failures, [])
+        self.assertIn('medusa stopped before reaching its test limit', verdict.dry_run[0])
+
+    def test_a_medusa_campaign_with_no_property_is_no_go(self):
+        """A constant getter called 350104 times: medusa prints 1 test passed
+        and exits 0."""
+        verdict = self.medusa("nothing-to-test.txt")
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("fuzz.medusa.property", failed_ids(verdict))
+        self.assertIn("no property test among the 1 test(s) medusa ran", self.text(verdict))
+
+    def test_the_medusa_config_a_client_gets_cannot_run_and_the_gate_says_so(self):
+        for report, said in (("as-shipped.txt", "error Failed to compile target"),
+                             ("no-targets.txt", "error Failed to initialize the test chain")):
+            with self.subTest(report=report):
+                verdict = self.medusa(report, exit_code=6)
+                self.assertEqual(verdict.decision(), "NO_GO")
+                self.assertIn("fuzz.medusa.ran", failed_ids(verdict))
+                self.assertIn("fuzz.medusa.no_error", failed_ids(verdict))
+                self.assertIn(said, self.text(verdict))
+
+    def test_a_medusa_report_in_a_shape_this_reader_does_not_know_is_no_go(self):
+        def skipped(text):
+            return text + "\x1b[0m⇾ [SKIPPED] Property Test: EngineProbe.property_a()\n"
+        verdict = self.medusa(edit=skipped)
+        self.assertIn("fuzz.medusa.report", failed_ids(verdict))
+        self.assertIn("is about a test in a shape this reader does not know: [SKIPPED] Property "
+                      "Test: EngineProbe.property_a()", self.text(verdict))
+
+    def test_a_status_in_brackets_this_reader_does_not_know_is_no_go(self):
+        """A status this version does not have. If it is about a test, the test
+        rule refuses it; if not, this rule does. Neither is skipped."""
+        not_about_a_test = self.medusa(edit=lambda text: text + "⇾ [ERROR] worker crashed\n")
+        self.assertIn("fuzz.medusa.report", failed_ids(not_about_a_test))
+        self.assertIn("starts with a status in brackets this reader does not know: [ERROR] worker "
+                      "crashed", self.text(not_about_a_test))
+        about_a_test = self.medusa(edit=lambda text: text.replace(
+            "⇾ [NOT STARTED] Property Test:", "⇾ [SKIPPED] Property Test:", 1))
+        self.assertIn("is about a test in a shape this reader does not know: [SKIPPED] Property "
+                      "Test:", self.text(about_a_test))
+
+    def test_a_failed_line_that_is_not_about_a_test_is_no_go(self):
+        verdict = self.medusa(edit=lambda text: text + "⇾ [FAILED] something new\n")
+        self.assertIn("fuzz.medusa.none_failed", failed_ids(verdict))
+        self.assertIn("[FAILED] lines that are not about a test: [FAILED] something new",
+                      self.text(verdict))
+
+    def test_every_announced_medusa_test_needs_exactly_one_verdict(self):
+        def drop(text):
+            return text.replace("⇾ [PASSED] Assertion Test: EngineProbeSafe.total()", "")
+        verdict = self.medusa(edit=drop)
+        self.assertIn("fuzz.medusa.verdicts", failed_ids(verdict))
+        self.assertIn("1 test(s) medusa announced have no verdict, for example "
+                      "['Assertion Test: EngineProbeSafe.total()']", self.text(verdict))
+        self.assertIn("the summary line counts (4, 0) (passed, failed); the final verdicts "
+                      "count (3, 0)", self.text(verdict))
+        twice = self.medusa(edit=lambda text: text + "⇾ [PASSED] Assertion Test: EngineProbeSafe.total()\n")
+        self.assertIn("1 test(s) have more than one verdict", self.text(twice))
+
+    def test_a_summary_that_disagrees_with_the_verdicts_is_no_go(self):
+        def miscount(text):
+            return text.replace("Test summary: 4 test(s) passed, 0 test(s) failed",
+                                "Test summary: 9 test(s) passed, 0 test(s) failed")
+        verdict = self.medusa(edit=miscount)
+        self.assertIn("fuzz.medusa.summary", failed_ids(verdict))
+
+    def test_an_empty_or_unfinished_medusa_report_is_no_go(self):
+        empty = self.verdict(engines=("forge", "medusa"),
+                             tools=(FORGE, MEDUSA_TOOL), files={"medusa-report.txt": " \x1b[0m "})
+        self.assertIn("fuzz.medusa.report", failed_ids(empty))
+        self.assertIn("medusa-report.txt is empty: medusa wrote nothing", self.text(empty))
+        unfinished = self.medusa(edit=lambda text: "\n".join(
+            line for line in text.splitlines() if "Fuzzer stopped" not in line))
+        self.assertIn("fuzz.medusa.stopped", failed_ids(unfinished))
+
+    def test_medusa_must_have_run_and_exited_zero(self):
+        verdict = self.medusa(exit_code=7)
+        self.assertIn("fuzz.medusa.ran", failed_ids(verdict))
+        self.assertIn("medusa exited [7] on 1 of 1 call(s)", self.text(verdict))
+        missing = self.verdict(engines=("forge", "medusa"), tools=(FORGE,),
+                               files={"medusa-report.txt": medusa_text("pass.txt")})
+        self.assertIn("medusa did not run in this run", self.text(missing))
 
     def test_an_engine_that_ran_without_being_declared_is_no_go(self):
         """Otherwise what it found would sit in the run unjudged."""

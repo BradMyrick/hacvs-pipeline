@@ -1,0 +1,4 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/as-shipped/medusa.json[0m[0m
+⇾ Compiling targets with foundry
+error Failed to compile target
+‣ compilation platform 'foundry' is unsupported

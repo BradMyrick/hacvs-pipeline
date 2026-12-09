@@ -8,8 +8,11 @@
 | Engine | Config | Spec targets |
 |---|---|---|
 | forge invariants | runs: `FOUNDRY_INVARIANT_RUNS=100000`; depth: `--invariant-depth 500` | handler-based stateful invariants |
-| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json` | property functions |
-| Medusa 1.5.1 | `fuzz/medusa.json` | parallel stateful fuzzing, optimization |
+| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It will not run without `crytic-compile` on the PATH. | property functions |
+| Medusa 1.5.1 | `fuzz/medusa.json`. Its compilation platforms are `solc` and `crytic-compile`. | parallel stateful fuzzing, optimization |
+
+The scaffold's `fuzz/medusa.json` does not run as it ships: medusa 1.5.1 answers `compilation
+platform 'foundry' is unsupported`, and its `targetContracts` is empty.
 
 In Foundry 1.9.0 a campaign's run count is the `invariant.runs` config key. No command-line flag
 sets it, and `--fuzz-runs` leaves it at its default of 256 runs. `FOUNDRY_INVARIANT_RUNS` sets
@@ -47,9 +50,17 @@ The gate is `hacvsp.gates.stage_10`.
 - forge lists only the handlers it was bound to. A contract under the tests whose name says
   handler, that declares handler functions and that forge never called, is named in a warning.
 - An engine that ran without being declared is NO_GO. Nothing it found would be judged.
-- `echidna` and `medusa` are refused by name. The gate has no reader for their reports until
-  output of the pinned versions is captured, so an intake that declares them is NO_GO.
+- `medusa` is read from its report text. Every test it announced must have one verdict, none
+  may be `[FAILED]` anywhere in the report, its summary line must agree with the verdicts, at
+  least one test must be a `Property Test`, and the report must say the test limit was
+  reached. A campaign with only assertion tests is NO_GO: that shows no call tripped an
+  assertion, not that a stated invariant held.
+- `echidna` is refused by name. echidna 2.4.0 will not run without `crytic-compile` on the
+  PATH. `docker/hacvsp-tools.Dockerfile` leaves it inside the slither virtualenv and does not
+  link it into the path. None of echidna's output has been captured, so there is no reader for
+  its report. An intake that declares it is NO_GO.
 
 The runner must seal `invariant-results.ndjson` and `out/build-info/*.json` from a
-`forge test --build-info` in the run. The runner on this branch does not do that yet, so a real
+`forge test --build-info` in the run, and `medusa-report.txt`, the text medusa writes to
+stdout. The runner on this branch does not do that yet, so a real
 run is NO_GO and names what is missing.

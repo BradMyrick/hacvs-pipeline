@@ -1,0 +1,8 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/no-targets/medusa.json[0m[0m
+⇾ Compiling targets with solc
+⇾ Finished compiling targets in 0s
+⇾ artifacts: Medusa is running against a new set of build artifacts
+⇾ Running with a timeout of 60 seconds
+⇾ Setting up test chain
+error Failed to initialize the test chain
+‣ specify target contract(s)

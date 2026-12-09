@@ -10,11 +10,16 @@ forge lists only the handlers it was bound to, so a contract that was never
 bound is not in its report. One under the tests whose name says handler is
 named in a warning when forge never called it.
 
-echidna and medusa are refused by name. This evaluator has no reader for
-their reports: neither ran in the session that wrote it, and a shape written
-from memory is not evidence. An intake that declares them is NO_GO until
-their output is captured and a reader is pinned to it the way the forge
-reader is.
+medusa is read from its report text. It has no JSON: each test it announced
+must have one verdict after its stop marker, none may be [FAILED] anywhere in
+the report, its summary line must agree with the verdicts, at least one test
+must be a Property Test, and the report must say the test limit was reached
+(without that line the campaign stopped early, which is a dry run).
+
+echidna is refused by name. echidna 2.4.0 will not run without
+crytic-compile on the PATH, and it wrote nothing here, so none of its output
+has been captured and there is no reader for its report. An intake that declares it
+is NO_GO (tests/fixtures/echidna-2.4.0).
 
 Not checked here, because no artifact can show it: ghost variable trackers,
 ghost actors and reentrancy sets. Those are the reviewer's to assess.
@@ -23,7 +28,8 @@ Artifacts the runner must seal for this gate (names are this gate's contract).
 The runner on this branch does not do any of this yet:
   invariant-results.ndjson  forge test --match-contract Invariant ... --json
   out/build-info/*.json     from the same invocation, with --build-info
-and tools.ndjson names the tool "forge".
+  medusa-report.txt         the text medusa writes to stdout
+and tools.ndjson names the tools "forge" and "medusa".
 
 In Foundry 1.9.0 a campaign's run count is the `invariant.runs` config key.
 No command-line flag sets it: `--fuzz-runs` leaves the campaign at its
@@ -36,14 +42,21 @@ from __future__ import annotations
 from .. import engagement as eng_mod
 from .. import evidence as ev
 from .. import forge
+from .. import medusa
 from .. import solast
 from .. import spec
 from ..gatecore import Collector
 
 ENGINES = ("forge", "echidna", "medusa")
-# The engines whose report this evaluator reads from captured output.
-READ = ("forge",)
+# The engines whose report this evaluator reads from captured output, and why
+# each of the others is refused.
+READ = ("forge", "medusa")
+NO_READER = {
+    "echidna": "echidna 2.4.0 will not run without crytic-compile on the PATH, and it "
+               "wrote nothing here, so no output of it has been captured",
+}
 FORGE_RESULTS = "invariant-results.ndjson"
+MEDUSA_REPORT = "medusa-report.txt"
 # SPEC stage 10 gives the forge engine's runs and depth under this entry.
 FORGE_IN_SPEC = "Foundry Invariant Engine"
 
@@ -157,6 +170,50 @@ def _forge(c: Collector, run: ev.Run) -> None:
     _campaigns(c, campaigns, build, *target)
 
 
+def _medusa(c: Collector, run: ev.Run) -> None:
+    raw = c.text(MEDUSA_REPORT)
+    if raw is None:
+        return
+    report = c.parse("fuzz.medusa.report", lambda: medusa.parse_report(raw, MEDUSA_REPORT))
+    if report is None:
+        return
+    c.add("fuzz.medusa.no_error", not report["errors"], "; ".join(report["errors"][:3]))
+    c.add("fuzz.medusa.stopped", report["stopped"],
+          f'the report has no "{medusa.STOP}" line: the campaign did not finish')
+    announced, final = report["announced"], report["final"]
+    c.add("fuzz.medusa.tests", bool(announced), "medusa announced no test")
+    judged = [named for _, named in final]
+    missing = [t for t in dict.fromkeys(announced) if t not in judged]
+    unannounced = sorted({t for t in judged if t not in announced})
+    twice = sorted({t for t in judged if judged.count(t) > 1})
+    c.add("fuzz.medusa.verdicts", bool(announced) and not missing and not unannounced and not twice,
+          f"{len(missing)} test(s) medusa announced have no verdict, for example {missing[:2]}; "
+          f"{len(unannounced)} verdict(s) go to a test it never announced, for example "
+          f"{unannounced[:2]}; {len(twice)} test(s) have more than one verdict")
+    failed = sorted(set(report["failed_anywhere"]))
+    c.add("fuzz.medusa.none_failed", bool(announced) and not failed and not report["other_failures"],
+          f"{len(failed)} medusa test(s) failed: " + "; ".join(failed[:3])
+          + ("" if not report["other_failures"] else
+             "; [FAILED] lines that are not about a test: " + "; ".join(report["other_failures"][:2])))
+    # The summary line counts the final block, so it is compared with that.
+    passed = sum(1 for verdict, _ in final if verdict == "PASSED")
+    failed_final = sum(1 for verdict, _ in final if verdict == "FAILED")
+    counted = (passed, failed_final)
+    c.add("fuzz.medusa.summary", bool(announced) and report["summary"] == counted,
+          f"the summary line counts {report['summary']} (passed, failed); the final "
+          f"verdicts count {counted}")
+    properties = [t for t in announced if t.startswith("Property Test: ")]
+    c.add("fuzz.medusa.property", bool(properties),
+          f"no property test among the {len(announced)} test(s) medusa ran. An assertion "
+          f"test shows that no call tripped an assertion. It is not a stated invariant")
+    if report["stopped"] and not report["at_limit"]:
+        c.dry_run.append("medusa stopped before reaching its test limit: its report has no "
+                         f'"{medusa.AT_LIMIT}" line')
+    c.note("medusa", {"tests": len(announced), "properties": len(properties),
+                      "passed": passed, "failed": len(failed),
+                      "calls": report["calls"], "elapsed_s": report["elapsed_s"]})
+
+
 def evaluate(c: Collector, run: ev.Run) -> None:
     declared = (eng_mod.load_meta(run.eng).get("applicability") or {}).get("fuzz_engines")
     if not c.is_list("intake.fuzz_engines", declared):
@@ -170,10 +227,13 @@ def evaluate(c: Collector, run: ev.Run) -> None:
           f"{undeclared} ran but the intake does not declare it, so nothing it found is judged")
     unread = [e for e in declared if e in ENGINES and e not in READ]
     c.add("fuzz.engines.read", not unread,
-          f"declared and not read: {unread}. This evaluator has no reader for their reports, "
-          f"so it cannot judge what they found")
+          "declared and not read: " + "; ".join(f"{e}: {NO_READER[e]}" for e in unread)
+          + ". This evaluator cannot judge what they found")
     c.note("engines", {"declared": declared, "ran": ran,
                        "read": [e for e in declared if e in READ]})
     if "forge" in declared:
         _forge(c, run)
         _ran(c, run, "forge")
+    if "medusa" in declared:
+        _medusa(c, run)
+        _ran(c, run, "medusa")

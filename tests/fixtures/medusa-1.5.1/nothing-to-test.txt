@@ -1,0 +1,17 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/nothing-to-test/medusa.json[0m[0m
+⇾ Compiling targets with solc
+⇾ Finished compiling targets in 0s
+⇾ artifacts: Medusa is running against a new set of build artifacts
+⇾ Running with a timeout of 60 seconds
+⇾ Setting up test chain
+⇾ Finished setting up test chain
+⇾ Creating corpus...
+⇾ Fuzzing with 4 workers
+⇾ [NOT STARTED] Assertion Test: EngineProbeEmpty.ANSWER()
+⇾ fuzz: elapsed:       0s, calls:          0 (     0/sec), seq/s:      0, branches:      3, corpus:     0, failures: 0/0, gas/s:            0
+⇾ fuzz: elapsed:       3s, calls:     350104 (116696/sec), seq/s:   9724, branches:     16, corpus:     1, failures: 0/29174, gas/s:   2493447437
+⇾ Transaction test limit reached, halting now...
+⇾ Fuzzer stopped, test results follow below ...
+⇾ [PASSED] Assertion Test: EngineProbeEmpty.ANSWER()
+⇾ Test summary: 1 test(s) passed, 0 test(s) failed
+⇾ lcov report(s) saved to: corpus/coverage/lcov.info
