@@ -65,6 +65,9 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
 
 ## AiWrangler
 
+- Its config, ground-truth corpus and state live in this repository, untracked:
+  `aiwrangler.config.json`, `corpus/`, `.aiwrangler/`. They are gitignored on purpose. Never
+  commit them. Change the corpus only with Brad.
 - Run `wrangler_config` first. If the corpus is not `hacvsp`, stop and tell Brad.
 - Run `wrangler_plan` before writing code and `wrangler_check` before declaring done.
 - Inside an engagement, the engagement's own corpus applies. Run `wrangler_plan` before
