@@ -55,7 +55,9 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
 - Change `SPEC.json` only with Brad's approval, in the same commit as the code that enforces it.
   Then run `make gates`.
 - A gate change lands in the same commit as a fixture test that fails on the previous code.
-- Nothing is deleted. Rotate by rename into a timestamped directory.
+- Nothing is deleted outside git. A commit may remove a tracked source file that another file
+  supersedes. Evidence, engagement data and pins are never deleted. Work directories rotate by
+  rename into a timestamped directory.
 - The agent never signs a review, a report, a ratification or a bundle. Signing is a device
   action by a reviewer in `review/REVIEWERS.json`. Test fixtures use public Anvil keys.
 - One reader per file. Engagement config through `lib/hacvsp/engagement.py`, ledger through
