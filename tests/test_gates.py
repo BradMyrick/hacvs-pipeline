@@ -69,16 +69,51 @@ def matrix_row(function, roles, state_changing=True, contract="Vault", **extra):
 
 def forge_results(passing=(), failing=(), skipped=(), contract="GeneratedAccessMatrix",
                   file="test/access-control/GeneratedAccessMatrix.t.sol"):
-    """A results object in the shape `forge test --json` writes."""
+    """A results object in the shape `forge test --json` writes. Every test
+    carries its `kind`; forge writes it for a skipped test too (results-skipped.json)."""
     results = {}
     for names, status in ((passing, "Success"), (failing, "Failure"), (skipped, "Skipped")):
         for name in names:
-            results[f"{name}()"] = {"status": status}
+            results[f"{name}()"] = {"status": status, "kind": {"Unit": {"gas": 0}}}
     return json.dumps({f"{file}:{contract}": {"duration": "1µs", "test_results": results,
                                               "warnings": []}}) + "\n"
 
 
 NOT_REQUIRED = {"fork_tests_required": False, "differential_tests_required": False}
+
+FORGE_TOOL = {"name": "forge", "exit": 0, "seconds": 1.0, "tolerated": False, "reason": ""}
+
+# The first test of the real baseline (results-pass.json).
+KILLER = "test/Counter.t.sol:CounterTest.test_increment"
+CORE_FILE = "src/Counter.sol"
+
+
+def mutation(killed=95, compile_errors=5, timed_out=0, survivors=0, file=CORE_FILE):
+    """(corpus, results) for a run of the Stage 9 contract, as text. The
+    runner records what forge reported on each mutant. It writes no class:
+    the gate works that out. Mutants that did not compile or timed out are
+    never a kill, and a survivor reports every baseline test passing."""
+    from hacvsp.gates.stage_09 import stable_id
+    corpus, results = [], []
+    facts = {
+        "killed": {"passed": 3, "failing": [KILLER], "exit": 1, "timed_out": False, "error_kind": ""},
+        "survived": {"passed": 4, "failing": [], "exit": 0, "timed_out": False, "error_kind": ""},
+        "compile_error": {"passed": 0, "failing": [], "exit": 1, "timed_out": False,
+                          "error_kind": "compile"},
+        "timed_out": {"passed": 0, "failing": [], "exit": None, "timed_out": True, "error_kind": ""},
+    }
+    for cls, n in (("killed", killed), ("compile_error", compile_errors),
+                   ("timed_out", timed_out), ("survived", survivors)):
+        for _ in range(n):
+            i = len(corpus)
+            mutant = {"op": f"op{i}", "file": file, "loc": f"{i}:{i}:{i}:{i + 1}",
+                      "from": "x", "to": "y"}
+            corpus.append(json.dumps(mutant))
+            results.append(json.dumps(dict(mutant, id=stable_id(mutant), **facts[cls])))
+    return "\n".join(corpus) + "\n", "\n".join(results) + "\n"
+
+
+MUTANTS, MUTANT_RESULTS = mutation()
 
 FIXTURES = {
     1: {
@@ -148,6 +183,23 @@ FIXTURES = {
         "optional": ["coverage-summary.json"],
         "parsed": ["unit-results.ndjson", "suites.json", "coverage.lcov"],
     },
+    9: {
+        "run": {"baseline-results.ndjson": forge_text("results-pass.json"),
+                "mutants.ndjson": MUTANTS, "mutant-results.ndjson": MUTANT_RESULTS,
+                "out/build-info/bi.json": forge_text("build-info.json")},
+        "eng": {"engagement.json": support.config(applicability={"core_contracts": ["Counter"]})},
+        "params": {"mutation_limit": 0},
+        "parsed": ["baseline-results.ndjson", "mutants.ndjson", "mutant-results.ndjson",
+                   "out/build-info/bi.json"],
+    },
+    10: {
+        # A real campaign at the target SPEC sets: 100000 runs, 500 calls a run.
+        "run": {"invariant-results.ndjson": forge_text("results-invariant-100000.json"),
+                "out/build-info/bi.json": forge_text("build-info-invariant.json")},
+        "eng": {"engagement.json": support.config(applicability={"fuzz_engines": ["forge"]})},
+        "tools": [dict(FORGE_TOOL)],
+        "parsed": ["invariant-results.ndjson", "out/build-info/bi.json"],
+    },
     8: {
         "run": {
             "ACCESS_CONTROL_MATRIX.json": {
@@ -193,13 +245,19 @@ LEGACY = {
     8: {"ACCESS_CONTROL_MATRIX.json": {"rows": [matrix_row("setFee", ["OWNER"])], "summary": {}},
         "ACCESS_CONTROL_MATRIX.md": "# m\n",
         "access-concordance.json": {"rows": 1, "uncovered": [], "concordant": True}},
+    9: {"mutation-report.json": {"total": 5, "killed": 5, "survived": 0, "kill_rate_pct": 100.0,
+                                 "survivors": [], "core_survivors": []}},
+    10: {"fuzzing-summary.json": {"engines": {"forge": {"present": True, "failed": 0}},
+                                 "violations": []}},
 }
 
 
 class GateFixtures(support.FixtureCase):
     def engagement(self, stage: int, files: dict | None = None):
-        return self.build(stage, files if files is not None else FIXTURES[stage]["run"],
-                            **FIXTURES[stage].get("eng", {}))
+        fixture = FIXTURES[stage]
+        return self.build(stage, files if files is not None else fixture["run"],
+                            tools=fixture.get("tools"), params=fixture.get("params"),
+                            **fixture.get("eng", {}))
 
     def test_good_fixture_is_go(self):
         for stage in MIGRATED:

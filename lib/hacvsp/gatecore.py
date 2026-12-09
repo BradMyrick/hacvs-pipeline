@@ -84,6 +84,8 @@ class Collector:
         self.run = run
         self.checks: list[Check] = []
         self.details: dict = {}
+        # Why this run is not evidence, whatever its checks say.
+        self.dry_run: list[str] = []
 
     def add(self, id: str, ok: bool, detail: str = "", blocking: bool = True,
             passed: str = "") -> bool:
@@ -296,5 +298,5 @@ def evaluate_engagement(eng_dir, n: int, run_id: str | None = None) -> Verdict:
             c.add(f"stage.{n:02d}.error", False, f"{type(exc).__name__}: {exc}")
     verdict.checks = c.checks
     verdict.details = c.details
-    verdict.dry_run = dry_run_reasons(run)
+    verdict.dry_run = dry_run_reasons(run) + c.dry_run
     return verdict

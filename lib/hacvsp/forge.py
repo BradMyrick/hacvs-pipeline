@@ -21,30 +21,76 @@ SUCCESS = "Success"
 SKIPPED = "Skipped"
 
 
-def parse_results(raw: str, name: str = "test results") -> list[dict]:
-    """One record per test: file, contract, test (without parentheses), status.
-    An empty object is an empty list, which the caller must treat as nothing run.
-    `name` is the artifact, so an error names its culprit."""
+def parse_results_full(raw: str, name: str = "test results") -> list[dict]:
+    """One record per test, with everything a gate may need:
+    file, contract, test (without parentheses), status, kind (Unit, Fuzz,
+    Invariant), and for an invariant test its campaign numbers: runs, calls,
+    reverts and `metrics`, the calls, reverts and discards per handler.
+    An empty object is an empty list, which the caller must treat as nothing run."""
     try:
         data = json.loads(raw)
     except ValueError as exc:
         raise EvidenceError(f"{name} is not JSON: {exc}") from exc
     if not isinstance(data, dict):
         raise EvidenceError(f"{name} is not a JSON object")
-    tests: list[dict] = []
+    records: list[dict] = []
     for key, info in data.items():
         file, _, contract = str(key).rpartition(":")
         results = info.get("test_results") if isinstance(info, dict) else None
         if not isinstance(results, dict):
             raise EvidenceError(f"{name}: suite {key!r} has no test_results object")
-        for name, result in results.items():
-            tests.append({
+        for test_name, result in results.items():
+            if not isinstance(result, dict) or not isinstance(result.get("status"), str):
+                raise EvidenceError(f"{name}: suite {key!r}, test {test_name!r} has no status")
+            kind, numbers = _kind(result.get("kind"), f"{name}: {contract}.{test_name}")
+            records.append({
                 "file": file,
                 "contract": contract,
-                "test": str(name).rstrip("()"),
-                "status": result.get("status") if isinstance(result, dict) else None,
+                "test": str(test_name).rstrip("()"),
+                "status": result["status"],
+                "kind": kind,
+                "numbers": numbers,
             })
-    return tests
+    return records
+
+
+def _kind(kind, where: str) -> tuple[str, dict]:
+    """forge's own classification of a test: an object with exactly one key,
+    Unit, Fuzz or Invariant, whose value holds that kind's numbers."""
+    if not isinstance(kind, dict) or len(kind) != 1:
+        raise EvidenceError(f"{where}: the test has no kind of one key (Unit, Fuzz, Invariant)")
+    (name, numbers), = kind.items()
+    return name, numbers if isinstance(numbers, dict) else {}
+
+
+def invariant_campaign(record: dict, where: str) -> dict:
+    """An invariant test's campaign: runs, calls, reverts and per-handler metrics.
+    Any number missing is an error, not a zero."""
+    numbers = record.get("numbers") or {}
+    campaign = {}
+    for key in ("runs", "calls", "reverts"):
+        value = numbers.get(key)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise EvidenceError(f"{where}: the invariant campaign has no {key} count")
+        campaign[key] = value
+    metrics = numbers.get("metrics")
+    if not isinstance(metrics, dict):
+        raise EvidenceError(f"{where}: the invariant campaign has no per-handler metrics")
+    handlers = {}
+    for key, counts in metrics.items():
+        if not isinstance(counts, dict) or not all(
+                isinstance(counts.get(k), int) for k in ("calls", "reverts", "discards")):
+            raise EvidenceError(f"{where}: handler {key!r} has no calls, reverts and discards")
+        handlers[key] = {k: counts[k] for k in ("calls", "reverts", "discards")}
+    campaign["metrics"] = handlers
+    return campaign
+
+
+def parse_results(raw: str, name: str = "test results") -> list[dict]:
+    """The projection gates counted before campaigns existed: file, contract,
+    test and status."""
+    keep = ("file", "contract", "test", "status")
+    return [{k: r[k] for k in keep} for r in parse_results_full(raw, name)]
 
 
 def suite_ok(tests: list[dict], label: str) -> tuple[bool, str]:
