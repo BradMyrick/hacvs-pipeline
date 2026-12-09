@@ -70,19 +70,28 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
   commit them. Change the corpus only with Brad.
 - Run `wrangler_config` first. If the corpus is not `hacvsp`, stop and tell Brad.
 - Run `wrangler_plan` before writing code and `wrangler_check` before declaring done.
-- Inside an engagement, the engagement's own corpus applies. Run `wrangler_plan` before
-  drafting triage or review text, `wrangler_check` after, and `wrangler_ack` when a check asks
-  for human review. `hacvsp acks` exports the acknowledgements. The Stage 13 gate requires none
-  to be open.
+- Decided with Brad, not built yet: an engagement has its own corpus, `hacvsp acks` exports its
+  acknowledgements, and the Stage 13 gate requires none to be open. Today the repository's corpus
+  and ledger are the only ones, and the Stage 13 gate does not read them.
 - Semantic egress is off inside an engagement unless the client allowed it.
 
 ## Checks before you stop
 
 ```bash
 make test            # unit tests and gate fixtures. Needs no Docker and no Foundry.
-make verify          # pipeline against SPEC.json, gates.json in sync.
-make brand           # retired wording stays retired.
+make verify          # pipeline against SPEC.json.
+./bin/hacvsp gates | diff - gates.json   # gates.json is what SPEC.json derives. No output is good.
 git status --short   # only the files you meant to change.
 ```
 
-Fix every hit before stopping. Report what you ran and what you did not.
+Two checks are decided and not built: `make brand`, and `verify` failing on a stale `gates.json`.
+The `diff` line stands in for the second. For the first, run this and add no line to its output.
+It prints lines today, in files the rename work has not reached:
+
+```bash
+git grep --untracked -n -i -E 'proven safe|certif|high-assurance|security pipeline|principal security engineer|security_assurance|security-suppressions' \
+  -- ':!AGENTS.md' ':!*/old/*' | grep -v 'ca-certificates'
+```
+
+Fix every hit your change caused before stopping. The other hits are the rename work's. Report
+what you ran and what you did not.
