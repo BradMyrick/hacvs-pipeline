@@ -1,4 +1,4 @@
-"""hacvsp — the pipeline CLI.
+"""hacvsp: the pipeline CLI.
 
 Commands:
   init NAME [--dir DIR]            scaffold a pipeline-compliant Foundry project
@@ -7,7 +7,8 @@ Commands:
   stage N --engagement SLUG [--detach] [--force]
                                    run stage N runner in its pinned container,
                                    then evaluate its gate -> binary verdict
-  gate N --engagement SLUG         re-evaluate a stage gate (e.g. after fixes)
+  gate N --engagement SLUG [--run ID]
+                                    re-evaluate a stage gate against one run
   status [--engagement SLUG]       gate ledger table + cadence rollup
   logs N --engagement SLUG         follow a (detached) stage log
   doctor [--allow-unpinned] [--allow-missing-images]
@@ -25,7 +26,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, docker, engagement as eng_mod, ledger, spec
+from . import __version__, docker, engagement as eng_mod, evidence, gatecore, ledger, spec
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -54,23 +55,33 @@ def cmd_audit(args) -> None:
     eng_mod.create(name, args.repo, args.commit, subdir=args.subdir)
 
 
-def _gate_eval(eng_dir: Path, n: int) -> dict:
-    """Execute stages/NN-*/gate.py on the host. Fail-closed on any error."""
-    s = spec.stage_by_order(n)
+def _gate_eval(eng_dir: Path, n: int, run_id: str | None = None) -> dict:
+    """Evaluate stage n. A stage with an evaluator is judged in process against one
+    run. A stage still on its old gate runs that gate unchanged, until its own commit
+    moves it. Fail-closed on any error."""
+    if not gatecore.has_evaluator(n):
+        return _legacy_gate(eng_dir, n)
+    try:
+        return gatecore.evaluate_engagement(eng_dir, n, run_id).to_dict()
+    except Exception as exc:  # noqa: BLE001 - fail-closed by design
+        return {"decision": "NO_GO", "failures": [f"gate evaluator error: {exc!r}"]}
+
+
+def _legacy_gate(eng_dir: Path, n: int) -> dict:
+    """The gate a stage has on main, read from the fixed artifact paths."""
     gate_py = spec.stage_dir(n) / "gate.py"
     try:
         res = subprocess.run(
-            [sys.executable, str(gate_py), "--engagement-dir", str(eng_dir)],
+            [sys.executable, "-B", str(gate_py), "--engagement-dir", str(eng_dir)],
             capture_output=True, text=True, timeout=600,
         )
         if res.returncode != 0:
-            return {
-                "decision": "NO_GO",
-                "failures": [f"gate evaluator exited {res.returncode}: {res.stderr.strip()[:400]}"],
-            }
+            return {"decision": "NO_GO",
+                    "failures": [f"gate evaluator exited {res.returncode}: "
+                                 f"{res.stderr.strip()[:400]}"]}
         return json.loads(res.stdout)
-    except Exception as exc:  # noqa: BLE001 — fail-closed by design
-        return {"decision": "NO_GO", "failures": [f"gate evaluator error: {exc}"]}
+    except Exception as exc:  # noqa: BLE001 - fail-closed by design
+        return {"decision": "NO_GO", "failures": [f"gate evaluator error: {exc!r}"]}
 
 
 def _check_ordering(eng_dir: Path, n: int, force: bool) -> None:
@@ -85,7 +96,7 @@ def _check_ordering(eng_dir: Path, n: int, force: bool) -> None:
                 print(f"!! --force: running stage {n} despite stage {prior} "
                       f"{'missing' if v is None else 'NO_GO'} (recorded in verdict)")
                 return
-            die(f"stage {prior} is {'not yet run' if v is None else 'NO_GO'} — "
+            die(f"stage {prior} is {'not yet run' if v is None else 'NO_GO'}: "
                 f"fix that first or use --force (fail-closed ordering)")
 
 
@@ -114,10 +125,14 @@ def cmd_stage(args) -> None:
         "stage_name": s["stage"],
         "cadence": s["cadence"],
         "decision": verdict["decision"],
+        "run_id": verdict.get("run_id"),
         "criteria": s.get("gate", {}).get("criteria"),
         "failures": verdict.get("failures", []),
+        "warnings": verdict.get("warnings", []),
         "evidence": verdict.get("evidence", []),
         "details": verdict.get("details", {}),
+        "checks": verdict.get("checks", []),
+        "dry_run": verdict.get("dry_run", []),
         "runner_exit": rc,
         "forced": args.force,
         "commit": ledger.target_commit(eng_dir),
@@ -135,19 +150,30 @@ def cmd_gate(args) -> None:
     eng_dir = eng_mod.path(args.engagement)
     n = args.stage
     s = spec.stage_by_order(n)
-    verdict = _gate_eval(eng_dir, n)
+    run_id = args.run or evidence.latest_run_id(eng_dir, n)
+    if run_id:
+        evidence.refresh(eng_dir, run_id)
+    verdict = _gate_eval(eng_dir, n, run_id)
     record = {
         "stage": n,
         "stage_name": s["stage"],
         "cadence": s["cadence"],
         "decision": verdict["decision"],
+        "run_id": verdict.get("run_id"),
         "criteria": s.get("gate", {}).get("criteria"),
         "failures": verdict.get("failures", []),
+        "warnings": verdict.get("warnings", []),
         "evidence": verdict.get("evidence", []),
         "details": verdict.get("details", {}),
+        "checks": verdict.get("checks", []),
+        "dry_run": verdict.get("dry_run", []),
         "runner_exit": None,
+        "forced": False,
         "commit": ledger.target_commit(eng_dir),
     }
+    if not run_id and gatecore.has_evaluator(n):
+        print(f"!! no run recorded for stage {n}. Run it first: "
+              f"hacvsp stage {n} --engagement {args.engagement}", file=sys.stderr)
     led = ledger.append(eng_dir, record)
     print(ledger.render_table(led))
     if record["decision"] != "GO":
@@ -179,17 +205,18 @@ def cmd_doctor(args) -> None:
         for f in failures:
             print(f"  - {f}")
         raise SystemExit(1)
-    print("DOCTOR: GO — hermetic toolchain verified (digest-pinned, images match)")
+    print("DOCTOR: GO: pinned toolchain verified (image digests match)")
+    return
 
 
 def cmd_verify(args) -> None:
     failures = spec.verify_concordance()
     if failures:
-        print("VERIFY: NO_GO — pipeline drifted from SPEC.json")
+        print("VERIFY: NO_GO: pipeline drifted from SPEC.json")
         for f in failures:
             print(f"  - {f}")
         raise SystemExit(1)
-    print(f"VERIFY: GO — implementation matches SPEC.json "
+    print(f"VERIFY: GO: implementation matches SPEC.json "
           f"({len(spec.stages())} stages, all gates/artifacts/pins concordant)")
 
 
@@ -284,9 +311,11 @@ def main(argv=None) -> None:
     sp.add_argument("--allow-unpinned", action="store_true")
     sp.set_defaults(fn=cmd_stage)
 
-    sp = sub.add_parser("gate", help="re-evaluate stage N gate")
+    sp = sub.add_parser("gate", help="re-evaluate stage N gate against one run")
     sp.add_argument("stage", type=int)
     sp.add_argument("--engagement", required=True)
+    sp.add_argument("--run", default=None,
+                    help="run id. Defaults to the latest run of this stage.")
     sp.set_defaults(fn=cmd_gate)
 
     sp = sub.add_parser("status", help="gate ledger status")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HACVSP Event Audit Engine — AST mutation graph -> event emission verification.
+"""HACVSP Event Audit Engine: AST mutation graph -> event emission verification.
 
 Parses foundry build-info ASTs (solc legacy AST), extracts the state-mutation
 graph for public/external functions, and verifies every critical-category
@@ -206,7 +206,7 @@ class Audit:
                     continue
                 cgraph[fn.get("name", "?")] = entry
                 # Spec scope: ON-CHAIN contracts (src/**). Scripts/tests are
-                # compiled into the same build-info but never ship — report
+                # compiled into the same build-info but never ship. Report
                 # informationally only.
                 on_chain = contract["source"].startswith("src/") or "/src/" in contract["source"]
                 if critical and not emits and on_chain:
@@ -218,14 +218,15 @@ class Audit:
                                               for c in (self.state_vars_by_name.get(v, {}).get("categories") or [])}),
                     })
                 elif critical and not on_chain and emits == []:
-                    pass  # off-chain fixture gap — recorded in mutation_graph only
+                    pass  # off-chain fixture gap. Recorded in mutation_graph only
                 elif critical:
                     for ev in emits:
                         ev = (ev or "").strip()
                         for params in self.events.get(ev, []):
                             if not self._event_has_indexed_identity(params) and on_chain:
                                 warnings.append({
-                                    "contract": contract["name"], "function": fn.get("name") or "constructor",
+                                    "contract": contract["name"], "source": contract["source"],
+                                    "function": fn.get("name") or "constructor",
                                     "event": ev,
                                     "issue": "no indexed identity topic (actor/target address, id)",
                                 })

@@ -1,0 +1,269 @@
+"""Gate core. Every gate is a list of checks over one run.
+
+A stage module exposes `evaluate(c, run)`. It adds checks through the collector and
+never puts a default in place of evidence: anything missing, unparseable or
+mismatched becomes a failing check, and evaluation carries on, so one run of a gate
+reports every problem instead of only the first.
+
+The decision follows the checks. GO only when no blocking check failed and the run
+was not a dry run.
+"""
+from __future__ import annotations
+
+import importlib
+import json
+from dataclasses import dataclass, field
+
+from . import engagement as eng_mod
+from . import evidence as ev
+from .spec import GATES_DIR
+
+GO = "GO"
+NO_GO = "NO_GO"
+DRY_RUN = "DRY_RUN"
+
+# Parsed errors that mean the evidence is not what the gate expected. A bug in an
+# evaluator lands here too, and fails the gate with its message rather than passing it.
+EVIDENCE_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError)
+
+
+@dataclass
+class Check:
+    id: str
+    ok: bool
+    detail: str = ""
+    blocking: bool = True
+
+
+@dataclass
+class Verdict:
+    stage: int
+    run_id: str | None
+    checks: list = field(default_factory=list)
+    details: dict = field(default_factory=dict)
+    dry_run: list = field(default_factory=list)
+
+    @property
+    def failures(self) -> list[str]:
+        return [f"{c.id}: {c.detail}" for c in self.checks if not c.ok and c.blocking]
+
+    @property
+    def warnings(self) -> list[str]:
+        return [f"{c.id}: {c.detail}" for c in self.checks if not c.ok and not c.blocking]
+
+    @property
+    def evidence(self) -> list[str]:
+        return sorted({c.id[len("artifact:"):] for c in self.checks
+                       if c.ok and c.id.startswith("artifact:")})
+
+    def decision(self) -> str:
+        if self.failures:
+            return NO_GO
+        if self.dry_run:
+            return DRY_RUN
+        return GO
+
+    def to_dict(self) -> dict:
+        return {
+            "decision": self.decision(),
+            "run_id": self.run_id,
+            "failures": self.failures,
+            "warnings": self.warnings,
+            "evidence": self.evidence,
+            "details": self.details,
+            "dry_run": list(self.dry_run),
+            "checks": [{"id": c.id, "ok": c.ok, "detail": c.detail,
+                        "blocking": c.blocking} for c in self.checks],
+        }
+
+
+class Collector:
+    """Collects the checks of one gate over one run."""
+
+    def __init__(self, run: ev.Run):
+        self.run = run
+        self.checks: list[Check] = []
+        self.details: dict = {}
+
+    def add(self, id: str, ok: bool, detail: str = "", blocking: bool = True) -> bool:
+        self.checks.append(Check(id, bool(ok), detail, blocking))
+        return bool(ok)
+
+    def note(self, key: str, value) -> None:
+        self.details[key] = value
+
+    def is_dict(self, id: str, obj) -> bool:
+        return self.add(id, isinstance(obj, dict), f"expected a JSON object in {id}")
+
+    def is_list(self, id: str, obj) -> bool:
+        return self.add(id, isinstance(obj, list), f"expected a JSON array in {id}")
+
+    def check(self, id: str, fn) -> bool:
+        """Run fn. It returns a bool, or (ok, detail). Any evidence or parsing error
+        becomes a failing check that carries the error as its detail."""
+        try:
+            result = fn()
+        except ev.EvidenceError as exc:
+            return self.add(id, False, str(exc))
+        except EVIDENCE_ERRORS as exc:
+            return self.add(id, False, f"{type(exc).__name__}: {exc}")
+        if isinstance(result, tuple):
+            ok, detail = result
+        else:
+            ok, detail = result, ""
+        return self.add(id, ok, detail)
+
+    # ---- run artifacts. Sealed by the runner, hashed, read only through the seal. ----
+    def artifact(self, rel: str) -> bool:
+        ok = self.run.has(rel)
+        return self.add(f"artifact:{rel}", ok,
+                        "" if ok else f"not produced by the run: {rel}")
+
+    def json(self, rel: str):
+        if not self.artifact(rel):
+            return None
+        try:
+            return self.run.json(rel)
+        except ev.EvidenceError as exc:
+            self.add(f"artifact:{rel}", False, str(exc))
+            return None
+
+    def text(self, rel: str) -> str | None:
+        if not self.artifact(rel):
+            return None
+        try:
+            return self.run.text(rel)
+        except ev.EvidenceError as exc:
+            self.add(f"artifact:{rel}", False, str(exc))
+            return None
+
+    def files(self, prefix: str) -> list[str]:
+        names = self.run.names(prefix)
+        self.add(f"artifacts:{prefix}", bool(names),
+                 "" if names else f"no sealed files under {prefix}")
+        return names
+
+    # ---- engagement files: review docs, governance, signatures, published copies ----
+    def eng_path(self, rel: str):
+        return self.run.eng / rel
+
+    def eng_exists(self, rel: str) -> bool:
+        ok = self.eng_path(rel).is_file()
+        return self.add(f"file:{rel}", ok, "" if ok else f"missing: {rel}")
+
+    def eng_json(self, rel: str):
+        if not self.eng_exists(rel):
+            return None
+        try:
+            return json.loads(self.eng_path(rel).read_text())
+        except ValueError as exc:
+            self.add(f"file:{rel}", False, f"unparseable: {exc}")
+            return None
+
+    def eng_text(self, rel: str) -> str | None:
+        if not self.eng_exists(rel):
+            return None
+        return self.eng_path(rel).read_text()
+
+
+def _tools_recorded(run: ev.Run) -> bool:
+    if not run.tools():
+        raise ev.EvidenceError("no tool invocation was recorded")
+    return True
+
+
+def dry_run_reasons(run: ev.Run) -> list[str]:
+    """Why this run cannot be evidence, whatever its checks say."""
+    return [f"escape flag {a}" for a in (run.meta.get("allow") or [])]
+
+
+def integrity(c: Collector, run: ev.Run, pin) -> None:
+    """The checks every stage shares. They bind the evidence to one complete run at
+    the pinned commit on the pinned toolchain."""
+    meta = run.meta
+
+    def seal_intact():
+        bad = run.verify_seal()
+        if bad:
+            raise ev.EvidenceError("; ".join(bad[:5]))
+        return True
+
+    c.check("run.seal", seal_intact)
+    c.add("run.completed", meta.get("status") == "completed",
+          f"run status is {meta.get('status')!r}")
+    run_commit = (meta.get("target") or {}).get("commit")
+    c.add("run.commit", bool(pin) and run_commit == pin,
+          f"run is for {run_commit}, the engagement is pinned at {pin}")
+    c.add("run.tree_clean_before",
+          (meta.get("target") or {}).get("tree_clean_before") is True,
+          "the client checkout was not clean when the run started")
+    c.add("run.tree_clean_after", meta.get("tree_clean_after") is True,
+          "the client checkout was changed by the run, or was not checked after it")
+
+    now = ev.toolchain()
+    unpinned = ev.toolchain_pinned(now)
+    c.add("toolchain.pinned", not unpinned, f"image digests not frozen: {unpinned}")
+    c.add("run.toolchain", meta.get("toolchain") == now,
+          "the run used a different toolchain than the current pins")
+    c.add("run.container_finished", not meta.get("container_running"),
+          "the runner container is still running")
+    rc = meta.get("runner_exit")
+    if rc is None and meta.get("status") == "completed":
+        # The container's exit was never observed (detached, Docker not reachable
+        # since). The run rests on the runner's own completion marker. Say so.
+        c.add("run.runner_exit_observed", False,
+              "runner exit code was never observed; the run rests on its completion marker",
+              blocking=False)
+    else:
+        c.add("run.runner_exit", rc == 0, f"runner exit code {rc}")
+    c.add("run.profile", meta.get("profile") in ev.PROFILES and meta.get("mode") in ev.MODES,
+          f"profile {meta.get('profile')!r}, mode {meta.get('mode')!r}")
+    c.note("toolchain", meta.get("toolchain"))
+
+    if c.check("run.tools.recorded", lambda: _tools_recorded(run)):
+        for t in run.tools():
+            name = str(t.get("name", "?"))
+            code = t.get("exit")
+            tolerated = t.get("tolerated") is True and bool(t.get("reason"))
+            c.add(f"tool:{name}", code == 0 or tolerated,
+                  f"{name} exited {code}"
+                  + ("" if tolerated else " and the failure was not tolerated"))
+
+
+def has_evaluator(n: int) -> bool:
+    """Whether stage n has moved behind the run-scoped core."""
+    return (GATES_DIR / f"stage_{n:02d}.py").is_file()
+
+
+def evaluate_engagement(eng_dir, n: int, run_id: str | None = None) -> Verdict:
+    """Evaluate stage n of one engagement against one run. Never raises. A stage
+    without an evaluator fails by name: it cannot pass, whatever the evidence says."""
+    verdict = Verdict(stage=n, run_id=run_id)
+    try:
+        run = ev.open_run(eng_dir, n, run_id)
+    except ev.EvidenceError as exc:
+        verdict.checks.append(Check("run.open", False, str(exc)))
+        return verdict
+    verdict.run_id = run.run_id
+    c = Collector(run)
+    c.note("stage", n)
+    pin = None
+    try:
+        meta = eng_mod.load_meta(eng_dir)
+        pin = meta.get("target", {}).get("commit")
+    except (OSError, ValueError, KeyError, AttributeError) as exc:
+        c.add("engagement.config", False, f"{type(exc).__name__}: {exc}")
+    integrity(c, run, pin)
+    if not has_evaluator(n):
+        c.add(f"stage.{n:02d}.evaluator", False,
+              f"stage {n} has no evaluator in lib/hacvsp/gates; it cannot pass")
+    else:
+        try:
+            module = importlib.import_module(f"hacvsp.gates.stage_{n:02d}")
+            module.evaluate(c, run)
+        except Exception as exc:  # noqa: BLE001 - a bug in an evaluator must fail its gate
+            c.add(f"stage.{n:02d}.error", False, f"{type(exc).__name__}: {exc}")
+    verdict.checks = c.checks
+    verdict.details = c.details
+    verdict.dry_run = dry_run_reasons(run)
+    return verdict
