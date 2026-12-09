@@ -99,7 +99,7 @@
       "stage": "symbolic_execution_and_bounded_model_checking",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "All bounded paths proven safe; zero unmitigated bytecode vulnerabilities reported by Mythril/Halmos.",
+      "criteria": "All bounded paths proven safe; zero unmitigated bytecode vulnerabilities reported by Mythril/hevm.",
       "artifacts_expected": []
     },
     {
