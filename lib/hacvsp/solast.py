@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import posixpath
 import re
+from pathlib import Path
 
 from .evidence import EvidenceError
 
@@ -26,26 +27,82 @@ def normalize(path: str) -> str:
     return posixpath.normpath(_DOT_SLASH.sub("", str(path).strip()))
 
 
-def load_build_infos(run) -> list[dict]:
-    """Every build-info file the run sealed, parsed. Each must hold an AST.
-    One that does not parse, or holds none, is an error naming the file.
+def load_build_info_files(run) -> list[tuple[str, dict]]:
+    """Every build-info file the run sealed, as (name, parsed). See read_all."""
+    files = [(rel, run.text(rel)) for rel in run.names(BUILD_INFO)]
+    if not files:
+        raise EvidenceError(f"no sealed files under {BUILD_INFO}")
+    return read_all(files)
 
-    That a file sits in out/build-info/ says nothing about what it holds.
-    Without --build-info, Foundry 1.9.0 still writes one there, with an id and
-    a source map and no output (build-info-stub.json)."""
-    data = []
-    for rel in run.names(BUILD_INFO):
+
+def load_build_infos(run) -> list[dict]:
+    """The same, parsed only."""
+    return [parsed for _, parsed in load_build_info_files(run)]
+
+
+def load_build_info_dir(directory) -> list[tuple[str, dict]]:
+    """Every build-info file in a directory, as (name, parsed). This is what a
+    tool is given. See read_all."""
+    files = sorted(Path(directory).glob("*.json"))
+    if not files:
+        raise EvidenceError(f"no build-info JSON under {directory}")
+    return read_all([(f.name, f.read_text()) for f in files])
+
+
+def read_all(files: list[tuple[str, str]]) -> list[tuple[str, dict]]:
+    """Parse build-info files and refuse what cannot be read as builds. Three
+    refusals, each naming the file:
+
+      * a file that is not JSON;
+      * a file that holds no AST. That a file sits in out/build-info/ says
+        nothing about what it holds. Without --build-info, Foundry 1.9.0 still
+        writes one there, with an id and a source map and no output
+        (build-info-stub.json in the fixtures);
+      * a contract that two files define differently, which means one of the
+        files is from an older build. Two that define it the same way are both
+        kept: forge writes one file per compile. Compiler-assigned ids are
+        ignored in that comparison.
+    """
+    data, seen = [], {}
+    for name, text in files:
         try:
-            parsed = json.loads(run.text(rel))
+            parsed = json.loads(text)
         except ValueError as exc:
-            raise EvidenceError(f"{rel} is not JSON: {exc}") from exc
-        if not isinstance(parsed, dict) or not isinstance(
-                (parsed.get("output") or {}).get("sources"), dict):
+            raise EvidenceError(f"{name} is not JSON: {exc}") from exc
+        if not isinstance(parsed, dict) or not _has_ast(parsed.get("output")):
             raise EvidenceError(
-                f"{rel} holds no AST: no output.sources. forge writes a build-info file like "
-                f"that when it runs without --build-info. Run it with --build-info")
-        data.append(parsed)
+                f"{name} holds no AST: no output.sources with an ast. forge writes a "
+                f"build-info file like that when it runs without --build-info. Run it "
+                f"with --build-info")
+        data.append((name, parsed))
+        for source, node in contracts([parsed]):
+            key = (str(node.get("name") or ""), source)
+            first = seen.setdefault(key, (name, _shape(node)))
+            if _shape(node) != first[1]:
+                raise EvidenceError(
+                    f"{key[0]} in {source} is defined in both {first[0]} and {name}, and not "
+                    f"alike: one file is from an older build. forge build --build-info "
+                    f"--force leaves one file")
     return data
+
+
+def _has_ast(output) -> bool:
+    """Whether output.sources holds at least one AST."""
+    sources = (output or {}).get("sources") if isinstance(output, dict) else None
+    return isinstance(sources, dict) and any(
+        isinstance((payload or {}).get("ast"), dict) for payload in sources.values())
+
+
+def _shape(node) -> str:
+    """A contract's AST without the ids the compiler assigns, so two compiles
+    of one source compare alike."""
+    def strip(value):
+        if isinstance(value, dict):
+            return {k: strip(v) for k, v in value.items() if k != "id"}
+        if isinstance(value, list):
+            return [strip(v) for v in value]
+        return value
+    return json.dumps(strip(node), sort_keys=True)
 
 
 def contracts(build_infos: list[dict]) -> list[tuple[str, dict]]:

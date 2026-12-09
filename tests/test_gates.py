@@ -23,8 +23,9 @@ FORGE = ROOT / "tests" / "fixtures" / "forge-1.9.0"
 SHA = "a" * 64
 NO_DEPENDENCIES = {"npm": False, "npm_dependencies": 0, "cargo": False, "submodules": 0,
                    "lockfiles": [], "dependency_roots": False}
+# What the real build-info records in input.settings, under flat names.
 LIMITS = {"optimizer": True, "runs": 200, "via_ir": True, "bytecode_hash": "ipfs",
-          "evm_version": "cancun"}
+          "evm_version": "osaka"}
 
 
 def forge_text(name: str) -> str:
@@ -139,10 +140,13 @@ FIXTURES = {
             "canonical-ast.json": {"sources": {"src/Vault.sol": {"id": 1}}},
             "reproducible-manifest.sha256": f"{SHA}  out-a/src/Vault.sol/Vault.json\n",
             "compiler-settings.json": LIMITS,
-            "out/build-info/abc.json": {"input": {}, "output": {"sources": {}}},
+            # Real: forge build --build-info, with input.settings.
+            "out/build-info/abc.json": forge_text("build-info.json"),
         },
+        # The settings are read from build-info. The runner's file is only cross-checked.
+        "optional": ["compiler-settings.json"],
         "parsed": ["bytecode-sizes.json", "builds.json", "canonical-ast.json",
-                   "compiler-settings.json"],
+                   "compiler-settings.json", "out/build-info/abc.json"],
     },
     4: {
         "run": {

@@ -80,12 +80,18 @@ class Audit:
         self._load(build_info_dir)
 
     def _load(self, bdir: Path) -> None:
-        for f in sorted(bdir.glob("*.json")):
-            try:
-                data = json.loads(f.read_text())
-            except Exception:
-                continue
-            for src, payload in (data.get("output", {}).get("sources") or {}).items():
+        # One reader for a directory of build-info, shared with the gates and
+        # the access-matrix tool. It refuses a file that is not JSON, a file
+        # that holds no AST, and a contract two files define differently.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+        from hacvsp import solast  # noqa: E402
+        from hacvsp.evidence import EvidenceError  # noqa: E402
+        try:
+            build_infos = solast.load_build_info_dir(bdir)
+        except EvidenceError as exc:
+            raise ValueError(str(exc)) from exc
+        for _, data in build_infos:
+            for src, payload in data["output"]["sources"].items():
                 self.sources[src] = payload.get("ast", {}) or {}
 
         for src, ast in self.sources.items():

@@ -1,4 +1,5 @@
 import shutil
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -32,6 +33,12 @@ def fake_build_info(ast):
     (d / "bi.json").write_text(json.dumps(
         {"output": {"sources": {"src/X.sol": {"ast": {"nodes": ast}}}}}))
     return d
+
+
+def _contract(build_info, name):
+    """A contract's node in a parsed build-info from the fixture."""
+    return next(node for node in build_info["output"]["sources"]["src/Counter.sol"]["ast"]["nodes"]
+                if node.get("nodeType") == "ContractDefinition" and node.get("name") == name)
 
 
 def real_build_info():
@@ -80,6 +87,39 @@ class TestAccessMatrix(unittest.TestCase):
         # The name of what is not wired yet is not a marker of deferred work.
         # Written apart here, so this line is not itself such a marker.
         self.assertNotIn("TO" + "DO", harness)
+    def test_a_build_info_that_holds_no_ast_is_an_error_naming_the_file(self):
+        """Without --build-info forge still writes a file into out/build-info/. It
+        used to be skipped, and the matrix came out empty with no word."""
+        d = Path(tempfile.mkdtemp())
+        shutil.copy(ROOT / "tests" / "fixtures" / "forge-1.9.0" / "build-info-stub.json",
+                    d / "stub.json")
+        with self.assertRaises(ValueError) as caught:
+            am.extract(d)
+        self.assertIn("stub.json holds no AST", str(caught.exception))
+        self.assertIn("without --build-info", str(caught.exception))
+
+    def test_a_contract_two_files_define_differently_is_an_error(self):
+        """A directory can hold a file from an older build. Merging both would
+        put a stale contract in the matrix."""
+        d = real_build_info()
+        older = json.loads((d / "bi.json").read_text())
+        counter = _contract(older, "Counter")
+        # The same contract, defined differently: one function has another name.
+        next(n for n in counter["nodes"] if n.get("nodeType") == "FunctionDefinition")["name"] = "renamed"
+        (d / "old.json").write_text(json.dumps(older))
+        with self.assertRaises(ValueError) as caught:
+            am.extract(d)
+        self.assertIn("Counter in src/Counter.sol is defined in both bi.json and old.json",
+                      str(caught.exception))
+
+    def test_a_contract_two_files_define_alike_is_listed_once(self):
+        """forge writes one file per compile, so the same source can be there twice."""
+        d = real_build_info()
+        shutil.copy(d / "bi.json", d / "again.json")
+        rows = am.extract(d)
+        names = [(r["contract"], r["function"]) for r in rows]
+        self.assertEqual(len(rows), len(set(names)))
+
     def test_a_build_info_that_does_not_parse_is_an_error_naming_the_file(self):
         d = real_build_info()
         (Path(d) / "broken.json").write_text("{not json")

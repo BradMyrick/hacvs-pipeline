@@ -3,19 +3,28 @@
 The runner measures; this gate decides. Sizes are taken from the per-contract
 list and checked here against EIP-170 and EIP-3860. Only contracts under the
 source directories can violate: test and mock artifacts are never deployed.
+
+The compiler settings are read from the sealed build-info, which is the
+compiler's own record of what it was given (input.settings). Every sealed file
+must record them and they must agree. compiler-settings.json, which the runner
+writes, is not trusted: when it is sealed, it must say the same.
 """
 from __future__ import annotations
 
 from .. import evidence as ev
+from .. import solast
 from ..gatecore import Collector
 
 REQUIRED = ("bytecode-sizes.json", "builds.json", "reproducibility.diff",
-            "canonical-ast.json", "reproducible-manifest.sha256", "compiler-settings.json")
+            "canonical-ast.json", "reproducible-manifest.sha256")
 BUILD_INFO = "out/build-info/"
 BUILDS = ("out-a", "out-b")
 RUNTIME_LIMIT = 24576   # EIP-170
 INITCODE_LIMIT = 49152  # EIP-3860
-SETTINGS = ("optimizer", "runs", "via_ir", "bytecode_hash", "evm_version")
+# (flat name, where in build-info's input.settings the compiler records it)
+SETTINGS = (("optimizer", ("optimizer", "enabled")), ("runs", ("optimizer", "runs")),
+            ("via_ir", ("viaIR",)), ("bytecode_hash", ("metadata", "bytecodeHash")),
+            ("evm_version", ("evmVersion",)))
 
 
 def _sizes(run: ev.Run):
@@ -59,10 +68,53 @@ def _built_twice(run: ev.Run):
     return made
 
 
+def _compiled(data: dict, name: str) -> dict:
+    """The compiler settings one build-info file records, under flat names. A
+    setting it does not record is an error naming the file and the setting."""
+    settings = (data.get("input") or {}).get("settings")
+    if not isinstance(settings, dict):
+        raise ev.EvidenceError(f"{name}: build-info has no input.settings")
+    found = {}
+    for flat, path in SETTINGS:
+        node = settings
+        for key in path:
+            if not isinstance(node, dict) or key not in node:
+                raise ev.EvidenceError(
+                    f"{name}: input.settings does not record {'.'.join(path)}")
+            node = node[key]
+        found[flat] = node
+    return found
+
+
+def _settings(c: Collector, run: ev.Run, build: list) -> None:
+    """The settings as the compiler recorded them, from every sealed file."""
+    each = c.parse("settings.from_build_info", lambda: [_compiled(data, name) for name, data in build])
+    if each is None:
+        return
+    first = each[0]
+    differ = [f"{name}: {flat} is {other[flat]!r}, not {first[flat]!r}"
+              for (name, _), other in zip(build[1:], each[1:]) for flat, _ in SETTINGS
+              if other[flat] != first[flat]]
+    c.add("settings.agree", not differ, "; ".join(differ[:3]))
+    c.note("compiler_settings", first)
+    # The runner's file is optional. Asking for it through the collector would
+    # make it a required artifact, so look first.
+    if not run.has("compiler-settings.json"):
+        return
+    written = c.json("compiler-settings.json")
+    if not c.is_dict("settings.runner_file_shape", written):
+        return
+    wrong = [f"{flat}: {written.get(flat)!r}, where build-info says {first[flat]!r}"
+             for flat, _ in SETTINGS if written.get(flat) != first[flat]]
+    c.add("settings.runner_file", not wrong,
+          "compiler-settings.json, which the runner wrote, does not say what build-info "
+          "does: " + "; ".join(wrong[:3]))
+
+
 def evaluate(c: Collector, run: ev.Run) -> None:
     for rel in REQUIRED:
         c.artifact(rel)
-    c.files(BUILD_INFO)
+    build = c.parse("build.info", lambda: solast.load_build_info_files(run))
 
     def size_limits():
         on_chain, bad = _sizes(run)
@@ -113,8 +165,5 @@ def evaluate(c: Collector, run: ev.Run) -> None:
 
     c.check("build.manifest", manifest)
 
-    settings = c.json("compiler-settings.json")
-    if settings is not None and c.is_dict("settings.shape", settings):
-        absent = [k for k in SETTINGS if k not in settings]
-        c.add("settings.recorded", not absent, f"compiler settings not recorded: {absent}")
-        c.note("compiler_settings", settings)
+    if build is not None:
+        _settings(c, run, build)

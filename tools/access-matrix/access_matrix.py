@@ -209,16 +209,19 @@ def guards_of(fn: dict, sources: list[dict]) -> list[dict]:
 
 def extract(build_info_dir: Path) -> list[dict]:
     rows: list[dict] = []
-    for f in sorted(build_info_dir.glob("*.json")):
-        try:
-            data = json.loads(f.read_text())
-        except ValueError as exc:
-            # Skipping it would leave contracts out of the matrix without a word.
-            raise ValueError(f"{f.name}: build-info is not JSON ({exc}); "
-                             "the matrix would be missing its contracts") from exc
-        output = data.get("output", {})
-        sources = [(payload.get("ast") or {}) for payload in (output.get("sources") or {}).values()]
-        for src, payload in (output.get("sources") or {}).items():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+    from hacvsp import solast  # noqa: E402
+    from hacvsp.evidence import EvidenceError  # noqa: E402
+    try:
+        build_infos = solast.load_build_info_dir(build_info_dir)
+    except EvidenceError as exc:
+        # Skipping a file would leave contracts out of the matrix without a word.
+        raise ValueError(str(exc)) from exc
+    listed: set = set()
+    for _, data in build_infos:
+        output = data["output"]
+        sources = [(payload.get("ast") or {}) for payload in output["sources"].values()]
+        for src, payload in output["sources"].items():
             for node in (payload.get("ast") or {}).get("nodes", []):
                 if node.get("nodeType") != "ContractDefinition":
                     continue
@@ -230,6 +233,9 @@ def extract(build_info_dir: Path) -> list[dict]:
                     continue
                 cname = node.get("name", "?")
                 for fn in node.get("nodes", []):
+                    # Two files can hold the same contract from one source.
+                    if (src, cname, fn.get("name")) in listed:
+                        continue
                     if fn.get("nodeType") != "FunctionDefinition":
                         continue
                     if fn.get("kind", "function") != "function" or not fn.get("name"):
@@ -245,6 +251,7 @@ def extract(build_info_dir: Path) -> list[dict]:
                     mods = modifier_names(fn)
                     guards = guards_of(fn, sources)
                     roles = sorted({g["role"] for g in guards}) or ["PUBLIC"]
+                    listed.add((src, cname, fn.get("name")))
                     rows.append({
                         "contract": cname,
                         "source": src,
