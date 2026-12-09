@@ -5,6 +5,7 @@ so a fixture can never describe a run shape the CLI would not produce.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import sys
 import tempfile
@@ -66,10 +67,11 @@ class Engagement:
         for rel, content in files.items():
             self.write(rel, content)
 
-    def run(self, stage: int, files: dict | None = None, tools: list | None = None, **kw) -> str:
+    def run(self, stage: int, files: dict | None = None, tools: list | None = None,
+            params: dict | None = None, **kw) -> str:
         return RunBuilder(self, stage,
                          files if files is not None else {},
-                         tools if tools is not None else [dict(OK_TOOL)]).build(**kw)
+                         tools if tools is not None else [dict(OK_TOOL)]).build(params=params, **kw)
 
 
 def config(**updates) -> dict:
@@ -94,7 +96,7 @@ class RunBuilder:
         self.tools = tools
 
     def build(self, *, outcome: str = "completed", toolchain: dict | None = None,
-              commit: str | None = None, runner_exit: int | None = 0,
+              commit: str | None = None, runner_exit: int | None = 0, params: dict | None = None,
               tree_clean_before: bool = True, tree_clean_after: bool = True,
               allow: tuple = (), profile: str = "audit", mode: str = "enforce",
               after_seal=None) -> str:
@@ -102,7 +104,7 @@ class RunBuilder:
         with mock.patch.object(ev, "toolchain", return_value=tc):
             meta = ev.start(self.eng.dir, self.stage, commit=commit or self.eng.commit,
                             tree_clean=tree_clean_before, profile=profile, mode=mode,
-                            allow=list(allow))
+                            allow=list(allow), params=params or {})
         d = ev.run_dir(self.eng.dir, meta["run_id"])
         ev.mark_running(d)
         (d / ev.TOOLS).write_text("".join(json.dumps(t) + "\n" for t in self.tools))
@@ -144,13 +146,26 @@ class FixtureCase(unittest.TestCase):
     def tearDown(self):
         self._tmp.cleanup()
 
-    def build(self, stage: int, files: dict | None = None, tools: list | None = None, **eng_kw):
-        """Build one run of `files`, after writing `eng_kw` into the engagement."""
+    def build(self, stage: int, files: dict | None = None, tools: list | None = None,
+              params: dict | None = None, run: dict | None = None, **eng_kw):
+        """Build one run of `files`, after writing `eng_kw` into the engagement.
+
+        `eng_kw` is engagement files, by path. `params` is what the runner was
+        given (RUN.json params). `run` is options of the run itself, the ones
+        RunBuilder.build takes: outcome, tree_clean_after, runner_exit, allow.
+
+        A run option passed at the top level would be written as a file and
+        the run built healthy, so a test would pass or fail for another reason
+        than the one it names. That is an error.
+        """
+        dropped = sorted(set(eng_kw) & set(inspect.signature(RunBuilder.build).parameters))
+        if dropped:
+            raise TypeError(f"run options go in build(run={{...}}), not as engagement files: {dropped}")
         self._n += 1
         eng = Engagement(self.root / f"case-{self._n}")
         for rel, content in eng_kw.items():
             eng.write(rel, content)
-        return eng, eng.run(stage, files, tools)
+        return eng, eng.run(stage, files, tools, params=params, **(run or {}))
 
     def decision(self, stage: int, files: dict | None = None, **eng_kw) -> str:
         eng, run_id = self.build(stage, files, **eng_kw)

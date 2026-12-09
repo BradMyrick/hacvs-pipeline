@@ -53,7 +53,7 @@ def _suite(c: Collector, run: ev.Run, rel: str, label: str, required: bool, pres
               f"{label} tests exist and were not run. Run them: for fork tests set "
               "HACVSP_FORK_RPC in the engagement .env")
     else:
-        c.add(f"{label}.tests", True, f"no {label} suite, and none is required")
+        c.add(f"{label}.tests", True, passed=f"no {label} suite, and none is required")
 
 
 def _protocol(path: str, source_dirs: tuple) -> bool:

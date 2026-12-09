@@ -64,9 +64,10 @@ def load_suppressions(c, run: ev.Run) -> list[dict] | None:
         return None
     path = new if new.exists() else legacy
     if path is None or not path.is_file():
-        c.add("suppressions.single_source", True, "no suppressions file; nothing is suppressed")
+        c.add("suppressions.single_source", True,
+              passed="no suppressions file; nothing is suppressed")
         return []
-    c.add("suppressions.single_source", True, f"reading {path.relative_to(run.eng)}")
+    c.add("suppressions.single_source", True, passed=f"reading {path.relative_to(run.eng)}")
     try:
         entries = json.loads(path.read_text())
     except ValueError as exc:
@@ -143,7 +144,7 @@ def load_exceptions(c, run: ev.Run, kind: str) -> list[dict] | None:
     path = run.eng / EXCEPTIONS
     commit = (run.meta.get("target") or {}).get("commit")
     if not path.is_file():
-        c.add("exceptions.file", True, f"no {EXCEPTIONS}; no exception is claimed")
+        c.add("exceptions.file", True, passed=f"no {EXCEPTIONS}; no exception is claimed")
         return []
     try:
         entries = json.loads(path.read_text())
@@ -168,7 +169,7 @@ def load_exceptions(c, run: ev.Run, kind: str) -> list[dict] | None:
 def ratified(c, run: ev.Run, entries: list[dict], kind: str = "suppression") -> bool:
     """Whether the auditor ratified these entries for this commit."""
     if not entries:
-        c.add(f"{kind}s.none", True, f"no {kind} is in play")
+        c.add(f"{kind}s.none", True, passed=f"no {kind} is in play")
         return True
     named = ", ".join(f"{e.get('tool')}/{e.get('finding_id')} at {e.get('file')}"
                       for e in entries[:3])

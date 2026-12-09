@@ -31,7 +31,8 @@ def evaluate(c: Collector, run: ev.Run) -> None:
               "no standards are declared: declare the ones that apply, or NONE on purpose")
         return
     if [str(s).upper() for s in standards] == ["NONE"]:
-        c.add("compliance.not_applicable", True, "NONE declared at intake; no suite applies")
+        c.add("compliance.not_applicable", True,
+          passed="NONE declared at intake; no suite applies")
         c.note("skipped_reason", "NONE declared at intake")
         return
     raw = c.text(RESULTS)

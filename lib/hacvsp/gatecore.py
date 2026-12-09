@@ -85,9 +85,19 @@ class Collector:
         self.checks: list[Check] = []
         self.details: dict = {}
 
-    def add(self, id: str, ok: bool, detail: str = "", blocking: bool = True) -> bool:
-        self.checks.append(Check(id, bool(ok), detail, blocking))
-        return bool(ok)
+    def add(self, id: str, ok: bool, detail: str = "", blocking: bool = True,
+            passed: str = "") -> bool:
+        """Record one check, and return whether it passed.
+
+        `detail` says why the check failed. It is kept only when it did fail:
+        a passing check never carries the text of a failure it did not have.
+        `passed` says what was found when the check passed. It is for a check
+        that passes because there was nothing to judge ("no npm project"), or
+        one that passes with something a reader must know ("exited 1,
+        tolerated"). Nothing else needs it."""
+        ok = bool(ok)
+        self.checks.append(Check(id, ok, passed if ok else detail, blocking))
+        return ok
 
     def note(self, key: str, value) -> None:
         self.details[key] = value
@@ -99,7 +109,8 @@ class Collector:
         return self.add(id, isinstance(obj, list), f"expected a JSON array in {id}")
 
     def check(self, id: str, fn) -> bool:
-        """Run fn. It returns a bool, or (ok, detail). Any evidence or parsing error
+        """Run fn. It returns a bool, (ok, detail) or (ok, detail, passed),
+        which go to `add` as they are named. Any evidence or parsing error
         becomes a failing check that carries the error as its detail."""
         try:
             result = fn()
@@ -107,11 +118,13 @@ class Collector:
             return self.add(id, False, str(exc))
         except EVIDENCE_ERRORS as exc:
             return self.add(id, False, f"{type(exc).__name__}: {exc}")
-        if isinstance(result, tuple):
-            ok, detail = result
-        else:
-            ok, detail = result, ""
-        return self.add(id, ok, detail)
+        if not isinstance(result, tuple):
+            return self.add(id, result)
+        if len(result) == 2:
+            return self.add(id, *result)
+        if len(result) == 3:
+            return self.add(id, *result[:2], passed=result[2])
+        return self.add(id, False, f"the check returned {len(result)} values, not 2 or 3")
 
     def parse(self, id: str, fn):
         """Run fn and return what it parsed. An evidence or parsing error becomes a
@@ -200,11 +213,14 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
         return True
 
     c.check("run.seal", seal_intact)
-    c.add("run.completed", meta.get("status") == "completed",
-          f"run status is {meta.get('status')!r}")
+    # Four checks below describe values that read the same whether they pass
+    # or fail, so their text goes to both `detail` and `passed`.
+    status = meta.get("status")
+    c.add("run.completed", status == "completed", f"run status is {status!r}",
+          passed=f"run status is {status!r}")
     run_commit = (meta.get("target") or {}).get("commit")
-    c.add("run.commit", bool(pin) and run_commit == pin,
-          f"run is for {run_commit}, the engagement is pinned at {pin}")
+    where = f"run is for {run_commit}, the engagement is pinned at {pin}"
+    c.add("run.commit", bool(pin) and run_commit == pin, where, passed=where)
     c.add("run.tree_clean_before",
           (meta.get("target") or {}).get("tree_clean_before") is True,
           "the client checkout was not clean when the run started")
@@ -226,9 +242,11 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
               "runner exit code was never observed; the run rests on its completion marker",
               blocking=False)
     else:
-        c.add("run.runner_exit", rc == 0, f"runner exit code {rc}")
+        c.add("run.runner_exit", rc == 0, f"runner exit code {rc}",
+              passed=f"runner exit code {rc}")
+    profile = f"profile {meta.get('profile')!r}, mode {meta.get('mode')!r}"
     c.add("run.profile", meta.get("profile") in ev.PROFILES and meta.get("mode") in ev.MODES,
-          f"profile {meta.get('profile')!r}, mode {meta.get('mode')!r}")
+          profile, passed=profile)
     c.note("toolchain", meta.get("toolchain"))
 
     if c.check("run.tools.recorded", lambda: _tools_recorded(run)):
@@ -236,9 +254,11 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
             name = str(t.get("name", "?"))
             code = t.get("exit")
             tolerated = t.get("tolerated") is True and bool(t.get("reason"))
+            # A tolerated failure passes the check. It must still be read.
             c.add(f"tool:{name}", code == 0 or tolerated,
                   f"{name} exited {code}"
-                  + ("" if tolerated else " and the failure was not tolerated"))
+                  + ("" if tolerated else " and the failure was not tolerated"),
+                  passed="" if code == 0 else f"{name} exited {code}, tolerated: {t.get('reason')}")
 
 
 def has_evaluator(n: int) -> bool:

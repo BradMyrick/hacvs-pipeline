@@ -34,7 +34,7 @@ def _submodules(c: Collector, run: ev.Run, m: dict) -> None:
     if not c.check("manifests.submodules", recorded):
         return
     if count == 0:
-        c.add("submodules.pinned", True, "no git submodules are declared")
+        c.add("submodules.pinned", True, passed="no git submodules are declared")
         return
     lines = [ln for ln in run.text("submodule-status.txt").splitlines() if ln.strip()]
     # `git submodule status` starts a clean line with a space; -, + and U are faults.
@@ -77,14 +77,15 @@ def _trivy(c: Collector, run: ev.Run, waived) -> None:
 
     def check():
         seen, bad = unreviewed()
-        return not bad, f"unreviewed CVEs: {bad} of {seen} reported by trivy"
+        found = f"unreviewed CVEs: {bad} of {seen} reported by trivy"
+        return not bad, found, found
 
     c.check("cve.unreviewed", check)
 
 
 def _npm(c: Collector, run: ev.Run, m: dict, waived) -> None:
     if not m.get("npm"):
-        c.add("npm.unreviewed", True, "no npm project")
+        c.add("npm.unreviewed", True, passed="no npm project")
         return
     audit = c.json("npm-audit.json")
     if audit is None or not c.is_dict("npm.shape", audit):
@@ -103,7 +104,7 @@ def _npm(c: Collector, run: ev.Run, m: dict, waived) -> None:
 
 def _cargo(c: Collector, run: ev.Run, m: dict, waived) -> None:
     if not m.get("cargo"):
-        c.add("cargo.unreviewed", True, "no Cargo project")
+        c.add("cargo.unreviewed", True, passed="no Cargo project")
         return
     audit = c.json("cargo-audit.json")
     if audit is None or not c.is_dict("cargo.shape", audit):
