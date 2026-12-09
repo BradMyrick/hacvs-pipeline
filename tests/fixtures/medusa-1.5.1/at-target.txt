@@ -1,0 +1,45 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/at-limit/medusa.json[0m[0m
+⇾ Compiling targets with crytic-compile
+⇾ Running command:
+<crytic-compile> <project> --export-format solc
+⇾ Finished compiling targets in 4s
+⇾ artifacts: Medusa is running against a new set of build artifacts
+⇾ Setting up test chain
+⇾ Finished setting up test chain
+⇾ Creating corpus...
+⇾ Fuzzing with 4 workers
+⇾ fuzz: elapsed:       0s, calls:          0 (     0/sec), seq/s:      0, branches:     12, corpus:     0, failures: 0/0, gas/s:            0
+⇾ [NOT STARTED] Property Test: EngineProbeSafe.property_totalNeverBelowABalance()
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.balanceOf(address)
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.deposit()
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.total()
+⇾ fuzz: elapsed:       3s, calls:     230893 ( 76943/sec), seq/s:    768, branches:     83, corpus:    14, failures: 0/2307, gas/s:   2555003969
+⇾ fuzz: elapsed:       6s, calls:     465546 ( 78214/sec), seq/s:    782, branches:     83, corpus:    14, failures: 0/4654, gas/s:   2597115359
+⇾ fuzz: elapsed:       9s, calls:     721582 ( 85330/sec), seq/s:    853, branches:     83, corpus:    14, failures: 0/7214, gas/s:   2833330205
+⇾ fuzz: elapsed:      12s, calls:     965028 ( 81126/sec), seq/s:    811, branches:     83, corpus:    14, failures: 0/9648, gas/s:   2694023715
+⇾ fuzz: elapsed:      15s, calls:    1207016 ( 80642/sec), seq/s:    806, branches:     83, corpus:    14, failures: 0/12069, gas/s:   2677386602
+⇾ fuzz: elapsed:      18s, calls:    1450962 ( 81287/sec), seq/s:    813, branches:     83, corpus:    14, failures: 0/14509, gas/s:   2699744613
+⇾ fuzz: elapsed:      21s, calls:    1681840 ( 76924/sec), seq/s:    768, branches:     83, corpus:    14, failures: 0/16816, gas/s:   2554369533
+⇾ fuzz: elapsed:      24s, calls:    1929277 ( 82468/sec), seq/s:    824, branches:     83, corpus:    14, failures: 0/19291, gas/s:   2738772587
+⇾ fuzz: elapsed:      27s, calls:    2173016 ( 81240/sec), seq/s:    812, branches:     83, corpus:    14, failures: 0/21729, gas/s:   2697467006
+⇾ fuzz: elapsed:      30s, calls:    2417750 ( 81402/sec), seq/s:    813, branches:     83, corpus:    14, failures: 0/24175, gas/s:   2702931134
+⇾ fuzz: elapsed:      33s, calls:    2660666 ( 80947/sec), seq/s:    809, branches:     83, corpus:    14, failures: 0/26604, gas/s:   2687626052
+⇾ fuzz: elapsed:      36s, calls:    2907229 ( 82158/sec), seq/s:    822, branches:     83, corpus:    14, failures: 0/29071, gas/s:   2727961661
+⇾ fuzz: elapsed:      39s, calls:    3158276 ( 83669/sec), seq/s:    836, branches:     83, corpus:    14, failures: 0/31581, gas/s:   2778094523
+⇾ fuzz: elapsed:      42s, calls:    3405926 ( 82546/sec), seq/s:    825, branches:     83, corpus:    14, failures: 0/34057, gas/s:   2741080222
+⇾ fuzz: elapsed:      45s, calls:    3664969 ( 86319/sec), seq/s:    863, branches:     83, corpus:    14, failures: 0/36649, gas/s:   2865965846
+⇾ fuzz: elapsed:      48s, calls:    3908466 ( 81149/sec), seq/s:    811, branches:     83, corpus:    14, failures: 0/39084, gas/s:   2694569250
+⇾ fuzz: elapsed:      51s, calls:    4161834 ( 84443/sec), seq/s:    844, branches:     83, corpus:    14, failures: 0/41617, gas/s:   2803949852
+⇾ fuzz: elapsed:      54s, calls:    4395666 ( 77927/sec), seq/s:    778, branches:     83, corpus:    14, failures: 0/43954, gas/s:   2587750286
+⇾ fuzz: elapsed:      57s, calls:    4640868 ( 81714/sec), seq/s:    817, branches:     83, corpus:    14, failures: 0/46406, gas/s:   2713408687
+⇾ fuzz: elapsed:    1m00s, calls:    4872370 ( 77118/sec), seq/s:    771, branches:     83, corpus:    14, failures: 0/48721, gas/s:   2560808286
+⇾ fuzz: elapsed:    1m03s, calls:    5109002 ( 78871/sec), seq/s:    788, branches:     83, corpus:    14, failures: 0/51088, gas/s:   2618873245
+⇾ Transaction test limit reached, halting now...
+⇾ Fuzzer stopped, test results follow below ...
+⇾ [PASSED] Assertion Test: EngineProbeSafe.balanceOf(address)
+⇾ [PASSED] Assertion Test: EngineProbeSafe.deposit()
+⇾ [PASSED] Assertion Test: EngineProbeSafe.total()
+⇾ [PASSED] Property Test: EngineProbeSafe.property_totalNeverBelowABalance()
+⇾ Test summary: 4 test(s) passed, 0 test(s) failed
+⇾ html report(s) saved to: cache/medusa-corpus/coverage/coverage_report.html
+⇾ lcov report(s) saved to: cache/medusa-corpus/coverage/lcov.info

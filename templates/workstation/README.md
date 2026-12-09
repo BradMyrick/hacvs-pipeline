@@ -16,6 +16,9 @@ A pipeline-compliant Foundry scaffold for developing EVM contracts under the
 | `test/access-control/` | 8 (declared + GeneratedAccessMatrix.t.sol + Manual) |
 | `test/invariant/` (Handler + Actors + ReentrancyReceiver) | 10 |
 | `fuzz/echidna.yaml`, `fuzz/medusa.json` | 10 |
+
+In `fuzz/medusa.json`, list the contracts medusa may fuzz in `targetContracts`. The Stage 10
+gate refuses an empty list. Property functions are named `property_...` for both engines.
 | `test/proofs/` | 11 (Halmos BMC) + 12 (Kontrol theorem proving) |
 | `COVERAGE_EXCEPTIONS.md`, `MUTATION_EXCEPTIONS.md` | 7 / 9 triage |
 | `.github/workflows/pr-tier.yml`, `release-gate.yml` | CI cadences |
@@ -32,7 +35,8 @@ forge build && forge test
 ## Non-negotiables (fail-closed)
 
 1. Submodules/dependencies pinned to immutable commits; lockfiles committed.
-2. Compiler settings locked (via_ir, 200 runs, ipfs metadata) — Stage 2 asserts them.
+2. Compiler settings locked (via_ir, 200 runs, ipfs metadata). Stage 2 records what was
+   compiled, from build-info.
 3. Every critical state mutation emits an indexed event (Stage 4).
 4. Suppressing any finding requires a **signed** entry in `.security-suppressions.json`.
 5. Invariant handlers must keep the ghost-actor + reentrancy-set architecture.
@@ -41,4 +45,4 @@ forge build && forge test
 ## Proof corpus naming
 
 - Halmos (Stage 11) + Kontrol (Stage 12) run tests named `Proof*` under
-  `test/proofs/` — write properties as Foundry tests with symbolic-bound inputs.
+  `test/proofs/`: write properties as Foundry tests with symbolic-bound inputs.

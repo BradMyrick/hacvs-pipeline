@@ -35,6 +35,9 @@ solc 0.8.38, the pinned compiler. No stage was run to get these files.
 | `no-targets.txt` | `targetContracts: []` | 6 |
 | `as-shipped.txt` | the scaffold's `templates/workstation/fuzz/medusa.json`, unchanged | 6 |
 | `config.json` | the config of `pass.txt` | |
+| `at-target.txt` | `EngineProbeSafe` through `crytic-compile`, `testLimit` 5000000, `callSequenceLength` 100 | 0 |
+| `at-target-config.json` | the config of `at-target.txt`, its absolute target shown as `<project>` | |
+| `config-as-shipped.json` | the scaffold's `fuzz/medusa.json` before it set a platform | |
 
 Each run used its own directory: medusa writes its log and corpus next to the
 config file. The command was `medusa fuzz --config medusa.json --no-color`.
@@ -45,11 +48,19 @@ config file. The command was `medusa fuzz --config medusa.json --no-color`.
 path (shown here as `<project>`). The other configs differ from it only as the
 table says.
 
+`at-target.txt` is the one capture made through `crytic-compile`. crytic-compile logs its
+working directory and its own path on line 4. Both are shown as placeholders, `<project>`
+and `<crytic-compile>`.
+
 ## What these runs settled about medusa 1.5.1
 
-- **The scaffold's config cannot run.** `as-shipped.txt`: `compilation.platform
-  'foundry' is unsupported`. With that fixed, the empty `targetContracts` fails
-  next (`no-targets.txt`: `specify target contract(s)`).
+- **The scaffold's config could not run before it set a platform.** `as-shipped.txt`:
+  `compilation.platform 'foundry' is unsupported`. With that fixed, an empty
+  `targetContracts` fails next (`no-targets.txt`: `specify target contract(s)`). The
+  scaffold now sets `crytic-compile`, and its `targetContracts` is for the operator to
+  fill. medusa resolves `platformConfig.target` from the config file's directory, so it
+  has to name the project root by absolute path. With an empty target, or `.`, from a
+  config under `fuzz/`, medusa answers "No source files found in specified build paths".
 - **The only compilation platforms are `solc` and `crytic-compile`** (`medusa init`
   names them). `foundry`, `forge` and `standard-json` are refused.
 - **The `solc` platform compiles one target file.** The binary contains a single

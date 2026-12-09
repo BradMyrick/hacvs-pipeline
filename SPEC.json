@@ -466,6 +466,9 @@
         {
           "name": "Echidna",
           "runtime": "Haskell binary in pinned container (pinned)",
+          "config": {
+            "testLimit": 5000000
+          },
           "flags": [
             "--config",
             "echidna.yaml",
@@ -476,6 +479,9 @@
         {
           "name": "Medusa",
           "runtime": "Go binary in pinned container (pinned)",
+          "config": {
+            "testLimit": 5000000
+          },
           "flags": [
             "fuzz",
             "--config",

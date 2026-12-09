@@ -1,7 +1,6 @@
 {
   "fuzzing": {
     "workers": 8,
-    "workerCount": 8,
     "timeout": 0,
     "testLimit": 5000000,
     "callSequenceLength": 100,
@@ -13,6 +12,12 @@
     "maxTxRetries": 20
   },
   "compilation": {
-    "platform": "foundry"
+    "platform": "crytic-compile",
+    "platformConfig": {
+      "target": ".",
+      "solcVersion": "",
+      "exportDirectory": "",
+      "args": []
+    }
   }
 }

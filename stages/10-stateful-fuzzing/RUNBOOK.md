@@ -9,13 +9,16 @@
 |---|---|---|
 | forge invariants | runs: `FOUNDRY_INVARIANT_RUNS=100000`; depth: `--invariant-depth 500` | handler-based stateful invariants |
 | Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It needs `crytic-compile` on the PATH. | property functions named `property_...` |
-| Medusa 1.5.1 | `fuzz/medusa.json`. Its compilation platforms are `solc` and `crytic-compile`. | parallel stateful fuzzing, optimization |
+| Medusa 1.5.1 | `fuzz/medusa.json`, which compiles through `crytic-compile`. | parallel stateful fuzzing, property functions named `property_...` |
 
 The scaffold's `fuzz/echidna.yaml` sets property mode and the prefix `property_`, which is also
 medusa's, so one set of property functions serves both engines.
 
-The scaffold's `fuzz/medusa.json` does not run as it ships: medusa 1.5.1 answers `compilation
-platform 'foundry' is unsupported`, and its `targetContracts` is empty.
+`fuzz/medusa.json` names no targets as it ships: list the contracts medusa may fuzz in its
+`targetContracts`. The Stage 10 gate refuses an empty list. medusa resolves
+`platformConfig.target` from the config file's directory, so the pipeline sets it to the
+project root when it runs.
+
 
 In Foundry 1.9.0 a campaign's run count is the `invariant.runs` config key. No command-line flag
 sets it, and `--fuzz-runs` leaves it at its default of 256 runs. `FOUNDRY_INVARIANT_RUNS` sets
@@ -63,11 +66,16 @@ The gate is `hacvsp.gates.stage_10`.
   count the same tests and failures as the JSON. The config must say property mode and the test
   limit the report ran, and the report must say the limit was reached. The JSON's `success` is
   not read as a verdict: echidna writes `true` when a property is falsified, and it exits 0 for
-  a campaign stopped by its clock. Assertion mode, which the scaffold's config ships, is NO_GO.
+  a campaign stopped by its clock. Assertion mode is NO_GO.
   There the tests are the compiler's inserted checks and carry no name.
+- SPEC sets the least number of tests a campaign of echidna or medusa may run, 5000000 for
+  each. The gate reads it from SPEC and holds the sealed config to it. A config below it is
+  `DRY_RUN`. For medusa the config is sealed as `medusa-config.json`. It must name a
+  platform medusa 1.5.1 has and at least one target contract, and every contract the report
+  names must be a target.
 
 The runner must seal `invariant-results.ndjson` and `out/build-info/*.json` from a
-`forge test --build-info` in the run; `medusa-report.txt`, the text medusa writes to
-stdout; and `echidna-report.txt` with `echidna-config.yaml`, what echidna wrote to stdout
+`forge test --build-info` in the run; `medusa-report.txt` with `medusa-config.json`; and
+`echidna-report.txt` with `echidna-config.yaml`, what echidna wrote to stdout
 and the config it ran with. The runner on this branch does not do that yet, so a real
 run is NO_GO and names what is missing.

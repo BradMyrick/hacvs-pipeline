@@ -10,11 +10,19 @@ forge lists only the handlers it was bound to, so a contract that was never
 bound is not in its report. One under the tests whose name says handler is
 named in a warning when forge never called it.
 
-medusa is read from its report text. It has no JSON: each test it announced
-must have one verdict after its stop marker, none may be [FAILED] anywhere in
-the report, its summary line must agree with the verdicts, at least one test
-must be a Property Test, and the report must say the test limit was reached
-(without that line the campaign stopped early, which is a dry run).
+medusa is read from its report text and from the config it ran with. The
+report has no JSON: each test it announced must have one verdict after its
+stop marker, none may be [FAILED] anywhere in the report, its summary line
+must agree with the verdicts, at least one test must be a Property Test, and
+the report must say the test limit was reached (without that line the
+campaign stopped early, which is a dry run). The report shows neither the
+limit medusa was given nor its targets, so the config carries those: a
+platform medusa 1.5.1 supports, at least one target contract, every contract
+the report names among the targets, and a test limit at least SPEC's.
+
+SPEC sets the least number of tests a campaign of echidna or medusa may run
+and still be evidence (minimum_limit). A config below it makes the run a dry
+run.
 
 echidna is read from what --format json writes, which is not JSON alone: a
 run of log lines, one JSON object, and sometimes a WARNING after it. The JSON
@@ -36,6 +44,7 @@ The runner on this branch does not do any of this yet:
   invariant-results.ndjson  forge test --match-contract Invariant ... --json
   out/build-info/*.json     from the same invocation, with --build-info
   medusa-report.txt         the text medusa writes to stdout
+  medusa-config.json        the config medusa ran with
   echidna-report.txt        what echidna writes to stdout with --format json
   echidna-config.yaml       the config echidna ran with
 and tools.ndjson names the tools "forge", "medusa" and "echidna".
@@ -66,6 +75,11 @@ READ = ("forge", "medusa", "echidna")
 NO_READER: dict[str, str] = {}
 FORGE_RESULTS = "invariant-results.ndjson"
 MEDUSA_REPORT = "medusa-report.txt"
+MEDUSA_CONFIG = "medusa-config.json"
+# The compilation platforms medusa 1.5.1 has (`medusa init` names them).
+PLATFORMS = ("solc", "crytic-compile")
+# Engine, and the name SPEC's stage 10 gives its software entry.
+IN_SPEC = {"echidna": "Echidna", "medusa": "Medusa"}
 ECHIDNA_REPORT = "echidna-report.txt"
 ECHIDNA_CONFIG = "echidna-config.yaml"
 # SPEC stage 10 gives the forge engine's runs and depth under this entry.
@@ -96,6 +110,18 @@ def _ran(c: Collector, run: ev.Run, engine: str) -> None:
     c.add(f"fuzz.{engine}.ran", bool(calls) and not bad,
           f"{engine} did not run in this run" if not calls
           else f"{engine} exited {bad[:3]} on {len(bad)} of {len(calls)} call(s)")
+
+
+def minimum_limit(engine: str) -> int:
+    """The least number of tests SPEC lets a campaign of `engine` run."""
+    named = IN_SPEC[engine]
+    for tool in spec.stage_by_order(10)["software"]:
+        if tool.get("name") == named:
+            limit = (tool.get("config") or {}).get("testLimit")
+            if _count(limit) and limit > 0:
+                return limit
+            raise ev.EvidenceError(f"SPEC.json stage 10 gives {named} a test limit of {limit!r}")
+    raise ev.EvidenceError(f"SPEC.json stage 10 lists no software named {named}")
 
 
 def _unwired(c: Collector, build: solast.Build, listed: dict) -> None:
@@ -181,8 +207,40 @@ def _forge(c: Collector, run: ev.Run) -> None:
     _campaigns(c, campaigns, build, *target)
 
 
+def _asked_of_medusa(c: Collector, run: ev.Run):
+    """What medusa was asked to do, from the config it ran with. Its report
+    shows neither the limit it was given nor its targets."""
+    raw = c.text(MEDUSA_CONFIG)
+    if raw is None:
+        return None
+
+    def parsed():
+        try:
+            data = json.loads(raw)
+        except ValueError as exc:
+            raise ev.EvidenceError(f"{MEDUSA_CONFIG} is not JSON: {exc}") from exc
+        fuzzing = data.get("fuzzing") if isinstance(data, dict) else None
+        compilation = data.get("compilation") if isinstance(data, dict) else None
+        if not isinstance(fuzzing, dict) or not isinstance(compilation, dict):
+            raise ev.EvidenceError(f"{MEDUSA_CONFIG} has no fuzzing and compilation objects")
+        limit, targets = fuzzing.get("testLimit"), fuzzing.get("targetContracts")
+        if not _count(limit) or limit <= 0:
+            raise ev.EvidenceError(
+                f"{MEDUSA_CONFIG}: fuzzing.testLimit is {limit!r}, not a positive count")
+        if not isinstance(targets, list) or not targets or any(
+                not isinstance(t, str) or not t.strip() for t in targets):
+            raise ev.EvidenceError(
+                f"{MEDUSA_CONFIG}: fuzzing.targetContracts is not a list of contract names")
+        platform = compilation.get("platform")
+        if not isinstance(platform, str) or not platform:
+            raise ev.EvidenceError(f"{MEDUSA_CONFIG}: compilation.platform is {platform!r}")
+        return {"test_limit": limit, "targets": [t.strip() for t in targets], "platform": platform}
+
+    return c.parse("fuzz.medusa.config", parsed)
+
+
 def _medusa(c: Collector, run: ev.Run) -> None:
-    raw = c.text(MEDUSA_REPORT)
+    raw, asked = c.text(MEDUSA_REPORT), _asked_of_medusa(c, run)
     if raw is None:
         return
     report = c.parse("fuzz.medusa.report", lambda: medusa.parse_report(raw, MEDUSA_REPORT))
@@ -217,12 +275,32 @@ def _medusa(c: Collector, run: ev.Run) -> None:
     c.add("fuzz.medusa.property", bool(properties),
           f"no property test among the {len(announced)} test(s) medusa ran. An assertion "
           f"test shows that no call tripped an assertion. It is not a stated invariant")
+    if asked is not None:
+        _medusa_asked(c, asked, announced)
     if report["stopped"] and not report["at_limit"]:
         c.dry_run.append("medusa stopped before reaching its test limit: its report has no "
                          f'"{medusa.AT_LIMIT}" line')
     c.note("medusa", {"tests": len(announced), "properties": len(properties),
                       "passed": passed, "failed": len(failed),
-                      "calls": report["calls"], "elapsed_s": report["elapsed_s"]})
+                      "calls": report["calls"], "elapsed_s": report["elapsed_s"],
+                      "test_limit": asked["test_limit"] if asked else None,
+                      "targets": asked["targets"] if asked else None,
+                      "platform": asked["platform"] if asked else None})
+
+
+def _medusa_asked(c: Collector, asked: dict, announced: list) -> None:
+    """The config against SPEC and against the report."""
+    c.add("fuzz.medusa.platform", asked["platform"] in PLATFORMS,
+          f"medusa 1.5.1 compiles through {' and '.join(PLATFORMS)}, not {asked['platform']!r}")
+    minimum = c.parse("fuzz.medusa.target", lambda: minimum_limit("medusa"))
+    if minimum is not None and asked["test_limit"] < minimum:
+        c.dry_run.append(f"medusa was configured for {asked['test_limit']} test(s); SPEC stage 10 "
+                         f"asks for at least {minimum}")
+    # A test is "<Kind> Test: <Contract>.<signature>".
+    contracts = {named.split(": ", 1)[1].split(".", 1)[0] for named in announced}
+    strangers = sorted(contracts - set(asked["targets"]))
+    c.add("fuzz.medusa.targets", bool(announced) and not strangers,
+          f"the report names contract(s) that are not targets in {MEDUSA_CONFIG}: {strangers[:3]}")
 
 
 def _echidna(c: Collector, run: ev.Run) -> None:
@@ -256,6 +334,10 @@ def _echidna(c: Collector, run: ev.Run) -> None:
     ran, limit = (counts[2], counts[3]) if counts else (0, 0)
     c.add("fuzz.echidna.config_agrees", counts is not None and limit == int(settings["testLimit"]),
           f"the report ran against a test limit of {limit}; the config says {settings['testLimit']}")
+    minimum = c.parse("fuzz.echidna.target", lambda: minimum_limit("echidna"))
+    if minimum is not None and int(settings["testLimit"]) < minimum:
+        c.dry_run.append(f"echidna was configured for {settings['testLimit']} test(s); SPEC "
+                         f"stage 10 asks for at least {minimum}")
     if counts is not None and (ran < limit or not report["at_limit"]):
         c.dry_run.append(f"echidna stopped at {ran} of its {limit} test(s)"
                          + (" (time limit)" if report["stopped_by_clock"] else ""))

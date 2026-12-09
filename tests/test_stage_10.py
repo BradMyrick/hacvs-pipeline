@@ -268,25 +268,80 @@ class Stage10(support.FixtureCase):
                                files={"medusa-report.txt": medusa_text("pass.txt")})
         self.assertEqual(verdict.decision(), "NO_GO")
         self.assertEqual({c.id for c in verdict.checks if not c.ok},
-                         {"artifact:echidna-report.txt", "artifact:echidna-config.yaml"})
+                         {"artifact:echidna-report.txt", "artifact:echidna-config.yaml",
+                          "artifact:medusa-config.json"})
 
     # ---- medusa, from its real reports (tests/fixtures/medusa-1.5.1) ----
 
-    def medusa(self, report="pass.txt", exit_code=0, engines=("forge", "medusa"), edit=None):
+    def medusa(self, report="at-target.txt", exit_code=0, engines=("forge", "medusa"),
+               config="at-target-config.json", edit_config=None, edit=None):
+        """`config` is a captured medusa config. `edit_config` may change it."""
+        asked = json.loads(medusa_text(config))
+        if edit_config is not None:
+            asked = edit_config(asked)
         text = medusa_text(report)
         if edit is not None:
             text = edit(text)
         tool = {"name": "medusa", "exit": exit_code, "seconds": 1.0, "tolerated": False, "reason": ""}
         return self.verdict(engines=engines, tools=(FORGE, tool),
-                            files={"medusa-report.txt": text})
+                            files={"medusa-report.txt": text,
+                                   "medusa-config.json": json.dumps(asked)})
 
-    def test_a_real_medusa_campaign_is_read(self):
+    def test_a_real_medusa_campaign_at_the_target_is_read(self):
+        """5000000 tests in sequences of up to 100 calls, through crytic-compile."""
         verdict = self.medusa()
         self.assertEqual(verdict.decision(), "GO", verdict.failures)
         self.assertEqual(verdict.details["engines"]["read"], ["forge", "medusa"])
-        self.assertEqual(verdict.details["medusa"], {
-            "tests": 4, "properties": 1, "passed": 4, "failed": 0, "calls": 160332,
-            "elapsed_s": 3})
+        said = verdict.details["medusa"]
+        self.assertEqual((said["tests"], said["properties"], said["passed"], said["failed"]),
+                         (4, 1, 4, 0))
+        self.assertEqual((said["test_limit"], said["targets"], said["platform"]),
+                         (5000000, ["EngineProbeSafe"], "crytic-compile"))
+
+    def test_a_medusa_campaign_configured_below_spec_is_a_dry_run(self):
+        """pass.txt ran the 20000 tests its config asked for, and says so."""
+        def short(config):
+            return dict(config, fuzzing=dict(config["fuzzing"], testLimit=20000))
+        verdict = self.medusa("pass.txt", edit_config=short)
+        self.assertEqual(verdict.decision(), "DRY_RUN")
+        self.assertEqual(verdict.failures, [])
+        self.assertEqual(verdict.dry_run, ["medusa was configured for 20000 test(s); SPEC stage 10 "
+                                           "asks for at least 5000000"])
+
+    def test_a_medusa_config_with_an_unsupported_platform_is_no_go(self):
+        def foundry(config):
+            return dict(config, compilation=dict(config["compilation"], platform="foundry"))
+        verdict = self.medusa(edit_config=foundry)
+        self.assertIn("fuzz.medusa.platform", failed_ids(verdict))
+        self.assertIn("medusa 1.5.1 compiles through solc and crytic-compile, not 'foundry'",
+                      self.text(verdict))
+
+    def test_the_report_must_name_only_targets(self):
+        verdict = self.medusa("fail.txt", exit_code=7)
+        self.assertIn("fuzz.medusa.targets", failed_ids(verdict))
+        self.assertIn("the report names contract(s) that are not targets in medusa-config.json: "
+                      "['EngineProbe']", self.text(verdict))
+
+    def test_a_medusa_config_with_no_limit_or_no_target_is_no_go(self):
+        base = json.loads(medusa_text("at-target-config.json"))
+        cases = (({k: v for k, v in base["fuzzing"].items() if k != "testLimit"},
+                  "fuzzing.testLimit is None, not a positive count"),
+                 (dict(base["fuzzing"], targetContracts=[]),
+                  "fuzzing.targetContracts is not a list of contract names"))
+        for fuzzing, said in cases:
+            with self.subTest(said=said):
+                verdict = self.medusa(edit_config=lambda config, fuzzing=fuzzing: dict(config, fuzzing=fuzzing))
+                self.assertIn("fuzz.medusa.config", failed_ids(verdict))
+                self.assertIn(said, self.text(verdict))
+
+    def test_spec_gives_each_engine_its_least_number_of_tests(self):
+        spec = json.loads((ROOT / "SPEC.json").read_text())
+        stage = next(s for s in spec["stages"] if s["order"] == 10)
+        for engine, named in (("echidna", "Echidna"), ("medusa", "Medusa")):
+            entry = next(t for t in stage["software"] if t["name"] == named)
+            self.assertEqual(gate.minimum_limit(engine), entry["config"]["testLimit"])
+        self.assertEqual((gate.minimum_limit("echidna"), gate.minimum_limit("medusa")),
+                         (5000000, 5000000))
 
     def test_a_failed_medusa_test_is_no_go_and_names_it(self):
         """The report has four [FAILED] lines: two from shrinking during the
@@ -314,11 +369,12 @@ class Stage10(support.FixtureCase):
         self.assertIn("fuzz.medusa.property", failed_ids(verdict))
         self.assertIn("no property test among the 1 test(s) medusa ran", self.text(verdict))
 
-    def test_the_medusa_config_a_client_gets_cannot_run_and_the_gate_says_so(self):
+    def test_the_medusa_config_the_scaffold_used_to_ship_cannot_run(self):
+        """config-as-shipped.json: platform foundry, no targets."""
         for report, said in (("as-shipped.txt", "error Failed to compile target"),
                              ("no-targets.txt", "error Failed to initialize the test chain")):
             with self.subTest(report=report):
-                verdict = self.medusa(report, exit_code=6)
+                verdict = self.medusa(report, exit_code=6, config="config-as-shipped.json")
                 self.assertEqual(verdict.decision(), "NO_GO")
                 self.assertIn("fuzz.medusa.ran", failed_ids(verdict))
                 self.assertIn("fuzz.medusa.no_error", failed_ids(verdict))
@@ -388,25 +444,36 @@ class Stage10(support.FixtureCase):
 
     # ---- echidna, from its real reports (tests/fixtures/echidna-2.4.0) ----
 
-    def echidna(self, report="property-holds.txt", config="property-config.yaml", exit_code=0,
-                edit=None):
+    def echidna(self, report="scaffold-config.txt", config=None, exit_code=0, edit=None):
+        """`config` None is the scaffold's config as it ships."""
+        asked = ((ROOT / "templates" / "workstation" / "fuzz" / "echidna.yaml").read_text()
+                 if config is None else echidna_text(config))
         text = echidna_text(report)
         if edit is not None:
             text = edit(text)
         return self.verdict(engines=("forge", "echidna"), tools=(FORGE, dict(ECHIDNA_TOOL, exit=exit_code)),
                             files={"echidna-report.txt": text,
-                                   "echidna-config.yaml": echidna_text(config)})
+                                   "echidna-config.yaml": asked})
 
-    def test_a_real_echidna_property_campaign_is_read(self):
+    def test_a_real_echidna_campaign_at_spec_least_number_of_tests_is_read(self):
+        """The scaffold's config as it ships: 5000000 tests."""
         verdict = self.echidna()
         self.assertEqual(verdict.decision(), "GO", verdict.failures)
         self.assertEqual(verdict.details["echidna"], {
-            "tests": 1, "held": 1, "failed": 0, "ran": 1000000, "test_limit": 1000000,
+            "tests": 1, "held": 1, "failed": 0, "ran": 5000000, "test_limit": 5000000,
             "test_mode": "property", "success_as_written": True})
         reached = next(c for c in verdict.checks if c.id == "fuzz.echidna.assertions_reached")
         self.assertEqual((reached.ok, reached.blocking), (False, False))
         self.assertIn("1 assertion(s) were never reached: assertion at file: "
-                      "../../src/EngineProbeEchidna.sol starting at line: 32", reached.detail)
+                      "../../src/EngineProbe.sol starting at line: 33", reached.detail)
+
+    def test_an_echidna_campaign_configured_below_spec_is_a_dry_run(self):
+        """property-holds.txt ran the 1000000 tests its config asked for."""
+        verdict = self.echidna("property-holds.txt", "property-config.yaml")
+        self.assertEqual(verdict.decision(), "DRY_RUN")
+        self.assertEqual(verdict.failures, [])
+        self.assertEqual(verdict.dry_run, ["echidna was configured for 1000000 test(s); SPEC "
+                                           "stage 10 asks for at least 5000000"])
 
     def test_the_echidna_config_a_client_gets_is_one_the_gate_accepts(self):
         """The scaffold's config as it ships, run by the real echidna 2.4.0 on
@@ -422,7 +489,7 @@ class Stage10(support.FixtureCase):
         """echidna's JSON says `success: true` in this capture. The property is
         "shrinking" with a reason and a call sequence, and it is named in exactly
         one log line."""
-        verdict = self.echidna("property-breaks.txt", exit_code=1)
+        verdict = self.echidna("property-breaks.txt", "property-config.yaml", exit_code=1)
         self.assertEqual(verdict.decision(), "NO_GO")
         self.assertIn("fuzz.echidna.none_failed", failed_ids(verdict))
         self.assertIn("echidna_flagIsNeverSeven (ReturnFalse, first call setFlag(7))",
@@ -457,7 +524,8 @@ class Stage10(support.FixtureCase):
         def miscount(text):
             return text.replace("tests: 1/2, fuzzing: 1000000/1000000",
                                 "tests: 0/2, fuzzing: 1000000/1000000")
-        verdict = self.echidna("property-breaks.txt", exit_code=1, edit=miscount)
+        verdict = self.echidna("property-breaks.txt", "property-config.yaml", exit_code=1,
+                               edit=miscount)
         self.assertIn("fuzz.echidna.counts_agree", failed_ids(verdict))
         self.assertIn("the last status line counts (0, 2, 1000000, 1000000) (failed, tests, ran, "
                       "limit); the JSON holds 1 failed of 2", self.text(verdict))
@@ -468,7 +536,7 @@ class Stage10(support.FixtureCase):
     def test_the_config_must_say_the_limit_the_report_ran(self):
         verdict = self.echidna(config="property-stopped-config.yaml")
         self.assertIn("fuzz.echidna.config_agrees", failed_ids(verdict))
-        self.assertIn("the report ran against a test limit of 1000000; the config says 100000000",
+        self.assertIn("the report ran against a test limit of 5000000; the config says 100000000",
                       self.text(verdict))
 
     def test_a_config_with_no_mode_or_limit_is_no_go(self):

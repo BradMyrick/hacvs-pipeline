@@ -28,6 +28,10 @@ get these files.
 - `verified` and `passed` are status words in the binary. No run here produced one,
   so the gate refuses a report that carries either.
 
+SPEC sets 5000000 as the least number of tests an echidna campaign may run. Only
+`scaffold-config.txt` meets it. The captures made with `testLimit: 1000000` are dry runs
+for the gate.
+
 ## Files
 
 | File | What was run | Exit |
