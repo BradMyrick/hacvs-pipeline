@@ -5,10 +5,11 @@ from pathlib import Path
 
 import layout_diff as ld
 
-# The type string Foundry writes for `uint256[49]`. An earlier fixture used a
+# The type strings below are the ones Foundry 1.9.0 writes (see
+# tests/fixtures/forge-1.9.0/storage-layout.json). An earlier fixture used a
 # made-up format, which is how a parser that understood neither went unnoticed.
-GAP = "t_array($t_uint256)49_storage"
-GAP_48 = "t_array($t_uint256)48_storage"
+GAP = "t_array(t_uint256)49_storage"
+GAP_48 = "t_array(t_uint256)48_storage"
 
 
 def write(obj) -> Path:
@@ -34,15 +35,15 @@ def diff(base, cur) -> tuple[int, dict]:
 
 class TestArrayLength(unittest.TestCase):
     def test_reads_what_foundry_writes(self):
-        self.assertEqual(ld._array_length({}, {"type": "t_array($t_uint256)49_storage"}), 49)
-        self.assertEqual(ld._array_length({}, {"type": "t_array($t_address)3_storage"}), 3)
+        self.assertEqual(ld._array_length({}, {"type": "t_array(t_uint256)49_storage"}), 49)
+        self.assertEqual(ld._array_length({}, {"type": "t_array(t_address)3_storage"}), 3)
 
     def test_a_nested_element_type_still_gives_the_length(self):
-        nested = "t_array($t_contract(Share)5)12_storage"
+        nested = "t_array(t_contract(Share)5)12_storage"
         self.assertEqual(ld._array_length({}, {"type": nested}), 12)
 
     def test_anything_else_is_not_a_fixed_array(self):
-        for t in ("t_array($t_uint256)dyn_storage", "t_uint256", "t_mapping($t_address,$t_uint256)",
+        for t in ("t_array(t_uint256)dyn_storage", "t_uint256", "t_mapping(t_address,t_bool)", "t_mapping($t_address,$t_uint256)",
                   "uint256[49]", "", None):
             with self.subTest(type=t):
                 self.assertIsNone(ld._array_length({}, {"type": t}))

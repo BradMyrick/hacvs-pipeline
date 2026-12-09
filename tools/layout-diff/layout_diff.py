@@ -133,8 +133,8 @@ def _slot(row: dict) -> int:
 def _array_length(layout: dict, row: dict) -> int | None:
     """Length of a fixed-size array, from the type string Foundry writes.
 
-    ``uint256[49]`` is ``t_array($t_uint256)49_storage``. A user-defined element
-    nests its own parentheses: ``t_array($t_contract(X)5)49_storage``. Either
+    ``uint256[49]`` is ``t_array(t_uint256)49_storage``. A user-defined element
+    nests its own parentheses: ``t_array(t_contract(X)5)49_storage``. Either
     way the length is the last number before the location suffix. A dynamic
     array has none, so None is returned and the gap check does not apply.
     """

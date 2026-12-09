@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""HACVSP Access Matrix Extractor — AST entry-point/guard extraction.
+"""HACVSP Access Matrix Extractor: AST entry points and their guards.
 
-Extracts every public/external function per contract with its guard modifiers,
-classifies allowed roles (heuristic, expert-confirmed at Stage 13), detects
-pausable/timelock properties, and emits:
+Extracts every public and external function of each protocol contract with its
+guards, classifies the roles allowed (a heuristic, confirmed by the auditor at
+Stage 13), detects pausable and timelock properties, and emits:
   * artifacts/ACCESS_CONTROL_MATRIX.json  (machine)
-  * artifacts/ACCESS_CONTROL_MATRIX.md    (human/expert)
+  * artifacts/ACCESS_CONTROL_MATRIX.md    (for the auditor)
   * test/access-control/GeneratedAccessMatrix.t.sol (assertion harness)
 
-Role heuristics (modifier name -> role):
-  onlyOwner/onlyAdmin/owner           -> OWNER
-  onlyRole(<ROLE>)/hasRole(<ROLE>)    -> <ROLE>
-  onlyTimelock/onlyGuardian           -> TIMELOCK/GUARDIAN
-  nonReentrant/validAddress/...       -> (not auth) ignored
-  no auth modifier on state-changing  -> PUBLIC  (expert must ratify)
+A function is PUBLIC only when nothing on it checks the sender: no modifier that
+does, no comparison of msg.sender or tx.origin in its body, and no call to a
+function that does. A guard this tool fails to see shows up as a PUBLIC
+state-changing row, which Stage 13 requires the auditor to ratify.
+
+Shapes are those of the legacy AST solc writes into foundry build-info. They are
+pinned by tests/fixtures/forge-1.9.0.
 """
 from __future__ import annotations
 
@@ -23,39 +24,187 @@ import re
 import sys
 from pathlib import Path
 
-def type_str(type_name: dict) -> str:
-    """solc AST type: typeDescriptions.typeString (0.8.x) with description fallback."""
-    td = (type_name or {}).get("typeDescriptions", {}) or {}
-    return td.get("typeString") or (type_name or {}).get("description") or ""
 
 
-AUTH_PATTERNS = [
-    (re.compile(r"onlyowner|onlyadmin|_?auth(?:orize)?$", re.I), "OWNER"),
-    (re.compile(r"onlyrole|hasrole|requiresrole|role\b", re.I), "ROLE"),
-    (re.compile(r"onlytimelock|timelock", re.I), "TIMELOCK"),
-    (re.compile(r"onlyguardian|guardian", re.I), "GUARDIAN"),
-    (re.compile(r"onlypauser|onlyemergency|emergency", re.I), "EMERGENCY"),
-    (re.compile(r"onlyminter|onlyburner|onlyoperator|onlystrategy|onlymanager|onlyvault|onlycontroller", re.I), "OPERATOR"),
-    (re.compile(r"onlyself|onlythis|internal$", re.I), "SELF"),
-]
 ZERO_VALUES = {
     "address": "address(0)", "address payable": "address(0)",
     "bool": "false", "string": '""', "bytes": '""',
 }
 
 
-def classify_role(modifiers: list[dict], body_require_auth: bool) -> list[str]:
-    roles: list[str] = []
-    for mod in modifiers:
-        name = (mod.get("name") or "").strip()
-        for rx, role in AUTH_PATTERNS:
-            if rx.search(name):
-                arg = (mod.get("arg") or "").strip().strip('"')
-                roles.append(f"{role}({arg})" if arg and role == "ROLE" else role)
-                break
-    if body_require_auth and not roles:
-        roles.append("AUTH-REQUIRED")  # require-based auth the AST sniff detected
-    return sorted(set(roles)) or ["PUBLIC"]
+ROLE_PATTERNS = [
+    (re.compile(r"onlyowner|onlyadmin|_?auth(?:orize)?$|checkowner|isowner|^(?:_?owner|admin|authority)$", re.I), "OWNER"),
+    (re.compile(r"onlyrole|hasrole|requiresrole|getrole|isrole|checkrole|\brole\b", re.I), "ROLE"),
+    (re.compile(r"onlytimelock|timelock", re.I), "TIMELOCK"),
+    (re.compile(r"onlyguardian|guardian", re.I), "GUARDIAN"),
+    (re.compile(r"onlypauser|onlyemergency|emergency", re.I), "EMERGENCY"),
+    (re.compile(r"onlyminter|onlyburner|onlyoperator|onlystrategy|onlymanager|onlyvault|onlycontroller|operator", re.I), "OPERATOR"),
+]
+# A callee named like this is treated as an access check even when its body is not
+# in the build (for example, inherited from a dependency that was not compiled in).
+GUARD_CALLEE = re.compile(
+    r"only|auth|guard|permission|whitelist|allow(?!ance)|_?check(?!(sum|point))"
+    r"|^(is|can)[A-Z_]", re.I)
+# A call that hands msg.sender or tx.origin to a function named like this is an
+# access check: the callee answers a yes or no about the sender. Narrow on
+# purpose. `_transfer(msg.sender, to, amount)` also passes the sender along, and
+# that is not a check.
+AUTH_PREDICATE = re.compile(r"^(?:_)?(has|is|can|check|allow(?!ance)|whitelist|only)", re.I)
+# Calls that are language statements or failures, never checks.
+NOT_A_CHECK = ("require", "revert", "assert", "return", "emit", "new", "type", "keccak256",
+               "abi", "super", "block", "msg", "tx", "address", "payable", "uint", "int")
+SKIP_KINDS = ("interface", "library")
+
+
+def type_str(type_name: dict) -> str:
+    """solc AST type: typeDescriptions.typeString (0.8.x) with description fallback."""
+    td = (type_name or {}).get("typeDescriptions", {}) or {}
+    return td.get("typeString") or (type_name or {}).get("description") or ""
+
+
+def iter_nodes(node):
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        if isinstance(n, dict):
+            yield n
+            stack.extend(v for v in n.values() if isinstance(v, (dict, list)))
+        elif isinstance(n, list):
+            stack.extend(n)
+
+
+def contract_kind(node: dict) -> str:
+    """solc's legacy AST (the one in build-info) names it contractKind."""
+    return node.get("contractKind") or node.get("kind") or "contract"
+
+
+def is_sender(node: dict) -> str:
+    """'', 'sender' or 'origin': what a node refers to when it is msg.sender or tx.origin."""
+    if node.get("nodeType") != "MemberAccess":
+        return ""
+    base = node.get("expression") or {}
+    if base.get("nodeType") == "Identifier" and base.get("name") == "msg" and node.get("memberName") == "sender":
+        return "sender"
+    if base.get("nodeType") == "Identifier" and base.get("name") == "tx" and node.get("memberName") == "origin":
+        return "origin"
+    return ""
+
+
+def touches_sender(body) -> bool:
+    return any(is_sender(n) for n in iter_nodes(body or {}))
+
+
+def _short(node: dict) -> str:
+    """A name for what msg.sender is compared with, or called."""
+    t = node.get("nodeType") if node else None
+    if t == "Identifier":
+        return node.get("name") or "?"
+    if t == "MemberAccess":
+        return node.get("memberName") or "?"
+    if t == "FunctionCall":
+        callee = node.get("expression") or {}
+        name = callee.get("name") or callee.get("memberName") or "?"
+        args = node.get("arguments") or []
+        first = (args[0].get("name") if args and isinstance(args[0], dict) else None) or ""
+        return f"{name}({first})" if first else f"{name}()"
+    if t == "Literal":
+        return "constant"
+    return t or "?"
+
+
+def role_for(label: str) -> str:
+    for rx, role in ROLE_PATTERNS:
+        if rx.search(label):
+            if role == "ROLE":
+                m = re.search(r"[A-Z][A-Z0-9_]{2,}", label)
+                return f"ROLE({m.group(0)})" if m else "ROLE"
+            return role
+    return f"SENDER-CHECK({label})"
+
+
+def modifier_names(fn: dict) -> list[str]:
+    names = []
+    for mod in fn.get("modifiers") or []:
+        mnode = mod.get("modifierName") or {}
+        name = mnode.get("name") if isinstance(mnode, dict) else mnode
+        if not name and isinstance(mnode, dict):
+            name = (mnode.get("namePath") or {}).get("name", "")
+        if name:
+            names.append(name)
+    return names
+
+
+def guards_of(fn: dict, sources: list[dict]) -> list[dict]:
+    """Every access check on a function.
+
+    Three kinds, and a function is not public if it has any of them:
+      modifier:   applied to the function, and either its body refers to the
+                  sender or its name says what it checks (onlyOwner, onlyRole).
+      comparison: the function's body compares msg.sender or tx.origin with
+                  something. In the AST that build-info carries, that is a
+                  BinaryOperation.
+      call:       the body calls a function whose own body refers to the sender
+                  (an internal check such as _checkOwner), wherever that
+                  function is defined in the build.
+    """
+    found = []
+
+    # Definitions anywhere in the build, by name. Inherited modifiers and internal
+    # check functions live in other files as often as in this one.
+    modifier_bodies: dict = {}
+    function_bodies: dict = {}
+    error_names: set = set()
+    for ast in sources:
+        for node in iter_nodes(ast):
+            if node.get("nodeType") == "ModifierDefinition":
+                modifier_bodies.setdefault(node.get("name"), node.get("body"))
+            elif node.get("nodeType") == "FunctionDefinition" and node.get("name"):
+                function_bodies.setdefault(node["name"], []).append(node.get("body"))
+            elif node.get("nodeType") == "ErrorDefinition":
+                error_names.add(node.get("name"))
+
+    for name in modifier_names(fn):
+        role = role_for(name)
+        named = not role.startswith("SENDER-CHECK")
+        # A modifier is an access check when its name says what it checks, or when
+        # its body refers to the sender under any other name.
+        if named or touches_sender(modifier_bodies.get(name)):
+            found.append({"kind": "modifier", "name": name,
+                          "role": role if named else f"SENDER-CHECK({name})"})
+
+    for node in iter_nodes(fn.get("body") or {}):
+        if node.get("nodeType") == "BinaryOperation":
+            sides = [node.get("leftExpression"), node.get("rightExpression")]
+            via = [is_sender(side) for side in sides]
+            if any(via):
+                other = sides[1] if via[0] else sides[0]
+                label = _short(other)
+                found.append({"kind": "comparison", "via": next(v for v in via if v),
+                              "operator": node.get("operator"), "with": label,
+                              "role": role_for(label)})
+        elif node.get("nodeType") == "FunctionCall":
+            callee = node.get("expression") or {}
+            if callee.get("nodeType") != "Identifier":
+                continue
+            name = callee.get("name") or ""
+            if name == fn.get("name") or name in error_names or name.split(".")[-1] in NOT_A_CHECK:
+                continue
+            args = node.get("arguments") or []
+            # The sender is handed to a function that answers a yes or no about it:
+            # require(hasRole(ADMIN_ROLE, msg.sender)).
+            asked_about_sender = any(is_sender(a) for a in args) and bool(AUTH_PREDICATE.search(name))
+            bodies = function_bodies.get(name)
+            # Or the callee's own body refers to the sender, wherever it is defined.
+            checks_sender = bodies is not None and any(touches_sender(b) for b in bodies)
+            if asked_about_sender or checks_sender:
+                role = role_for(name)
+                first = next((a.get("name") for a in args if isinstance(a, dict) and a.get("name")), "")
+                if re.search(r"role", name, re.I) and re.search(r"ROLE", first or ""):
+                    role = f"ROLE({first})"
+                found.append({"kind": "call", "name": name, "role": role})
+            elif bodies is None and GUARD_CALLEE.search(name):
+                found.append({"kind": "call", "name": name, "role": role_for(name)})
+    return found
 
 
 def extract(build_info_dir: Path) -> list[dict]:
@@ -63,80 +212,39 @@ def extract(build_info_dir: Path) -> list[dict]:
     for f in sorted(build_info_dir.glob("*.json")):
         try:
             data = json.loads(f.read_text())
-        except Exception:
-            continue
-        for src, payload in (data.get("output", {}).get("sources") or {}).items():
-            ast = payload.get("ast", {}) or {}
-            for node in ast.get("nodes", []):
-                # solc 0.8.38 build-info ASTs may omit ContractDefinition.kind —
-                # default to "contract" (interfaces/libraries still labeled).
+        except ValueError as exc:
+            # Skipping it would leave contracts out of the matrix without a word.
+            raise ValueError(f"{f.name}: build-info is not JSON ({exc}); "
+                             "the matrix would be missing its contracts") from exc
+        output = data.get("output", {})
+        sources = [(payload.get("ast") or {}) for payload in (output.get("sources") or {}).values()]
+        for src, payload in (output.get("sources") or {}).items():
+            for node in (payload.get("ast") or {}).get("nodes", []):
                 if node.get("nodeType") != "ContractDefinition":
                     continue
-                if (node.get("kind") or "contract") != "contract":
+                # Protocol surface only: src/** excluding mocks. Interfaces and
+                # libraries are not entry points, and neither are constructors.
+                if contract_kind(node) in SKIP_KINDS:
                     continue
-                # Protocol surface only: src/** excluding mocks. Interface
-                # declarations (unimplemented bodies) and constructors are not
-                # access-control entry points.
                 if not src.startswith("src/") or "/mocks/" in src:
                     continue
                 cname = node.get("name", "?")
                 for fn in node.get("nodes", []):
                     if fn.get("nodeType") != "FunctionDefinition":
                         continue
-                    if fn.get("kind") == "constructor":
+                    if fn.get("kind", "function") != "function" or not fn.get("name"):
                         continue
                     if fn.get("implemented", True) is False:
                         continue
-                    vis = fn.get("visibility", "internal")
-                    if vis not in ("public", "external"):
+                    if fn.get("visibility", "internal") not in ("public", "external"):
                         continue
-                    mods = []
-                    for m in fn.get("modifiers", []) or []:
-                        mname_node = (m or {}).get("modifierName", {}) or {}
-                        name = mname_node.get("name") or (
-                            mname_node.get("namePath", {}) or {}).get("name", "")
-                        args = m.get("arguments") or []
-                        arg = ""
-                        if args and isinstance(args[0], dict) and args[0].get("nodeType") == "Identifier":
-                            arg = args[0].get("name", "")
-                        elif args and isinstance(args[0], dict) and args[0].get("nodeType") == "Literal":
-                            arg = (args[0].get("value") or "")
-                        if name:
-                            mods.append({"name": name, "arg": arg})
-                    mod_names = " ".join(m["name"].lower() for m in mods)
                     params = [
                         (type_str(p.get("typeName")) or "?")
                         for p in (fn.get("parameters", {}) or {}).get("parameters", [])
                     ]
-                    # proper AST walk: BinaryExpression comparing msg.sender
-                    # to a named const (immutable/ state var) with != (or
-                    # negated ==) guards — the registry-gate pattern.
-                    def _id_name(n):
-                        return (n or {}).get("name", "") if (n or {}).get("nodeType") == "Identifier" else ""
-                    sender_guard = []
-                    stack = [fn.get("body", {})]
-                    while stack:
-                        n = stack.pop()
-                        if isinstance(n, dict):
-                            if n.get("nodeType") == "BinaryExpression" and n.get("operator") == "!=":
-                                l, r = _id_name(n.get("leftExpression")), _id_name(n.get("rightExpression"))
-                                if l == "msg.sender" and r:
-                                    sender_guard.append((r, ""))
-                                elif r == "msg.sender" and l:
-                                    sender_guard.append((l, ""))
-                            stack.extend(v for v in n.values() if isinstance(v, (dict, list)))
-                        elif isinstance(n, list):
-                            stack.extend(n)
-                    state_changing = fn.get("stateMutability", "nonpayable") not in ("view", "pure")
-                    # require-based auth sniff: identifier named *role*/owner in a require call
-                    body_text = json.dumps(fn.get("body", {}))
-                    require_auth = bool(re.search(r'"\s*(not\s+)?(owner|role|admin|authorized|paused)',
-                                                  body_text, re.I)) and "require(" in body_text
-                    roles = classify_role(mods, require_auth and state_changing)
-                    if sender_guard and state_changing:
-                        who = sender_guard[0][0]
-                        roles = sorted(set(roles + [f"SENDER-CHECK({who})"])
-                                       - {"PUBLIC"}) or ["PUBLIC"]
+                    mods = modifier_names(fn)
+                    guards = guards_of(fn, sources)
+                    roles = sorted({g["role"] for g in guards}) or ["PUBLIC"]
                     rows.append({
                         "contract": cname,
                         "source": src,
@@ -144,19 +252,20 @@ def extract(build_info_dir: Path) -> list[dict]:
                         "function_signature": f"{fn.get('name','?')}({','.join(params)})",
                         "param_types": params,
                         "allowed_roles": roles,
-                        "state_changing": state_changing,
-                        "is_pausable": bool(re.search(r"pause|whennotpaused", mod_names)),
+                        "state_changing": fn.get("stateMutability", "nonpayable") not in ("view", "pure"),
+                        "is_pausable": any(re.search(r"pause|whennotpaused", m, re.I) for m in mods),
                         "timelock_delay_seconds": None
-                        if "TIMELOCK" not in " ".join(roles)
-                        else "GETTER-INTROSPECT",  # expert fills from config review
-                        "modifiers": [f"{m['name']}({m['arg']})".rstrip("()") for m in mods],
+                        if "TIMELOCK" not in " ".join(roles) else "GETTER-INTROSPECT",
+                        "modifiers": mods,
+                        "guards": guards,
+                        "uses_tx_origin": any(g.get("via") == "origin" for g in guards),
                     })
     return rows
 
 
 def to_markdown(rows: list[dict]) -> str:
     lines = [
-        "# ACCESS CONTROL MATRIX (generated — Stage 8)",
+        "# ACCESS CONTROL MATRIX (generated by Stage 8)",
         "",
         "| Contract | Function | Signature | Allowed Roles | Pausable | Timelock | State-changing |",
         "|---|---|---|---|---|---|---|",
@@ -172,6 +281,12 @@ def to_markdown(rows: list[dict]) -> str:
         "_PUBLIC + state_changing=true rows demand explicit expert ratification at Stage 13._",
     ]
     return "\n".join(lines) + "\n"
+
+
+def row_test_name(contract: str, function: str) -> str:
+    """The one name a row's test has, wherever the test lives. An overloaded
+    function's rows share a name: parameter types are not part of it."""
+    return f"test_matrix_{contract}_{function}".replace("[", "_").replace("]", "")
 
 
 def zero_arg(t: str) -> str | None:
@@ -194,12 +309,14 @@ def generate_harness(rows: list[dict], target_contract: str | None) -> str:
         if not r["state_changing"]:
             continue
         args = [zero_arg(t) for t in r["param_types"]]
-        fn_name = f"test_matrix_{r['contract']}_{r['function']}".replace("[", "_").replace("]", "")
+        fn_name = row_test_name(r["contract"], r["function"])
         if all(a is not None for a in args):
             automated.append((fn_name, r, args))
         else:
             manual.append((fn_name, r))
-    target = target_contract or "TODO_TARGET_CONTRACT"
+    # The name of what the operator has not wired yet. An unwired harness fails
+    # to compile on this unknown type, by design.
+    target = target_contract or "UNWIRED_TARGET_CONTRACT"
     out = [
         "// SPDX-License-Identifier: MIT",
         "pragma solidity >=0.8.38 <0.9.0;",
@@ -223,7 +340,7 @@ def generate_harness(rows: list[dict], target_contract: str | None) -> str:
         if expect:
             out += [
                 f"    /// matrix: {r['contract']}.{r['function_signature']} "
-                f"roles={','.join(r['allowed_roles'])} (PUBLIC — informational)",
+                f"roles={','.join(r['allowed_roles'])} (PUBLIC, informational)",
                 f"    function {fn_name}() public {{",
                 f"        vm.prank(UNPRIV);",
                 f"        try {call} {{}} catch (bytes memory) {{}}",
@@ -233,7 +350,7 @@ def generate_harness(rows: list[dict], target_contract: str | None) -> str:
         else:
             out += [
                 f"    /// matrix: {r['contract']}.{r['function_signature']} "
-                f"roles={','.join(r['allowed_roles'])} — MUST revert for UNPRIV",
+                f"roles={','.join(r['allowed_roles'])}: MUST revert for UNPRIV",
                 f"    function {fn_name}() public {{",
                 f"        vm.prank(UNPRIV);",
                 f"        vm.expectRevert();",
@@ -244,7 +361,7 @@ def generate_harness(rows: list[dict], target_contract: str | None) -> str:
     if manual:
         out += [
             "    // ------------------------------------------------------------------",
-            "    // MANUAL ROWS (complex arg types) — implement in ManualAccessMatrix.t.sol:",
+            "    // MANUAL ROWS (complex arg types): implement in ManualAccessMatrix.t.sol:",
             "    // each must assert revert for UNPRIV or document PUBLIC intent.",
         ]
         for fn_name, r in manual:

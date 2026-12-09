@@ -11,6 +11,7 @@
     "erc_standards": [],
     "core_contracts": [],
     "fork_tests_required": true,
+    "differential_tests_required": true,
     "fuzz_engines": ["forge", "echidna", "medusa"],
     "echidna_contract": null,
     "kontrol_match": "Proof*",

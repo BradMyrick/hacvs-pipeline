@@ -16,7 +16,7 @@ MANIFEST = "storage-baseline-manifest.json"
 INIT = "initializer-check.json"
 SELECT = "diamond-selector-check.json"
 BASELINE = "b" * 40
-GAP = "t_array($t_uint256)49_storage"
+GAP = "t_array(t_uint256)49_storage"
 
 
 def row(label, type_, slot):

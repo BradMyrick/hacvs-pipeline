@@ -1,4 +1,7 @@
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
 import access_matrix as am
 
@@ -31,6 +34,17 @@ def fake_build_info(ast):
     return d
 
 
+def real_build_info():
+    """The AST solc 0.8.38 wrote for tests/fixtures/forge-1.9.0/sources/src/Counter.sol,
+    with a test contract and an interface compiled beside it. See the README there."""
+    d = Path(tempfile.mkdtemp())
+    shutil.copy(ROOT / "tests" / "fixtures" / "forge-1.9.0" / "build-info.json", d / "bi.json")
+    return d
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
 class TestAccessMatrix(unittest.TestCase):
     def test_role_classification(self):
         rows = am.extract(fake_build_info([contract_node("Vault", [
@@ -57,6 +71,99 @@ class TestAccessMatrix(unittest.TestCase):
         self.assertIn("function test_matrix_Vault_setFee", harness)
         self.assertIn("vm.expectRevert();", harness)
         self.assertIn("matrix_Vault_exotic", harness)  # flagged as manual row
+
+    def test_an_unwired_harness_names_what_is_missing(self):
+        rows = am.extract(fake_build_info([contract_node("Vault", [
+            fn_node("setFee", "external", ["uint256"], ["onlyOwner"])])]))
+        harness = am.generate_harness(rows, None)
+        self.assertIn("import {UNWIRED_TARGET_CONTRACT} from", harness)
+        # The name of what is not wired yet is not a marker of deferred work.
+        # Written apart here, so this line is not itself such a marker.
+        self.assertNotIn("TO" + "DO", harness)
+    def test_a_build_info_that_does_not_parse_is_an_error_naming_the_file(self):
+        d = real_build_info()
+        (Path(d) / "broken.json").write_text("{not json")
+        with self.assertRaises(ValueError) as caught:
+            am.extract(Path(d))
+        self.assertIn("broken.json", str(caught.exception))
+
+    def test_every_guarded_row_gets_a_revert_test_and_open_rows_do_not(self):
+        rows = am.extract(real_build_info())
+        harness = am.generate_harness(rows, "Counter")
+        for row in rows:
+            name = am.row_test_name(row["contract"], row["function"])
+            if not row["state_changing"]:
+                self.assertNotIn(f"function {name}(", harness)
+                continue
+            body = harness.split(f"function {name}()")[1].split("}", 1)[0]
+            self.assertEqual("vm.expectRevert();" in body, row["allowed_roles"] != ["PUBLIC"],
+                             f"{name}: {row['allowed_roles']}")
+
+
+class TestRealAstShapes(unittest.TestCase):
+    """Two shapes a hand-written fixture got wrong. In the AST that build-info
+    carries, a comparison is BinaryOperation (not BinaryExpression), and a
+    contract's kind is contractKind (not kind). Code written against the wrong
+    names finds no guard and no library, and says nothing."""
+
+    def rows(self):
+        return {r["function"]: r for r in am.extract(real_build_info())}
+
+    def test_a_require_on_msg_sender_is_not_public(self):
+        row = self.rows()["setNumber"]
+        self.assertEqual(row["allowed_roles"], ["OWNER"])
+        self.assertEqual(row["guards"], [{"kind": "comparison", "via": "sender",
+                                          "operator": "==", "with": "owner", "role": "OWNER"}])
+
+    def test_an_if_revert_on_msg_sender_is_not_public(self):
+        self.assertEqual(self.rows()["setTotal"]["allowed_roles"], ["OWNER"])
+
+    def test_a_role_check_that_takes_the_sender_is_not_public(self):
+        row = self.rows()["adminOnly"]
+        self.assertEqual(row["allowed_roles"], ["ROLE(ADMIN_ROLE)"])
+        self.assertEqual([g["kind"] for g in row["guards"]], ["call"])
+
+    def test_an_internal_check_function_is_followed(self):
+        row = self.rows()["viaCheck"]
+        self.assertEqual(row["allowed_roles"], ["OWNER"])
+        self.assertEqual(row["guards"], [{"kind": "call", "name": "_checkOwner", "role": "OWNER"}])
+
+    def test_a_modifier_is_judged_by_name_then_by_its_body(self):
+        self.assertEqual(self.rows()["viaModifier"]["allowed_roles"], ["OPERATOR"])
+
+    def test_a_tx_origin_guard_is_flagged(self):
+        row = self.rows()["originGuarded"]
+        self.assertEqual(row["allowed_roles"], ["OWNER"])
+        self.assertTrue(row["uses_tx_origin"])
+
+    def test_a_revert_of_a_custom_error_is_not_a_check(self):
+        self.assertEqual([g["kind"] for g in self.rows()["setTotal"]["guards"]], ["comparison"])
+
+    def test_what_is_really_public_stays_public(self):
+        rows = self.rows()
+        self.assertEqual(rows["open"]["allowed_roles"], ["PUBLIC"])
+        self.assertTrue(rows["open"]["state_changing"])
+        self.assertFalse(rows["viewy"]["state_changing"])
+
+    def test_interfaces_and_libraries_are_not_entry_points(self):
+        rows = am.extract(real_build_info())
+        self.assertEqual(sorted({r["contract"] for r in rows}), ["Counter"])
+        self.assertEqual(sorted({r["source"] for r in rows}), ["src/Counter.sol"])
+        self.assertEqual(len(rows), 9)
+
+    def test_the_minimal_shapes_by_name(self):
+        comparison = {"nodeType": "BinaryOperation", "operator": "!=",
+                      "leftExpression": {"nodeType": "MemberAccess", "memberName": "sender",
+                                         "expression": {"nodeType": "Identifier", "name": "msg"}},
+                      "rightExpression": {"nodeType": "Identifier", "name": "owner"}}
+        self.assertEqual(am.is_sender(comparison["leftExpression"]), "sender")
+        self.assertEqual(am.contract_kind({"contractKind": "library"}), "library")
+        self.assertEqual(am.contract_kind({"kind": "interface"}), "interface")
+        self.assertEqual(am.contract_kind({}), "contract")
+
+    def test_a_test_name_is_the_same_wherever_the_test_lives(self):
+        self.assertEqual(am.row_test_name("Vault", "setFee"), "test_matrix_Vault_setFee")
+        self.assertEqual(am.row_test_name("Vault", "transfer[2]"), "test_matrix_Vault_transfer_2")
 
 
 if __name__ == "__main__":

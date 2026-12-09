@@ -123,12 +123,56 @@ def _overlap(a: str, b: str) -> bool:
     return not (ra[1] < rb[0] or rb[1] < ra[0])
 
 
-def ratified(c, run: ev.Run, entries: list[dict]) -> bool:
+EXCEPTIONS = "governance/EXCEPTIONS.json"
+EXCEPTION_KINDS = ("coverage", "mutation")
+EXCEPTION_FIELDS = REQUIRED + ("kind",)
+
+
+def _valid_exception(entry, commit: str) -> str | None:
+    problem = _valid(entry, commit)
+    if problem:
+        return problem
+    if entry.get("kind") not in EXCEPTION_KINDS:
+        return f"kind {entry.get('kind')!r} is not one of {EXCEPTION_KINDS}"
+    return None
+
+
+def load_exceptions(c, run: ev.Run, kind: str) -> list[dict] | None:
+    """Valid exception entries of one kind for the audited commit, or None when
+    the file cannot be used. An absent file means no exception is claimed."""
+    path = run.eng / EXCEPTIONS
+    commit = (run.meta.get("target") or {}).get("commit")
+    if not path.is_file():
+        c.add("exceptions.file", True, f"no {EXCEPTIONS}; no exception is claimed")
+        return []
+    try:
+        entries = json.loads(path.read_text())
+    except ValueError as exc:
+        c.add("exceptions.file", False, f"{EXCEPTIONS} unparseable: {exc}")
+        return None
+    if not isinstance(entries, list):
+        c.add("exceptions.file", False, f"{EXCEPTIONS} is not a JSON array")
+        return None
+    valid, problems = [], []
+    for i, entry in enumerate(entries):
+        problem = _valid_exception(entry, commit)
+        if problem:
+            problems.append(f"entry[{i}]: {problem}")
+        elif entry.get("kind") == kind:
+            valid.append(entry)
+    c.add("exceptions.valid", not problems, "; ".join(problems[:3]))
+    c.note(f"{kind}_exceptions", len(valid))
+    return valid
+
+
+def ratified(c, run: ev.Run, entries: list[dict], kind: str = "suppression") -> bool:
     """Whether the auditor ratified these entries for this commit."""
     if not entries:
-        c.add("suppressions.none", True, "no suppression is in play")
+        c.add(f"{kind}s.none", True, f"no {kind} is in play")
         return True
-    c.add("suppressions.ratified", False,
-          f"{len(entries)} suppression entries exist and nothing can verify a ratification "
-          "until the wallet registry lands")
+    named = ", ".join(f"{e.get('tool')}/{e.get('finding_id')} at {e.get('file')}"
+                      for e in entries[:3])
+    c.add(f"{kind}s.ratified", False,
+          f"{len(entries)} {kind} entries exist ({named}) and nothing can verify a "
+          "ratification of them until the wallet registry lands")
     return False

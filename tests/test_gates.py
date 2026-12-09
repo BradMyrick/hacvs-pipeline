@@ -1,14 +1,14 @@
 """Every migrated gate, on a good fixture, a missing artifact and an unparseable
 artifact, plus the paths a stage takes before its own commit.
 
-`parsed` lists the artifacts a gate reads. `optional` lists fixture artifacts the
-gate does not require. Each evaluator that lands extends its entry here.
+`parsed` lists the artifacts a gate reads. `optional` lists fixture artifacts
+the gate does not read. `eng` is written into the engagement before the run.
+Each evaluator that lands extends its entry here.
 """
 import copy
 import json
 import subprocess
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,10 +18,67 @@ from support import COMMIT, Engagement, evaluate, failed_ids
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
+FORGE = ROOT / "tests" / "fixtures" / "forge-1.9.0"
 
 SHA = "a" * 64
 NO_DEPENDENCIES = {"npm": False, "npm_dependencies": 0, "cargo": False, "submodules": 0,
                    "lockfiles": [], "dependency_roots": False}
+LIMITS = {"optimizer": True, "runs": 200, "via_ir": True, "bytecode_hash": "ipfs",
+          "evm_version": "cancun"}
+
+
+def forge_text(name: str) -> str:
+    """Real output of Foundry 1.9.0. See tests/fixtures/forge-1.9.0/README.md."""
+    return (FORGE / name).read_text()
+
+
+def forge_json(name: str):
+    return json.loads(forge_text(name))
+
+
+def fully_covered_lcov() -> str:
+    """The real lcov with every line and branch taken, and the record's totals
+    recomputed the way lcov defines them."""
+    out, lines, branches = [], 0, 0
+    for line in forge_text("coverage.lcov").splitlines():
+        if line.startswith("DA:"):
+            line, lines = f"{line.split(',')[0]},1", lines + 1
+        elif line.startswith("BRDA:"):
+            line, branches = f"{','.join(line.split(',')[:3])},1", branches + 1
+        elif line.startswith("LH:"):
+            line = f"LH:{lines}"
+        elif line.startswith("BRH:"):
+            line = f"BRH:{branches}"
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def erc20_results() -> str:
+    """The one compliance suite from the real mixed run, as forge wrote it."""
+    mixed = forge_json("results-mixed.json")
+    return json.dumps({k: v for k, v in mixed.items() if k.endswith(":ERC20Conformance")})
+
+
+def matrix_row(function, roles, state_changing=True, contract="Vault", **extra):
+    return {"contract": contract, "source": "src/Vault.sol", "function": function,
+            "function_signature": f"{function}(uint256)", "param_types": ["uint256"],
+            "allowed_roles": roles, "state_changing": state_changing, "is_pausable": False,
+            "timelock_delay_seconds": None, "modifiers": [], "guards": [],
+            "uses_tx_origin": False, **extra}
+
+
+def forge_results(passing=(), failing=(), skipped=(), contract="GeneratedAccessMatrix",
+                  file="test/access-control/GeneratedAccessMatrix.t.sol"):
+    """A results object in the shape `forge test --json` writes."""
+    results = {}
+    for names, status in ((passing, "Success"), (failing, "Failure"), (skipped, "Skipped")):
+        for name in names:
+            results[f"{name}()"] = {"status": status}
+    return json.dumps({f"{file}:{contract}": {"duration": "1µs", "test_results": results,
+                                              "warnings": []}}) + "\n"
+
+
+NOT_REQUIRED = {"fork_tests_required": False, "differential_tests_required": False}
 
 FIXTURES = {
     1: {
@@ -46,8 +103,7 @@ FIXTURES = {
             "reproducibility.diff": "",
             "canonical-ast.json": {"sources": {"src/Vault.sol": {"id": 1}}},
             "reproducible-manifest.sha256": f"{SHA}  out-a/src/Vault.sol/Vault.json\n",
-            "compiler-settings.json": {"optimizer": True, "runs": 200, "via_ir": True,
-                                       "bytecode_hash": "ipfs", "evm_version": "cancun"},
+            "compiler-settings.json": LIMITS,
             "out/build-info/abc.json": {"input": {}, "output": {"sources": {}}},
         },
         "parsed": ["bytecode-sizes.json", "builds.json", "canonical-ast.json",
@@ -74,12 +130,41 @@ FIXTURES = {
         "parsed": ["initializer-check.json", "diamond-selector-check.json",
                    "storage-baseline-manifest.json"],
     },
+    6: {
+        "run": {"compliance-results.ndjson": erc20_results()},
+        "eng": {"engagement.json": support.config(applicability={"erc_standards": ["ERC20"]})},
+        "parsed": ["compliance-results.ndjson"],
+    },
+    7: {
+        "run": {
+            "unit-results.ndjson": forge_text("results-pass.json"),
+            "unit-results.txt": "Ran 4 tests: 4 passed\n",
+            "suites.json": {"unit": True, "differential": False, "fork": False},
+            "coverage.lcov": fully_covered_lcov(),
+            # The runner's summary says whatever it says. The gate does not read it.
+            "coverage-summary.json": {"line_pct": 1.0, "branch_pct": 1.0},
+        },
+        "eng": {"engagement.json": support.config(applicability=dict(NOT_REQUIRED))},
+        "optional": ["coverage-summary.json"],
+        "parsed": ["unit-results.ndjson", "suites.json", "coverage.lcov"],
+    },
+    8: {
+        "run": {
+            "ACCESS_CONTROL_MATRIX.json": {
+                "rows": [matrix_row("setFee", ["OWNER"]),
+                         matrix_row("peek", ["PUBLIC"], state_changing=False)],
+                "summary": {"entry_points": 2}},
+            "ACCESS_CONTROL_MATRIX.md": "# ACCESS CONTROL MATRIX\n",
+            "access-control-results.ndjson": forge_results(passing=["test_matrix_Vault_setFee"]),
+        },
+        "parsed": ["ACCESS_CONTROL_MATRIX.json", "access-control-results.ndjson"],
+    },
 }
 MIGRATED = sorted(FIXTURES)
 UNMIGRATED = [n for n in range(1, 15) if n not in FIXTURES]
 
 # Evidence in today's layout, each with a defect that used to pass: fixed paths,
-# no run record, and for Stage 2 a contract over the size limit.
+# no run record, a summary in place of a tool report, and no test results at all.
 LEGACY = {
     1: {"sbom.cyclonedx.json": {}, "dependency-checksums.sha256": "x\n",
         "dependency-summary.json": {"submodule_issues": 0, "floating_dependencies": 0,
@@ -101,12 +186,20 @@ LEGACY = {
     5: {"storage-layouts-current/Vault.json": {"storage": []},
         "initializer-check.json": {"checked": 0, "issues": []},
         "diamond-selector-check.json": {"duplicates": []}},
+    6: {"compliance-summary.json": {"applicable": [], "passed": False,
+                                    "skipped_reason": "declared NONE at intake"}},
+    7: {"coverage-summary.json": {"line_pct": 96.0, "branch_pct": 95.5},
+        "unit-results.txt": "Ran 10 tests: 3 FAILED, 7 passed\n"},
+    8: {"ACCESS_CONTROL_MATRIX.json": {"rows": [matrix_row("setFee", ["OWNER"])], "summary": {}},
+        "ACCESS_CONTROL_MATRIX.md": "# m\n",
+        "access-concordance.json": {"rows": 1, "uncovered": [], "concordant": True}},
 }
 
 
 class GateFixtures(support.FixtureCase):
     def engagement(self, stage: int, files: dict | None = None):
-        return self.build(stage, files if files is not None else FIXTURES[stage]["run"])
+        return self.build(stage, files if files is not None else FIXTURES[stage]["run"],
+                            **FIXTURES[stage].get("eng", {}))
 
     def test_good_fixture_is_go(self):
         for stage in MIGRATED:
@@ -203,31 +296,47 @@ class GateFixtures(support.FixtureCase):
                 self.assertIn(f"stage.{stage:02d}.evaluator", failed_ids(verdict))
 
     def test_the_cli_sends_a_stage_without_an_evaluator_to_its_old_gate(self):
-        """Transitional, and true only while Stage 6 is unmigrated. It goes with
-        the legacy dispatch."""
-        if gatecore.has_evaluator(6):
-            self.skipTest("Stage 6 has an evaluator")
+        """Transitional. Stage 13 is the last to move, so this holds until the
+        legacy dispatch goes with it."""
+        if gatecore.has_evaluator(13):
+            self.skipTest("Stage 13 has an evaluator")
         eng = Engagement(self.root / "old-gate")
-        eng.write("artifacts/compliance-summary.json", {"passed_all": True, "total": 1})
-        self.assertEqual(cli._gate_eval(eng.dir, 6)["decision"], "GO")
+        eng.write("artifacts/expert-review-summary.json", {
+            "deliverables": {"THREAT_MODEL.md": True, "SPEC_AUDIT.md": True,
+                             "MANUAL_REVIEW_SIGNOFF.md": True}, "signature_verified": True})
+        eng.write("artifacts/suppression-ratification.json", {"unratified_prefixes": []})
+        self.assertEqual(cli._gate_eval(eng.dir, 13)["decision"], "GO")
+
+    def test_every_migrated_stage_has_one_gate(self):
+        """A stage with an evaluator must not keep a second, older gate on disk.
+        Running stages/NN/gate.py directly has to give the same verdict as the CLI."""
+        for stage in MIGRATED:
+            with self.subTest(stage=stage):
+                entry = next((ROOT / "stages").glob(f"{stage:02d}-*/gate.py"))
+                src = entry.read_text()
+                self.assertIn(f"gatecli.main({stage})", src)
+                self.assertNotIn("failures.append", src, f"{entry} still holds a gate of its own")
 
     def test_gate_entry_point_prints_the_verdict(self):
-        eng, run_id = self.engagement(4)
+        for stage in MIGRATED:
+            with self.subTest(stage=stage):
+                eng, run_id = self.engagement(stage)
+                entry = next((ROOT / "stages").glob(f"{stage:02d}-*/gate.py"))
+                res = subprocess.run([PY, "-B", str(entry), "--engagement-dir", str(eng.dir),
+                                      "--run", run_id], capture_output=True, text=True)
+                self.assertEqual(res.stderr, "")
+                out = json.loads(res.stdout)
+                self.assertEqual(out["run_id"], run_id)
+                self.assertEqual(sorted(out), ["checks", "decision", "details", "dry_run",
+                                              "evidence", "failures", "run_id", "warnings"])
+                self.assertEqual(res.returncode, 0 if out["decision"] == "GO" else 1)
+        eng, _ = self.engagement(4)
         entry = next((ROOT / "stages").glob("04-*/gate.py"))
-        res = subprocess.run([PY, "-B", str(entry), "--engagement-dir", str(eng.dir),
-                              "--run", run_id], capture_output=True, text=True)
-        self.assertEqual(res.stderr, "")
-        out = json.loads(res.stdout)
-        self.assertEqual(out["run_id"], run_id)
-        self.assertEqual(sorted(out), ["checks", "decision", "details", "dry_run",
-                                      "evidence", "failures", "run_id", "warnings"])
-        self.assertEqual(res.returncode, 0 if out["decision"] == "GO" else 1)
         missing = subprocess.run([PY, "-B", str(entry), "--engagement-dir", str(eng.dir),
                                   "--run", "19990101T000000Z-s04-000000"],
                                  capture_output=True, text=True)
         self.assertEqual(missing.returncode, 1)
         self.assertEqual(json.loads(missing.stdout)["decision"], "NO_GO")
-
 
 if __name__ == "__main__":
     unittest.main()

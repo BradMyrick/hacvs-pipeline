@@ -113,6 +113,17 @@ class Collector:
             ok, detail = result, ""
         return self.add(id, ok, detail)
 
+    def parse(self, id: str, fn):
+        """Run fn and return what it parsed. An evidence or parsing error becomes a
+        failing check that carries the error, and the result is None."""
+        try:
+            return fn()
+        except ev.EvidenceError as exc:
+            self.add(id, False, str(exc))
+        except EVIDENCE_ERRORS as exc:
+            self.add(id, False, f"{type(exc).__name__}: {exc}")
+        return None
+
     # ---- run artifacts. Sealed by the runner, hashed, read only through the seal. ----
     def artifact(self, rel: str) -> bool:
         ok = self.run.has(rel)
