@@ -16,10 +16,17 @@ the report, its summary line must agree with the verdicts, at least one test
 must be a Property Test, and the report must say the test limit was reached
 (without that line the campaign stopped early, which is a dry run).
 
-echidna is refused by name. echidna 2.4.0 will not run without
-crytic-compile on the PATH, and it wrote nothing here, so none of its output
-has been captured and there is no reader for its report. An intake that declares it
-is NO_GO (tests/fixtures/echidna-2.4.0).
+echidna is read from what --format json writes, which is not JSON alone: a
+run of log lines, one JSON object, and sometimes a WARNING after it. The JSON
+carries no verdict. Its `success` is true when a property was falsified. Every
+test is named "name". A falsified property ends as status "shrinking", and its
+name is in one log line. So: each test must end "fuzzing" with no reason and
+no call sequence; the last log line must count the same tests and failures as
+the JSON; the config must say property mode and the same test limit as the
+report ran; and the report must say the test limit was reached. A campaign
+stopped by its clock is a dry run. echidna exits 0 and writes `success: true`
+for one of those. A status other than "fuzzing" and "shrinking" is refused
+until it has been captured.
 
 Not checked here, because no artifact can show it: ghost variable trackers,
 ghost actors and reentrancy sets. Those are the reviewer's to assess.
@@ -29,7 +36,9 @@ The runner on this branch does not do any of this yet:
   invariant-results.ndjson  forge test --match-contract Invariant ... --json
   out/build-info/*.json     from the same invocation, with --build-info
   medusa-report.txt         the text medusa writes to stdout
-and tools.ndjson names the tools "forge" and "medusa".
+  echidna-report.txt        what echidna writes to stdout with --format json
+  echidna-config.yaml       the config echidna ran with
+and tools.ndjson names the tools "forge", "medusa" and "echidna".
 
 In Foundry 1.9.0 a campaign's run count is the `invariant.runs` config key.
 No command-line flag sets it: `--fuzz-runs` leaves the campaign at its
@@ -39,7 +48,10 @@ reads that number, not what the runner asked for.
 """
 from __future__ import annotations
 
+import json
+
 from .. import engagement as eng_mod
+from .. import echidna
 from .. import evidence as ev
 from .. import forge
 from .. import medusa
@@ -48,15 +60,14 @@ from .. import spec
 from ..gatecore import Collector
 
 ENGINES = ("forge", "echidna", "medusa")
-# The engines whose report this evaluator reads from captured output, and why
-# each of the others is refused.
-READ = ("forge", "medusa")
-NO_READER = {
-    "echidna": "echidna 2.4.0 will not run without crytic-compile on the PATH, and it "
-               "wrote nothing here, so no output of it has been captured",
-}
+# Every engine this evaluator knows is read from captured output. One added to
+# ENGINES without a reader is refused by name, so it goes in READ with a reader.
+READ = ("forge", "medusa", "echidna")
+NO_READER: dict[str, str] = {}
 FORGE_RESULTS = "invariant-results.ndjson"
 MEDUSA_REPORT = "medusa-report.txt"
+ECHIDNA_REPORT = "echidna-report.txt"
+ECHIDNA_CONFIG = "echidna-config.yaml"
 # SPEC stage 10 gives the forge engine's runs and depth under this entry.
 FORGE_IN_SPEC = "Foundry Invariant Engine"
 
@@ -214,6 +225,49 @@ def _medusa(c: Collector, run: ev.Run) -> None:
                       "calls": report["calls"], "elapsed_s": report["elapsed_s"]})
 
 
+def _echidna(c: Collector, run: ev.Run) -> None:
+    raw, config = c.text(ECHIDNA_REPORT), c.text(ECHIDNA_CONFIG)
+    if raw is None or config is None:
+        return
+    report = c.parse("fuzz.echidna.report", lambda: echidna.parse_report(raw, ECHIDNA_REPORT))
+    settings = c.parse("fuzz.echidna.config", lambda: echidna.parse_config(config, ECHIDNA_CONFIG))
+    if report is None or settings is None:
+        return
+    error = report["error"]
+    c.add("fuzz.echidna.no_error", error is None,
+          f"echidna reported an error: {json.dumps(error)[:200]}")
+    failed, names, counts = report["failed"], report["falsified"], report["counts"]
+    total = report["held"] + len(failed)
+    c.add("fuzz.echidna.tests", total > 0, "echidna ran no test")
+    c.add("fuzz.echidna.property_mode", settings["testMode"] == "property",
+          f"echidna ran in {settings['testMode']!r} mode. There its tests are the compiler's "
+          f"inserted checks, which carry no name. Stage 10 needs property mode")
+    for n, how in enumerate(failed):
+        how["name"] = names[n] if n < len(names) else "an unnamed test"
+    c.add("fuzz.echidna.none_failed", total > 0 and not failed and not names,
+          "; ".join(f"{how['name']} ({how['reason']}, first call {how['first_call']})"
+                    for how in failed[:3])
+          or f"{len(names)} test(s) were falsified: {names[:3]}")
+    # The log line and the JSON are two accounts of one run. They must agree.
+    c.add("fuzz.echidna.counts_agree",
+          counts is not None and counts[1] == total and counts[0] == len(failed),
+          f"the last status line counts {counts} (failed, tests, ran, limit); the JSON holds "
+          f"{len(failed)} failed of {total}")
+    ran, limit = (counts[2], counts[3]) if counts else (0, 0)
+    c.add("fuzz.echidna.config_agrees", counts is not None and limit == int(settings["testLimit"]),
+          f"the report ran against a test limit of {limit}; the config says {settings['testLimit']}")
+    if counts is not None and (ran < limit or not report["at_limit"]):
+        c.dry_run.append(f"echidna stopped at {ran} of its {limit} test(s)"
+                         + (" (time limit)" if report["stopped_by_clock"] else ""))
+    if report["warnings"]:
+        c.add("fuzz.echidna.assertions_reached", False,
+              f"{len(report['warnings'])} assertion(s) were never reached: "
+              + "; ".join(report["warnings"][:2]), blocking=False)
+    c.note("echidna", {"tests": total, "held": report["held"], "failed": len(failed),
+                       "ran": ran, "test_limit": limit, "test_mode": settings["testMode"],
+                       "success_as_written": report["success"]})
+
+
 def evaluate(c: Collector, run: ev.Run) -> None:
     declared = (eng_mod.load_meta(run.eng).get("applicability") or {}).get("fuzz_engines")
     if not c.is_list("intake.fuzz_engines", declared):
@@ -237,3 +291,6 @@ def evaluate(c: Collector, run: ev.Run) -> None:
     if "medusa" in declared:
         _medusa(c, run)
         _ran(c, run, "medusa")
+    if "echidna" in declared:
+        _echidna(c, run)
+        _ran(c, run, "echidna")

@@ -21,10 +21,17 @@ FORGE = {"name": "forge", "exit": 0, "seconds": 1.0, "tolerated": False, "reason
 def medusa_text(name: str) -> str:
     """A captured medusa report, as medusa wrote it to stdout."""
     return (MEDUSA / name).read_text()
+
+
+def echidna_text(name: str) -> str:
+    """A captured echidna report or config."""
+    return (ECHIDNA / name).read_text()
 CAMPAIGN = "InvariantTest.invariant_callsMatchNumber"
 ROOT = Path(__file__).resolve().parents[1]
 MEDUSA_TOOL = {"name": "medusa", "exit": 0, "seconds": 1.0, "tolerated": False, "reason": ""}
 MEDUSA = ROOT / "tests" / "fixtures" / "medusa-1.5.1"
+ECHIDNA_TOOL = {"name": "echidna", "exit": 0, "seconds": 1.0, "tolerated": False, "reason": ""}
+ECHIDNA = ROOT / "tests" / "fixtures" / "echidna-2.4.0"
 
 
 def campaigns(name, keep=None, edit=None) -> str:
@@ -251,22 +258,17 @@ class Stage10(support.FixtureCase):
                 self.assertIn("fuzz.forge.ran", failed_ids(verdict))
                 self.assertIn(said, self.text(verdict))
 
-    def test_an_engine_this_gate_cannot_read_is_no_go_by_name_and_says_why(self):
-        """echidna 2.4.0 wrote nothing without crytic-compile, so none of its
-        output has been captured (tests/fixtures/echidna-2.4.0)."""
-        for declared in (("echidna",), ("forge", "echidna"), ("forge", "medusa", "echidna")):
-            with self.subTest(declared=declared):
-                verdict = self.verdict(engines=declared)
-                self.assertEqual(verdict.decision(), "NO_GO")
-                self.assertIn("fuzz.engines.read", failed_ids(verdict))
-                self.assertIn("declared and not read: echidna: echidna 2.4.0 will not run without "
-                              "crytic-compile on the PATH", self.text(verdict))
-
-    def test_the_intake_template_declares_engines_this_gate_cannot_read(self):
+    def test_an_intake_built_from_the_template_needs_all_three_reports(self):
+        """The template declares forge, echidna and medusa. One engine's
+        evidence does not stand for another's."""
         template = json.loads((ROOT / "engagements" / "_template" / "engagement.json").read_text())
         self.assertEqual(template["applicability"]["fuzz_engines"], ["forge", "echidna", "medusa"])
-        self.assertEqual(self.verdict(engines=template["applicability"]["fuzz_engines"]).decision(),
-                         "NO_GO")
+        verdict = self.verdict(engines=template["applicability"]["fuzz_engines"],
+                               tools=(FORGE, MEDUSA_TOOL, ECHIDNA_TOOL),
+                               files={"medusa-report.txt": medusa_text("pass.txt")})
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual({c.id for c in verdict.checks if not c.ok},
+                         {"artifact:echidna-report.txt", "artifact:echidna-config.yaml"})
 
     # ---- medusa, from its real reports (tests/fixtures/medusa-1.5.1) ----
 
@@ -383,6 +385,120 @@ class Stage10(support.FixtureCase):
         missing = self.verdict(engines=("forge", "medusa"), tools=(FORGE,),
                                files={"medusa-report.txt": medusa_text("pass.txt")})
         self.assertIn("medusa did not run in this run", self.text(missing))
+
+    # ---- echidna, from its real reports (tests/fixtures/echidna-2.4.0) ----
+
+    def echidna(self, report="property-holds.txt", config="property-config.yaml", exit_code=0,
+                edit=None):
+        text = echidna_text(report)
+        if edit is not None:
+            text = edit(text)
+        return self.verdict(engines=("forge", "echidna"), tools=(FORGE, dict(ECHIDNA_TOOL, exit=exit_code)),
+                            files={"echidna-report.txt": text,
+                                   "echidna-config.yaml": echidna_text(config)})
+
+    def test_a_real_echidna_property_campaign_is_read(self):
+        verdict = self.echidna()
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["echidna"], {
+            "tests": 1, "held": 1, "failed": 0, "ran": 1000000, "test_limit": 1000000,
+            "test_mode": "property", "success_as_written": True})
+        reached = next(c for c in verdict.checks if c.id == "fuzz.echidna.assertions_reached")
+        self.assertEqual((reached.ok, reached.blocking), (False, False))
+        self.assertIn("1 assertion(s) were never reached: assertion at file: "
+                      "../../src/EngineProbeEchidna.sol starting at line: 32", reached.detail)
+
+    def test_a_falsified_property_is_no_go_and_is_named_from_the_log(self):
+        """echidna's JSON says `success: true` in this capture. The property is
+        "shrinking" with a reason and a call sequence, and it is named in exactly
+        one log line."""
+        verdict = self.echidna("property-breaks.txt", exit_code=1)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("fuzz.echidna.none_failed", failed_ids(verdict))
+        self.assertIn("echidna_flagIsNeverSeven (ReturnFalse, first call setFlag(7))",
+                      self.text(verdict))
+        self.assertNotIn("fuzz.echidna.counts_agree", failed_ids(verdict))
+        self.assertIs(verdict.details["echidna"]["success_as_written"], True)
+
+    def test_an_echidna_campaign_stopped_by_its_clock_is_a_dry_run(self):
+        """exit 0 and `success: true`, after 295300 of 100000000 tests."""
+        verdict = self.echidna("property-stopped-by-clock.txt", "property-stopped-config.yaml")
+        self.assertEqual(verdict.decision(), "DRY_RUN")
+        self.assertEqual(verdict.failures, [])
+        self.assertEqual(verdict.dry_run,
+                         ["echidna stopped at 295300 of its 100000000 test(s) (time limit)"])
+
+    def test_echidna_in_assertion_mode_is_no_go(self):
+        """The scaffold's config as it ships. Five tests, each named "name":
+        the compiler's inserted checks."""
+        verdict = self.echidna("assertion-as-shipped.txt", "assertion-config.yaml")
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("fuzz.echidna.property_mode", failed_ids(verdict))
+        self.assertIn("echidna ran in 'assertion' mode", self.text(verdict))
+        self.assertNotIn("fuzz.echidna.none_failed", failed_ids(verdict))
+
+    def test_an_echidna_run_with_no_test_wrote_no_report(self):
+        verdict = self.echidna("no-tests.txt", exit_code=1)
+        self.assertIn("fuzz.echidna.report", failed_ids(verdict))
+        self.assertIn("echidna-report.txt holds no JSON: echidna wrote no report",
+                      self.text(verdict))
+
+    def test_the_log_line_and_the_json_are_two_accounts_and_must_agree(self):
+        def miscount(text):
+            return text.replace("tests: 1/2, fuzzing: 1000000/1000000",
+                                "tests: 0/2, fuzzing: 1000000/1000000")
+        verdict = self.echidna("property-breaks.txt", exit_code=1, edit=miscount)
+        self.assertIn("fuzz.echidna.counts_agree", failed_ids(verdict))
+        self.assertIn("the last status line counts (0, 2, 1000000, 1000000) (failed, tests, ran, "
+                      "limit); the JSON holds 1 failed of 2", self.text(verdict))
+        no_status = self.echidna(edit=lambda text: "\n".join(
+            line for line in text.splitlines() if "[status]" not in line))
+        self.assertIn("the last status line counts None", self.text(no_status))
+
+    def test_the_config_must_say_the_limit_the_report_ran(self):
+        verdict = self.echidna(config="property-stopped-config.yaml")
+        self.assertIn("fuzz.echidna.config_agrees", failed_ids(verdict))
+        self.assertIn("the report ran against a test limit of 1000000; the config says 100000000",
+                      self.text(verdict))
+
+    def test_a_config_with_no_mode_or_limit_is_no_go(self):
+        without_mode = "\n".join(line for line in echidna_text("property-config.yaml").splitlines()
+                                 if not line.startswith("testMode:"))
+        verdict = self.verdict(engines=("forge", "echidna"), tools=(FORGE, ECHIDNA_TOOL),
+                               files={"echidna-report.txt": echidna_text("property-holds.txt"),
+                                      "echidna-config.yaml": without_mode})
+        self.assertIn("fuzz.echidna.config", failed_ids(verdict))
+        self.assertIn("echidna-config.yaml: no ['testMode']", self.text(verdict))
+
+    def test_a_test_status_this_reader_has_not_captured_is_no_go(self):
+        def verified(text):
+            return text.replace('"status":"fuzzing"', '"status":"verified"', 1)
+        verdict = self.echidna(edit=verified)
+        self.assertIn("fuzz.echidna.report", failed_ids(verdict))
+        self.assertIn("a test ended in a shape this reader does not know: status 'verified'",
+                      self.text(verdict))
+
+    def test_a_log_that_starts_without_a_timestamp_is_no_go(self):
+        """A line with no timestamp continues the message before it. There is
+        no message before the first line."""
+        verdict = self.echidna(edit=lambda text: "no timestamp here\n" + text)
+        self.assertIn("fuzz.echidna.report", failed_ids(verdict))
+        self.assertIn("line 1 is in a shape this reader does not know: no timestamp here",
+                      self.text(verdict))
+
+    def test_text_after_the_json_that_is_not_a_warning_is_no_go(self):
+        verdict = self.echidna(edit=lambda text: text + "\nnot a warning\n")
+        self.assertIn("fuzz.echidna.report", failed_ids(verdict))
+        self.assertIn("is after the JSON and is not a WARNING: not a warning", self.text(verdict))
+
+    def test_echidna_must_have_run_and_exited_zero(self):
+        verdict = self.echidna(exit_code=1)
+        self.assertIn("fuzz.echidna.ran", failed_ids(verdict))
+        self.assertIn("echidna exited [1] on 1 of 1 call(s)", self.text(verdict))
+        missing = self.verdict(engines=("forge", "echidna"), tools=(FORGE,),
+                               files={"echidna-report.txt": echidna_text("property-holds.txt"),
+                                      "echidna-config.yaml": echidna_text("property-config.yaml")})
+        self.assertIn("echidna did not run in this run", self.text(missing))
 
     def test_an_engine_that_ran_without_being_declared_is_no_go(self):
         """Otherwise what it found would sit in the run unjudged."""

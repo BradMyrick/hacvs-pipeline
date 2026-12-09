@@ -8,7 +8,7 @@
 | Engine | Config | Spec targets |
 |---|---|---|
 | forge invariants | runs: `FOUNDRY_INVARIANT_RUNS=100000`; depth: `--invariant-depth 500` | handler-based stateful invariants |
-| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It will not run without `crytic-compile` on the PATH. | property functions |
+| Echidna 2.4.0 | `fuzz/echidna.yaml`, `--format json`. It needs `crytic-compile` on the PATH. A property function is named `echidna_...` unless the config sets `prefix`. | property functions |
 | Medusa 1.5.1 | `fuzz/medusa.json`. Its compilation platforms are `solc` and `crytic-compile`. | parallel stateful fuzzing, optimization |
 
 The scaffold's `fuzz/medusa.json` does not run as it ships: medusa 1.5.1 answers `compilation
@@ -55,12 +55,16 @@ The gate is `hacvsp.gates.stage_10`.
   least one test must be a `Property Test`, and the report must say the test limit was
   reached. A campaign with only assertion tests is NO_GO: that shows no call tripped an
   assertion, not that a stated invariant held.
-- `echidna` is refused by name. echidna 2.4.0 will not run without `crytic-compile` on the
-  PATH. `docker/hacvsp-tools.Dockerfile` leaves it inside the slither virtualenv and does not
-  link it into the path. None of echidna's output has been captured, so there is no reader for
-  its report. An intake that declares it is NO_GO.
+- `echidna` is read from what `--format json` writes, which is log lines and one JSON object.
+  Each test must end `fuzzing`, with no reason and no call sequence. The last log line must
+  count the same tests and failures as the JSON. The config must say property mode and the test
+  limit the report ran, and the report must say the limit was reached. The JSON's `success` is
+  not read as a verdict: echidna writes `true` when a property is falsified, and it exits 0 for
+  a campaign stopped by its clock. Assertion mode, which the scaffold's config ships, is NO_GO.
+  There the tests are the compiler's inserted checks and carry no name.
 
 The runner must seal `invariant-results.ndjson` and `out/build-info/*.json` from a
-`forge test --build-info` in the run, and `medusa-report.txt`, the text medusa writes to
-stdout. The runner on this branch does not do that yet, so a real
+`forge test --build-info` in the run; `medusa-report.txt`, the text medusa writes to
+stdout; and `echidna-report.txt` with `echidna-config.yaml`, what echidna wrote to stdout
+and the config it ran with. The runner on this branch does not do that yet, so a real
 run is NO_GO and names what is missing.
