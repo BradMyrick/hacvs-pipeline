@@ -1,0 +1,665 @@
+{
+  "solhint": "6.2.5",
+  "node": "v26.13.1",
+  "categories": {
+    "best-practices": [
+      {
+        "rule": "code-complexity",
+        "recommended": null,
+        "default": [
+          "warn",
+          7
+        ],
+        "deprecated": null,
+        "description": "Function has cyclomatic complexity \"current\" but allowed no more than configured max complexity."
+      },
+      {
+        "rule": "explicit-types",
+        "recommended": [
+          "warn",
+          "explicit"
+        ],
+        "default": [
+          "warn",
+          "explicit"
+        ],
+        "deprecated": null,
+        "description": "Forbid or enforce explicit types (like uint256) that have an alias (like uint)."
+      },
+      {
+        "rule": "function-max-lines",
+        "recommended": [
+          "warn",
+          50
+        ],
+        "default": [
+          "warn",
+          50
+        ],
+        "deprecated": null,
+        "description": "Function body contains \"count\" lines but allowed no more than maxlines."
+      },
+      {
+        "rule": "interface-starts-with-i",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Solidity Interfaces names should start with an `I`"
+      },
+      {
+        "rule": "max-line-length",
+        "recommended": null,
+        "default": [
+          "error",
+          120
+        ],
+        "deprecated": null,
+        "description": "Line length should not exceed configured number of characters."
+      },
+      {
+        "rule": "max-states-count",
+        "recommended": [
+          "warn",
+          15
+        ],
+        "default": [
+          "warn",
+          15
+        ],
+        "deprecated": null,
+        "description": "Contract has \"some count\" states declarations but allowed no more than defined max states."
+      },
+      {
+        "rule": "no-console",
+        "recommended": "error",
+        "default": null,
+        "deprecated": null,
+        "description": "No console.log/logInt/logBytesX/logString/etc & No hardhat and forge-std console.sol import statements."
+      },
+      {
+        "rule": "no-empty-blocks",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Code block has zero statements inside. Exceptions apply."
+      },
+      {
+        "rule": "no-global-import",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Import statement includes an entire file instead of selected symbols."
+      },
+      {
+        "rule": "no-unused-import",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Imported object name is not being used by the contract."
+      },
+      {
+        "rule": "no-unused-private-funcs",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Private function \"name\" is not being used within its defining contract. Support overloads."
+      },
+      {
+        "rule": "no-unused-vars",
+        "recommended": [
+          "warn",
+          {
+            "validateParameters": true
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "validateParameters": true
+          }
+        ],
+        "deprecated": null,
+        "description": "Variable \"name\" is unused."
+      },
+      {
+        "rule": "one-contract-per-file",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Enforces the use of ONE Contract per file see [here](https://docs.soliditylang.org/en/v0.8.21/style-guide.html#contract-and-library-names)"
+      },
+      {
+        "rule": "payable-fallback",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "When fallback is not payable and there is no receive function you will not be able to receive currency."
+      },
+      {
+        "rule": "reason-string",
+        "recommended": [
+          "warn",
+          {
+            "maxLength": 32
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "maxLength": 32
+          }
+        ],
+        "deprecated": null,
+        "description": "Require or revert statement must have a reason string and check that each reason string is at most N characters long."
+      },
+      {
+        "rule": "use-natspec",
+        "recommended": [
+          "warn",
+          {
+            "title": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "author": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "notice": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "param": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "return": {
+              "enabled": true,
+              "ignore": {}
+            }
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "title": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "author": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "notice": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "param": {
+              "enabled": true,
+              "ignore": {}
+            },
+            "return": {
+              "enabled": true,
+              "ignore": {}
+            }
+          }
+        ],
+        "deprecated": null,
+        "description": "Enforces the presence and correctness of NatSpec tags."
+      }
+    ],
+    "deprecations": [
+      {
+        "rule": "constructor-syntax",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Constructors should use the new constructor keyword."
+      }
+    ],
+    "gas-consumption": [
+      {
+        "rule": "gas-calldata-parameters",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest calldata keyword on function arguments when read only"
+      },
+      {
+        "rule": "gas-custom-errors",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Enforces the use of Custom Errors over Require with strings error and Revert statements"
+      },
+      {
+        "rule": "gas-increment-by-one",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest increments by one, like this ++i instead of other type"
+      },
+      {
+        "rule": "gas-indexed-events",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest indexed arguments on events for uint, bool and address"
+      },
+      {
+        "rule": "gas-length-in-loops",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest replacing object.length in a loop condition to avoid calculation on each lap"
+      },
+      {
+        "rule": "gas-multitoken1155",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "ERC1155 is a cheaper non-fungible token than ERC721"
+      },
+      {
+        "rule": "gas-named-return-values",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Enforce the return values of a function to be named"
+      },
+      {
+        "rule": "gas-small-strings",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Keep strings smaller than 32 bytes. Promote the use of custom errors"
+      },
+      {
+        "rule": "gas-strict-inequalities",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest Strict Inequalities over non Strict ones"
+      },
+      {
+        "rule": "gas-struct-packing",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Suggest to re-arrange struct packing order when it is inefficient"
+      }
+    ],
+    "miscellaneous": [
+      {
+        "rule": "comprehensive-interface",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Check that all public or external functions are overridden. This is useful to make sure that the whole API is extracted in an interface."
+      },
+      {
+        "rule": "duplicated-imports",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Check if an import is done twice in the same file and there is no alias"
+      },
+      {
+        "rule": "foundry-no-block-time-number",
+        "recommended": null,
+        "default": [
+          "warn",
+          [
+            "test",
+            "tests"
+          ]
+        ],
+        "deprecated": null,
+        "description": "Warn on the use of block.timestamp / block.number inside Foundry test files; recommend vm.getBlockTimestamp() / vm.getBlockNumber()."
+      },
+      {
+        "rule": "import-path-check",
+        "recommended": [
+          "warn",
+          [
+            "[~dependenciesPath]"
+          ]
+        ],
+        "default": [
+          "warn",
+          [
+            "[~dependenciesPath]"
+          ]
+        ],
+        "deprecated": null,
+        "description": "Check if an import file exists in target path"
+      },
+      {
+        "rule": "quotes",
+        "recommended": [
+          "error",
+          "double"
+        ],
+        "default": [
+          "error",
+          "double"
+        ],
+        "deprecated": null,
+        "description": "Enforces the use of double or simple quotes as configured for string literals. Values must be 'single' or 'double'."
+      }
+    ],
+    "naming": [
+      {
+        "rule": "const-name-snakecase",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Constant name must be in capitalized SNAKE_CASE. (Does not check IMMUTABLES, use immutable-vars-naming)"
+      },
+      {
+        "rule": "contract-name-capwords",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Contract, Structs and Enums should be in CapWords."
+      },
+      {
+        "rule": "event-name-capwords",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Event name must be in CapWords."
+      },
+      {
+        "rule": "foundry-test-function-naming",
+        "recommended": null,
+        "default": [
+          "warn",
+          [
+            "setUp"
+          ]
+        ],
+        "deprecated": null,
+        "description": "Enforce naming convention on functions for Foundry test cases"
+      },
+      {
+        "rule": "foundry-test-functions",
+        "recommended": null,
+        "default": [
+          "warn",
+          [
+            "setUp"
+          ]
+        ],
+        "deprecated": null,
+        "description": "Enforce naming convention on functions for Foundry test cases (DEPRECATED, use `foundry-test-functions-naming`)"
+      },
+      {
+        "rule": "func-name-mixedcase",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Function name must be in mixedCase."
+      },
+      {
+        "rule": "func-named-parameters",
+        "recommended": null,
+        "default": [
+          "warn",
+          4
+        ],
+        "deprecated": null,
+        "description": "Enforce named parameters for function calls with 4 or more arguments. This rule may have some false positives"
+      },
+      {
+        "rule": "func-param-name-mixedcase",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Function param name must be in mixedCase."
+      },
+      {
+        "rule": "immutable-vars-naming",
+        "recommended": [
+          "warn",
+          {
+            "immutablesAsConstants": true
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "immutablesAsConstants": true
+          }
+        ],
+        "deprecated": null,
+        "description": "Check Immutable variables. Capitalized SNAKE_CASE or mixedCase depending on configuration."
+      },
+      {
+        "rule": "modifier-name-mixedcase",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Modifier name must be in mixedCase."
+      },
+      {
+        "rule": "named-parameters-mapping",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Solidity v0.8.18 introduced named parameters on the mappings definition."
+      },
+      {
+        "rule": "private-vars-leading-underscore",
+        "recommended": null,
+        "default": [
+          "warn",
+          {
+            "strict": false
+          }
+        ],
+        "deprecated": null,
+        "description": "Non-external functions and state variables should start with a single underscore. Others, shouldn't"
+      },
+      {
+        "rule": "use-forbidden-name",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid to use letters 'I', 'l', 'O' as identifiers."
+      },
+      {
+        "rule": "var-name-mixedcase",
+        "recommended": [
+          "warn",
+          {
+            "prefixForImmutables": "IMM_"
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "prefixForImmutables": "IMM_"
+          }
+        ],
+        "deprecated": null,
+        "description": "Variable names must be in mixedCase. (Does not check IMMUTABLES nor CONSTANTS (use inherent rules for that)"
+      }
+    ],
+    "order": [
+      {
+        "rule": "imports-on-top",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Import statements must be on top."
+      },
+      {
+        "rule": "imports-order",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Order the imports of the contract to follow a certain hierarchy (read \"Notes section\")"
+      },
+      {
+        "rule": "ordering",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Check order of elements in file and inside each contract, according to the style guide"
+      },
+      {
+        "rule": "visibility-modifier-order",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Visibility modifier must be first in list of modifiers."
+      }
+    ],
+    "security": [
+      {
+        "rule": "avoid-call-value",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid to use \".call.value()()\"."
+      },
+      {
+        "rule": "avoid-low-level-calls",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid to use low level calls."
+      },
+      {
+        "rule": "avoid-sha3",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Use \"keccak256\" instead of deprecated \"sha3\"."
+      },
+      {
+        "rule": "avoid-suicide",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Use \"selfdestruct\" instead of deprecated \"suicide\"."
+      },
+      {
+        "rule": "avoid-throw",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "\"throw\" is deprecated, avoid to use it."
+      },
+      {
+        "rule": "avoid-tx-origin",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid to use tx.origin."
+      },
+      {
+        "rule": "check-send-result",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Check result of \"send\" call."
+      },
+      {
+        "rule": "compiler-version",
+        "recommended": [
+          "error",
+          "^0.8.24"
+        ],
+        "default": [
+          "error",
+          "^0.8.24"
+        ],
+        "deprecated": null,
+        "description": "Compiler version must satisfy a semver requirement at least ^0.8.24."
+      },
+      {
+        "rule": "func-visibility",
+        "recommended": [
+          "warn",
+          {
+            "ignoreConstructors": false
+          }
+        ],
+        "default": [
+          "warn",
+          {
+            "ignoreConstructors": false
+          }
+        ],
+        "deprecated": null,
+        "description": "Explicitly mark visibility in function."
+      },
+      {
+        "rule": "multiple-sends",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid multiple calls of \"send\" method in single transaction."
+      },
+      {
+        "rule": "no-complex-fallback",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Fallback function must be simple."
+      },
+      {
+        "rule": "no-immutable-before-declaration",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Immutable variables should not be used in state variable initializers before they are declared."
+      },
+      {
+        "rule": "no-inline-assembly",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid to use inline assembly. It is acceptable only in rare cases."
+      },
+      {
+        "rule": "no-unchecked-calls",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Check return value of low-level calls (call, staticcall, delegatecall)."
+      },
+      {
+        "rule": "not-rely-on-block-hash",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Do not rely on \"block.blockhash\". Miners can influence its value."
+      },
+      {
+        "rule": "not-rely-on-time",
+        "recommended": null,
+        "default": null,
+        "deprecated": null,
+        "description": "Avoid making time-based decisions in your business logic."
+      },
+      {
+        "rule": "reentrancy",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Possible reentrancy vulnerabilities. Avoid state changes after transfer."
+      },
+      {
+        "rule": "state-visibility",
+        "recommended": "warn",
+        "default": null,
+        "deprecated": null,
+        "description": "Explicitly mark visibility of state."
+      }
+    ]
+  },
+  "total": 68
+}

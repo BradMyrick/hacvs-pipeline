@@ -40,7 +40,8 @@
       "foundry": "v1.9.0",
       "slither": "0.11.6",
       "crytic_compile": "0.4.2",
-      "aderyn": "0.6.8",
+      "node": "v26.15.0",
+      "solhint": "6.2.5",
       "echidna": "2.4.0",
       "medusa": "1.5.1",
       "mythril": "0.24.8",
@@ -160,12 +161,18 @@
           ]
         },
         {
-          "name": "Aderyn",
-          "runtime": "Rust binary (pinned)",
+          "name": "Solhint",
+          "runtime": "npm package (pinned), on the pinned Node",
           "flags": [
-            "--output",
-            "aderyn-report.sarif"
-          ]
+            "--config",
+            "stages/03-static-analysis/solhint.json",
+            "--ignore-path",
+            "/dev/null",
+            "--disc",
+            "--formatter",
+            "json"
+          ],
+          "purpose": "Linter. Its 18 security rules run as the second static-analysis engine, beside Slither. It lints a copy of the sources in which no comment can switch a rule off. It took the place of Aderyn, which Cyfrin retired on 2026-11-13."
         },
         {
           "name": "SARIF Aggregator",

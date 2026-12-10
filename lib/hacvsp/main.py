@@ -205,7 +205,12 @@ def cmd_doctor(args) -> None:
         for f in failures:
             print(f"  - {f}")
         raise SystemExit(1)
-    print("DOCTOR: GO: pinned toolchain verified (image digests match)")
+    if args.allow_missing_images:
+        # The image checks were skipped, so say only what was checked.
+        print("DOCTOR: GO for a build: pins frozen and docker reachable. "
+              "The images were not checked (--allow-missing-images)")
+    else:
+        print("DOCTOR: GO: pinned toolchain verified (image digests match)")
     return
 
 

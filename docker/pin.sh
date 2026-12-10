@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# HACVSP pin freezer — records digests/sha256s of base images, release
+# HACVSP pin freezer: records digests/sha256s of base images, release
 # artifacts, and built images into docker/pins.env.
 #
 # This script only ADDS/updates pin values. It never deletes files
@@ -42,8 +42,10 @@ V_COSIGN="$(grep -E '^COSIGN_VERSION=' "$PINS" | cut -d= -f2-)"
 V_SYFT="$(grep -E '^SYFT_VERSION=' "$PINS" | cut -d= -f2-)"
 V_TRIVY="$(grep -E '^TRIVY_VERSION=' "$PINS" | cut -d= -f2-)"
 V_GAMBIT="$(grep -E '^GAMBIT_VERSION=' "$PINS" | cut -d= -f2-)"
+V_NODE="$(grep -E '^NODE_VERSION=' "$PINS" | cut -d= -f2-)"
 
 update_pin FOUNDRYUP_SHA256 "$(fetch_sha https://foundry.paradigm.xyz)"
+update_pin NODE_SHA256 "$(fetch_sha "https://nodejs.org/dist/${V_NODE}/node-${V_NODE}-linux-x64.tar.xz")"
 update_pin ECHIDNA_SHA256 "$(fetch_sha "https://github.com/crytic/echidna/releases/download/v${V_ECHIDNA}/echidna-${V_ECHIDNA}-x86_64-linux.tar.gz")"
 update_pin MEDUSA_SHA256 "$(fetch_sha "https://github.com/crytic/medusa/releases/download/v${V_MEDUSA}/medusa-linux-x64.tar.gz")"
 update_pin COSIGN_SHA256 "$(fetch_sha "https://github.com/sigstore/cosign/releases/download/v${V_COSIGN}/cosign-linux-amd64")"
@@ -62,4 +64,4 @@ if docker image inspect "$KONTROL_IMAGE" >/dev/null 2>&1; then
 fi
 
 echo "==> done. Remaining UNPINNED entries:"
-grep '=UNPINNED' "$PINS" || echo "(none — toolchain fully frozen)"
+grep '=UNPINNED' "$PINS" || echo "(none: toolchain fully frozen)"

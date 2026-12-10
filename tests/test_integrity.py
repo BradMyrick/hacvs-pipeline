@@ -82,12 +82,12 @@ class Integrity(unittest.TestCase):
         self.assertIn("run.tree_clean_after", failed_ids(self.verdict(tree_clean_after=False)))
 
     def test_failed_tool_without_a_reason_is_no_go(self):
-        tools = [{"name": "aderyn", "exit": 1, "seconds": 1.0, "tolerated": False, "reason": ""}]
-        self.assertIn("tool:aderyn", failed_ids(self.verdict(tools=tools)))
+        tools = [{"name": "solhint", "exit": 1, "seconds": 1.0, "tolerated": False, "reason": ""}]
+        self.assertIn("tool:solhint", failed_ids(self.verdict(tools=tools)))
 
     def test_tolerated_tool_without_a_reason_is_no_go(self):
-        tools = [{"name": "aderyn", "exit": 1, "seconds": 1.0, "tolerated": True, "reason": ""}]
-        self.assertIn("tool:aderyn", failed_ids(self.verdict(tools=tools)))
+        tools = [{"name": "solhint", "exit": 1, "seconds": 1.0, "tolerated": True, "reason": ""}]
+        self.assertIn("tool:solhint", failed_ids(self.verdict(tools=tools)))
 
     def test_tolerated_tool_with_a_reason_is_go(self):
         tools = [{"name": "slither", "exit": 1, "seconds": 1.0, "tolerated": True,
@@ -122,6 +122,28 @@ class Integrity(unittest.TestCase):
         eng = Engagement(self.root)
         with self.assertRaises(ev.EvidenceError):
             eng.run(STAGE, GOOD, profile="quick")
+
+
+class DoctorWords(support.FixtureCase):
+    def test_doctor_says_when_it_did_not_look_at_the_images(self):
+        """`make build` runs doctor with --allow-missing-images. Its GO line
+        used to say "image digests match", which it had not checked."""
+        import argparse
+        import contextlib
+        import io
+        from unittest import mock
+        from hacvsp import docker, main
+        for skipped in (True, False):
+            with self.subTest(allow_missing_images=skipped):
+                said = io.StringIO()
+                args = argparse.Namespace(allow_unpinned=False, allow_missing_images=skipped)
+                with mock.patch.object(docker, "doctor", return_value=[]), \
+                        contextlib.redirect_stdout(said):
+                    main.cmd_doctor(args)
+                self.assertIn("images were not checked" if skipped else "image digests match",
+                              said.getvalue())
+                self.assertNotIn("image digests match" if skipped else "images were not checked",
+                                 said.getvalue())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,655 @@
+{
+  "version": "2.1.0",
+  "$schema": "http://json.schemastore.org/sarif-2.1.0-rtm.5",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "solhint",
+          "informationUri": "https://github.com/protofire/solhint",
+          "rules": [],
+          "version": "6.2.5"
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": "file://<project>/src/LintProbe.sol"
+          }
+        }
+      ],
+      "results": [
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @author tag in contract 'LintProbe'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in contract 'LintProbe'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 6,
+                  "startColumn": 1
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in variable 'Owner'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 7,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Variable name must be in mixedCase Owner"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 7,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "var-name-mixedcase"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Variable name must be in mixedCase unused_state"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 8,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "var-name-mixedcase"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in variable 'balanceOf'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 9,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in event 'Withdrawn'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @param tag in event 'Withdrawn'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Mismatch in @param names for event 'Withdrawn'. Expected: [who, amount], Found: []"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "GC: [amount] on Event [Withdrawn] could be Indexed"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 11,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "gas-indexed-events"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in function 'unchecked_math'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @param tag in function 'unchecked_math'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Mismatch in @param names for function 'unchecked_math'. Expected: [a], Found: []"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Function name must be in mixedCase"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 13,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "func-name-mixedcase"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in function 'sends_eth'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @param tag in function 'sends_eth'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Mismatch in @param names for function 'sends_eth'. Expected: [to], Found: []"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Function name must be in mixedCase"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 19,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "func-name-mixedcase"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Check result of \"send\" call"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 20,
+                  "startColumn": 9
+                }
+              }
+            }
+          ],
+          "ruleId": "check-send-result"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in function 'relies_on_origin'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 23,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @param tag in function 'relies_on_origin'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 23,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Mismatch in @param names for function 'relies_on_origin'. Expected: [to], Found: []"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 23,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Function name must be in mixedCase"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 23,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "func-name-mixedcase"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Provide an error message for require"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 24,
+                  "startColumn": 9
+                }
+              }
+            }
+          ],
+          "ruleId": "reason-string"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "GC: Use Custom Errors instead of require statements"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 24,
+                  "startColumn": 9
+                }
+              }
+            }
+          ],
+          "ruleId": "gas-custom-errors"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Avoid to use tx.origin"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 24,
+                  "startColumn": 17
+                }
+              }
+            }
+          ],
+          "ruleId": "avoid-tx-origin"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @notice tag in function 'withdraw'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 29,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing @param tag in function 'withdraw'"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 29,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Mismatch in @param names for function 'withdraw'. Expected: [amount], Found: []"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 29,
+                  "startColumn": 5
+                }
+              }
+            }
+          ],
+          "ruleId": "use-natspec"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "GC: Use Custom Errors instead of require statements"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "file://<project>/src/LintProbe.sol",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 33,
+                  "startColumn": 9
+                }
+              }
+            }
+          ],
+          "ruleId": "gas-custom-errors"
+        }
+      ]
+    }
+  ]
+}

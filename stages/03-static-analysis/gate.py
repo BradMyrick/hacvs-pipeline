@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 3 gate — zero unsuppressed findings; governed, signed suppressions."""
+"""Stage 3 gate: zero unsuppressed findings; governed, signed suppressions."""
 import sys
 from pathlib import Path
 
@@ -10,13 +10,15 @@ eng = parse_args()
 failures = require_files(eng, [
     "artifacts/static-analysis-summary.json",
     "artifacts/slither-report.json",
-    "artifacts/aderyn-report.sarif",
+    "artifacts/solhint-report.json",
+    "artifacts/solhint-directives.json",
 ])
 evidence = [
     "artifacts/static-analysis-summary.json",
     "artifacts/slither-report.json",
     "artifacts/slither-report.sarif",
-    "artifacts/aderyn-report.sarif",
+    "artifacts/solhint-report.json",
+    "artifacts/solhint-directives.json",
     "artifacts/slither-checklist.md",
 ]
 details = {}
@@ -42,11 +44,13 @@ if summary_path.exists():
             f"{len(invalid)} structurally invalid/unsigned suppression entries: "
             + "; ".join(invalid[:3])
         )
-    # Engine presence: both engines must have contributed
+    # Engine presence: both engines must have contributed. An engine the summary
+    # does not mention at all has not.
     engines = summary.get("engines", {})
     details["engines"] = engines
-    for engine in ("slither", "aderyn"):
-        if engines.get(engine, {}).get("report_present") is False:
+    for engine in ("slither", "solhint"):
+        if not isinstance(engines.get(engine), dict) \
+                or engines[engine].get("report_present") is not True:
             failures.append(f"{engine} report missing/empty")
 else:
     failures.append("static-analysis-summary.json missing")

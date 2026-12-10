@@ -12,8 +12,9 @@ ARG FOUNDRY_VERSION=v1.9.0
 ARG FOUNDRYUP_SHA256=UNPINNED
 ARG SLITHER_VERSION=0.11.6
 ARG CRYTIC_COMPILE_VERSION=0.4.2
-ARG ADERYN_VERSION=0.6.8
-ARG ADERYN_SHA256=UNPINNED
+ARG SOLHINT_VERSION=6.2.5
+ARG NODE_VERSION=v26.15.0
+ARG NODE_SHA256=UNPINNED
 ARG ECHIDNA_VERSION=2.4.0
 ARG ECHIDNA_SHA256=UNPINNED
 ARG MEDUSA_VERSION=1.5.1
@@ -102,19 +103,32 @@ RUN set -eux; \
     npm install -g "eth-scribble@${SCRIBBLE_VERSION}"; \
     scribble --version
 
-# --- Prebuilt release binaries (sha256-pinned when frozen) ---------------------
-
-# Aderyn (prebuilt x86_64-linux tarball, no Rust toolchain in the supply chain)
+# --- Node for solhint (the official linux-x64 tarball, sha256-pinned like the
+#     binaries below). solhint 6.2.5 needs Node 20 or newer. Debian bookworm's
+#     is 18.20.4, which eth-scribble keeps: nothing else changes, because
+#     solhint starts on this Node through the launcher written further down.
 RUN set -eux; \
-    curl -fsSL \
-      "https://github.com/Cyfrin/aderyn/releases/download/aderyn-v${ADERYN_VERSION}/aderyn-x86_64-unknown-linux-gnu.tar.xz" \
-      -o /tmp/aderyn.tar.xz; \
-    if [ "${ADERYN_SHA256}" != "UNPINNED" ]; then \
-      echo "${ADERYN_SHA256}  /tmp/aderyn.tar.xz" | sha256sum -c -; \
-    else echo "!! WARN: aderyn UNPINNED: run make pin"; fi; \
-    tar -xJf /tmp/aderyn.tar.xz -C /tmp; \
-    install -m 0755 /tmp/aderyn-x86_64-unknown-linux-gnu/aderyn /usr/local/bin/aderyn; \
-    aderyn --version
+    curl -fsSL "https://nodejs.org/dist/${NODE_VERSION}/node-${NODE_VERSION}-linux-x64.tar.xz" \
+      -o /tmp/node.tar.xz; \
+    if [ "${NODE_SHA256}" != "UNPINNED" ]; then \
+      echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c -; \
+    else echo "!! WARN: node UNPINNED: run make pin"; fi; \
+    mkdir -p /opt/node; \
+    tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1; \
+    /opt/node/bin/node --version
+
+# --- Solhint, Stage 3's linter. It took the place of Aderyn, which Cyfrin
+#     retired on 2026-11-13, withdrawing its release binaries. Version-pinned
+#     from npm and installed with the pinned Node's npm under its own prefix.
+#     The launcher starts it on that Node, whatever node comes first on the
+#     path, and the build stops unless it answers with the pinned version.
+RUN set -eux; \
+    /opt/node/bin/npm install -g --prefix /opt/solhint --no-audit --no-fund "solhint@${SOLHINT_VERSION}"; \
+    printf '%s\n' '#!/bin/sh' 'exec /opt/node/bin/node /opt/solhint/lib/node_modules/solhint/solhint.js "$@"' > /usr/local/bin/solhint; \
+    chmod 0755 /usr/local/bin/solhint; \
+    test "$(solhint --version)" = "${SOLHINT_VERSION}"
+
+# --- Prebuilt release binaries (sha256-pinned when frozen) ---------------------
 
 # Gambit (prebuilt linux binary)
 RUN set -eux; \
