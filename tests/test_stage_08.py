@@ -105,7 +105,7 @@ class Stage8(support.FixtureCase):
         """The tool on the real build-info, then a harness with a test for every
         state-changing row, named the way the tool names them."""
         tool = pipetools.load("access-matrix")
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode/hacvsp-test-tmp") as td:
+        with tempfile.TemporaryDirectory() as td:
             shutil.copy(ROOT / "tests" / "fixtures" / "forge-1.9.0" / "build-info.json",
                         Path(td) / "bi.json")
             rows = tool.extract(Path(td))
