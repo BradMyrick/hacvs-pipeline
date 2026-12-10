@@ -5,14 +5,24 @@
 # This script only ADDS/updates pin values. It never deletes files
 # (deletion policy: kodr AGENTS.local.md). Use --force to overwrite an
 # existing frozen pin; default skips already-frozen entries.
+#
+# A pin is a sha256, bare or under a sha256: prefix. Nothing else is written,
+# and a download that fails freezes nothing: it used to freeze the sha256 of
+# an empty input.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PINS=docker/pins.env
 FORCE="${1:-}"
+FAILED=0
 
 update_pin() {  # update_pin KEY VALUE
   local key="$1" value="$2" cur
+  if [[ ! "$value" =~ ^(sha256:)?[0-9a-f]{64}$ ]]; then
+    echo "!! ${key}: '${value}' is not a sha256. Nothing was written for it." >&2
+    FAILED=1
+    return 0
+  fi
   cur="$(grep -E "^${key}=" "$PINS" | cut -d= -f2- || true)"
   if [[ "$cur" == "$value" ]]; then return 0; fi
   if [[ "$cur" != "UNPINNED" && "$cur" != "" && "$FORCE" != "--force" ]]; then
@@ -23,8 +33,16 @@ update_pin() {  # update_pin KEY VALUE
   sed -i "s|^${key}=.*|${key}=${value}|" "$PINS"
 }
 
-fetch_sha() {  # fetch_sha URL
-  curl -fsSL "$1" | sha256sum | cut -d' ' -f1
+fetch_sha() {  # fetch_sha URL: the sha256 of what it returns, or a failure
+  local tmp
+  tmp="$(mktemp)" || return 1
+  if ! curl -fsSL "$1" -o "$tmp"; then
+    rm -f "$tmp"
+    echo "!! could not fetch $1" >&2
+    return 1
+  fi
+  sha256sum "$tmp" | cut -d' ' -f1
+  rm -f "$tmp"
 }
 
 echo "==> freezing base-image digests"
@@ -65,3 +83,7 @@ fi
 
 echo "==> done. Remaining UNPINNED entries:"
 grep '=UNPINNED' "$PINS" || echo "(none: toolchain fully frozen)"
+if [ "$FAILED" != 0 ]; then
+  echo "!! Some pins were not frozen, see above. docker/pins.env holds what this run could verify." >&2
+  exit 1
+fi
