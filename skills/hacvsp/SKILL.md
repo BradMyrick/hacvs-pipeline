@@ -1,6 +1,6 @@
 ---
 name: hacvsp
-description: Operate the Kodr.pro High-Assurance Contract Verification & Security Pipeline (HACVSP v0.1.0) — run stages and gates, manage engagements, verify the hermetic toolchain, scaffold pipeline-compliant contracts, and read gate ledgers. Use for ANY task involving hacvsp, gate verdicts, stage runners, suppressions governance, or the contract workstation. For end-to-end audit engagement methodology, load kodr-audit after this.
+description: Operate kodr.pro's smart contract audit pipeline (HACVSP v0.1.0): run stages and gates, manage engagements, verify the pinned toolchain, scaffold pipeline-compliant contracts, and read gate ledgers. Use for ANY task involving hacvsp, gate verdicts, stage runners, suppressions governance, or the contract workstation. For end-to-end audit engagement methodology, load kodr-audit after this.
 version: 0.1.0
 ---
 
@@ -10,7 +10,7 @@ version: 0.1.0
 
 ### 1. Core Model
 
-HACVSP is a **fail-closed, dual-cadence** verification system for EVM contracts.
+HACVSP is a **fail-closed, two-cadence** smart contract audit pipeline for EVM contracts.
 Ground truth is `SPEC.json` in the workstation repo (default
 `/home/kodr/Audits/hacvsp`). Four properties are non-negotiable:
 
@@ -21,9 +21,9 @@ Ground truth is `SPEC.json` in the workstation repo (default
    explicit, recorded env flags (`HACVSP_ALLOW_*`), never silently.
 3. **The spec audits the pipeline.** `hacvsp verify` cross-checks the
    implementation against SPEC.json; drift is a build error.
-4. **Expert-in-the-loop.** Stage 13 is the human lane; automation prepares,
-   the Principal Security Engineer rules. Suppressions require signed
-   justification and ratification.
+4. **The auditor in the loop.** Stage 13 is the auditor's lane; automation
+   prepares, the auditor rules. A suppression needs a justification and the
+   auditor's ratification.
 
 ### 2. Cadences (SPEC v0.1.0)
 
@@ -32,15 +32,17 @@ Ground truth is `SPEC.json` in the workstation repo (default
 | PR commit | 1 dependency/supply-chain · 2 deterministic build · 3 static analysis · 4 events · 5 storage/upgrade · 6 ERC conformance · 7 unit/differential/fork (≥95% cov) | every PR |
 | Release gate | 8 access matrix · 9 mutation (≥90% kill) · 10 stateful fuzzing (forge+echidna+medusa) · 11 symbolic/BMC (SMTChecker+hevm+Mythril) · 12 Kontrol EVM theorem proving · 13 expert review (HUMAN) · 14 attestation & bundle | release |
 
-Stage 11/12 note (v0.1.0): Certora is **not** used. hevm is the primary
-source-level BMC engine; Kontrol (KEVM/K Framework, docker-digest-pinned)
-proves Foundry tests at the bytecode level with coverage-enforced non-vacuity.
+Stages 11 and 12: solc's SMTChecker (with z3) and hevm work at the source
+level, and Kontrol (KEVM, in its own digest-pinned image) proves Foundry
+tests at the bytecode level.
 
 ### 3. Operational Rules
 
 * **Rule 1 (Doctor before stages).** `hacvsp doctor` verifies docker + frozen
   pins (`docker/pins.env`) + image digests. Never bypass; build images with
-  `make build`, freeze pins with `make pin`.
+  `make build`, then set the two image digest lines in `docker/pins.env` to
+  the ids `docker image inspect <image> --format '{{.Id}}'` prints
+  (`docs/OPERATIONS.md`, section 1).
 * **Rule 2 (Ordering).** `hacvsp stage N` refuses to run if an earlier stage
   in the same cadence is missing or NO_GO. `--force` overrides and is
   recorded in the verdict.
@@ -50,10 +52,10 @@ proves Foundry tests at the bytecode level with coverage-enforced non-vacuity.
 * **Rule 4 (Long-runners detach).** Stages 9, 10, 12 run overnight:
   `hacvsp stage N --engagement <slug> --detach`, then `hacvsp logs N`,
   then `hacvsp gate N` when finished.
-* **Rule 5 (Suppressions are signed).** `.security-suppressions.json` entries
-  need tool, finding_id, file, line_range, git_commit_hash, justification,
-  reviewer, reviewer_signature (cosign/GPG over the canonical digest). Invalid
-  or unsigned entries fail Stage 3.
+* **Rule 5 (Suppressions).** `.security-suppressions.json` entries need tool,
+  finding_id, file, line_range, git_commit_hash, justification, reviewer and
+  reviewer_signature. An entry without all of them fails Stage 3, and the
+  auditor ratifies each one at Stage 13.
 * **Rule 6 (Secrets discipline).** RPC URLs and keys live in
   `engagements/<slug>/.env` (0600, gitignored). Log names, never values.
 * **Rule 7 (Deletion policy).** The pipeline never deletes: workspaces rotate
@@ -75,7 +77,7 @@ hacvsp report --engagement SLUG           # SECURITY_ASSURANCE.md draft
 
 ### 5. Server / laptop workflow (overnight runs)
 
-Everything is files under `engagements/<slug>/` (ledger, artifacts, logs) —
+Everything is files under `engagements/<slug>/` (ledger, artifacts, logs):
 git is the transport, no daemon:
 
 ```
@@ -97,12 +99,12 @@ fail-closed at intake.
 ### 7. Key Files
 
 ```
-SPEC.json                     # ground truth (v0.1.0) — never edit ad hoc
+SPEC.json                     # ground truth (v0.1.0); changes need the owner's approval
 gates.json                    # derived gate matrix (make gates)
-docker/pins.env               # hermetic pin authority (make pin)
+docker/pins.env               # pin authority: versions and artifact hashes
 stages/NN-*/{RUNBOOK.md,run.sh,gate.py}
-tools/{sarif-aggregator,event-audit,access-matrix,layout-diff,attest}
+tools/{sarif-aggregator,event-audit,access-matrix,layout-diff,attest,ui-dashboard}
 templates/workstation/        # contract scaffold (hacvsp init)
 engagements/_template/        # intake.md, engagement.json, .env.example
-docs/{OPERATIONS,INTERACTION_POINTS,SECRETS}.md
+docs/{OPERATIONS,INTERACTION_POINTS,SECRETS,DASHBOARD}.md
 ```

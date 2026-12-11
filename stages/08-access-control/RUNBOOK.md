@@ -16,7 +16,7 @@ Generate and enforce an exhaustive Access Control Matrix mapping roles to extern
 `onlyOwner/onlyAdmin → OWNER` · `onlyRole(X)/hasRole(X) → ROLE(X)` · `onlyTimelock → TIMELOCK` · `onlyGuardian → GUARDIAN` · no modifier, comparison or called function that checks `msg.sender` or `tx.origin` on a state-changing function → `PUBLIC` (**must be intentional**). A function that authorizes by `tx.origin` fails the gate.
 
 ## Operator wiring
-Until it is wired, the generated harness names its target `UNWIRED_TARGET_CONTRACT`, so it does not compile. Set the import and the `setUp()` deployment, implement MANUAL rows in `ManualAccessMatrix.t.sol`, commit, and re-run the stage. Note in review: `timelock_delay_seconds` requires config introspection (expert fills from protocol config review at Stage 13).
+Until it is wired, the generated harness names its target `UNWIRED_TARGET_CONTRACT`, so the build stops at it. Set the import and the `setUp()` deployment, implement MANUAL rows in `ManualAccessMatrix.t.sol`, commit, and re-run the stage. Note in review: `timelock_delay_seconds` requires config introspection (expert fills from protocol config review at Stage 13).
 
 ## Known limitations (documented, mitigated)
 Zero-arg probes reach modifier-based auth checks before body logic; require-based auth after input validation may need MANUAL rows with realistic args. The concordance check forces coverage either way.

@@ -54,7 +54,7 @@
       "trivy": "0.76.2",
       "aiwrangler_mcp": {
         "version": "0.1.5",
-        "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol; not a CLI. Used for AST diff triage, gate verification assistance, and human-review acknowledgement of suppression-ratification findings."
+        "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol. It is the agent's check gate: it reads the plan before code is written and the diff before work is declared done, and it records the owner's acknowledgement when a check asks for human review."
       },
       "hevm": "0.58.0"
     }
@@ -207,8 +207,8 @@
       "software": [
         {
           "name": "AiWrangler MCP",
-          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP; not a CLI",
-          "purpose": "Triage AST state diffs and the extracted mutation graph, and acknowledge any human-severity findings raised during event-emission verification."
+          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP",
+          "purpose": "The agent's check gate while it works on this stage's findings: it reviews the triage text against the corpus before the work is declared done, and it records the owner's acknowledgement when a check asks for human review."
         },
         {
           "name": "Event Audit Engine",

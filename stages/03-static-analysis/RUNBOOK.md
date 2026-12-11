@@ -26,26 +26,27 @@ each. A change to the config fails the tests until they are taken again.
 **What it sees.** Only `src/**/*.sol`, where Stage 2 looks for on-chain sources
 too: through symbolic links, and past nothing whose name starts with a dot, as
 Solhint's own glob walks. A checkout with no `.sol` file under `src/` fails the
-stage. A file that does not parse is a finding named `parse-error`: no rule ran
-on it.
+stage. A file Solhint cannot parse comes out as the finding `parse-error`, and
+the gate holds it like any other.
 
-**What it does not see.** It is a linter. On `to.call{value: v}("")` it reports
-nothing when the result is assigned, even with a state change right after. Its
-`reentrancy` rule fired on `transfer` followed by a state change, and on nothing
-else in the captures. It said nothing about an `unchecked` block. Those are
-Slither's to find. A finding from Solhint means what its rule says, and no
-finding means nothing.
+**What each engine reports.** Solhint is a linter and Slither is the analyzer.
+For `to.call{value: v}("")` followed by a state change, read Slither's report.
+Solhint's `reentrancy` rule keys on `transfer` and `send`, its
+`avoid-low-level-calls` on bare `call`, `delegatecall` and the old `.call.value()()`
+form, and it reports `no-unchecked-calls` when the result of a `{value: }` call is
+discarded. Slither analyses the arithmetic in an `unchecked` block. A finding from
+Solhint means what its rule says.
 
-**What the checkout cannot do.** Its `.solhint.json` and its `.solhintignore` are
-not read: the runner replaces both. A comment in a source cannot switch a rule
-off either, though `solhint-disable` and its forms would: solhint lints a copy
-in which those words are broken on their own lines, and nothing else is changed.
+**The pipeline decides what runs.** Solhint runs with the pipeline's rule set, and
+the runner replaces the checkout's own `.solhint.json` and `.solhintignore`. It
+lints a copy in which `solhint-disable` and its forms are broken on their own
+lines, so a comment in a source leaves the rules as they are, and nothing else in
+the copy is changed.
 `artifacts/solhint-directives.json` says where they are in the checkout, file,
 line and text, and holds the SHA-256 of every file as the checkout has it and as
 solhint was given it. Read it at triage: a directive on a security rule is
-something the client chose to stop seeing. The runner also turns off Solhint's
-check for a newer version of itself, so the stage asks nothing of the npm
-registry.
+something the client chose to stop seeing. The runner passes `--disc`, which
+turns off Solhint's check for a newer version of itself.
 
 ## What the runner does
 1. Parses scribble annotations (missing annotations are recorded, not failed: the corpus may legitimately be zero on non-annotated repos, flagged at Stage 13 spec audit).

@@ -45,13 +45,16 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
   The long name is retired.
 - Say what was checked and by which tool. Never "proven safe". Never "certify" or "certified".
 - The person who signs is "the auditor". No titles.
+- Say how a thing is used. A sentence that says what a thing is not used for ("not a
+  CLI", "does not see") gives the reader nothing to act on. Write what it does.
 - No em dashes in anything rendered for a client, and none in files you add or edit.
 
 ## Working on the repo
 
 - Branch from `main`. Local commits only. Brad pushes, opens pull requests and merges.
-- Never commit secrets or `.env*` files. Never read `*.env`. Pin checks run through
-  `hacvsp doctor`.
+- Never commit secrets or `.env*` files. Never read a `.env` file. `docker/pins.env`, the
+  tracked pin file, is the one exception: the pipeline reads it, and a pin change edits it.
+  Pin checks run through `hacvsp doctor`.
 - Change `SPEC.json` only with Brad's approval, in the same commit as the code that enforces it.
   Then run `make gates`.
 - A gate change lands in the same commit as a fixture test that fails on the previous code.
@@ -86,8 +89,8 @@ git status --short   # only the files you meant to change.
 ```
 
 `make brand` exits non-zero while retired wording is left in files the rename work has not
-reached (101 lines when the check was added). Fix every hit your change caused before
-stopping, and report the count you left.
+reached (101 lines when the check was added, 95 after the documentation commit beside
+it). Fix every hit your change caused before stopping, and report the count you leave.
 
 One check is decided and not built: `verify` failing on a stale `gates.json`. The `diff`
 line stands in for it.

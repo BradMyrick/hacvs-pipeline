@@ -1,14 +1,13 @@
-# HACVSP — Kodr.pro High-Assurance Contract Verification & Security Pipeline
+# HACVSP: kodr.pro's smart contract audit pipeline
 
-**v0.1.0 · EVM · fail-closed, dual-cadence, expert-in-the-loop**
+**v0.1.0 · EVM · fail-closed · two cadences · the auditor in the loop**
 
-A fail-closed gated verification system for EVM smart contracts: hermetic
-digest-pinned Docker toolchain, binary GO/NO-GO gates, dual cadences (PR tier
-1–7, release gate 8–14), signed suppression governance, and cryptographic
-attestation of the entire evidence bundle. Certora-free formal layer: **hevm**
-(source-level bounded model checking) + **Kontrol/KEVM** (EVM-level theorem
-proving with coverage-enforced non-vacuity). AiWrangler participates as an
-**MCP server** (0.1.5), not a CLI.
+HACVSP runs 14 stages over an EVM repository at one pinned commit and produces
+evidence a client can check. A stage is GO only when its gate, reading the
+artifacts of one complete run, says so. Stage 13 is the auditor's own threat
+model and sign-off. **AiWrangler** (0.1.5) is the agent's check gate: it reads
+the plan before code is written and the diff before work is called done, and
+it records the owner's acknowledgement when a check asks for human review.
 
 ```
 SPEC.json ──gates──> hacvsp CLI ──docker(compose)──> stages/01..14
@@ -19,44 +18,56 @@ SPEC.json ──gates──> hacvsp CLI ──docker(compose)──> stages/01..
 ## Quick start
 
 ```bash
-make build && make pin && make doctor && make verify   # hermetic setup
-make ui                                            # operator dashboard :8787
-hacvsp audit <repo> --commit <sha> --name <slug>        # engagement
-hacvsp stage 1 --engagement <slug>                      # ... through 14
+make doctor && make verify && make test   # doctor needs the two images docker/pins.env names
+make ui                                   # operator dashboard :8787
+hacvsp audit <repo> --commit <sha> --name <slug>
+hacvsp stage 1 --engagement <slug>        # ... through 14
 # or conversationally:  /audit <repo>   /hacvsp-init   /hacvsp-signoff
 ```
+
+## The toolchain
+
+`docker/pins.env` names every tool version, and the hash of each artifact its
+publisher gives one for. `make build` builds the two images from it. After a
+build, set `TOOLS_IMAGE_DIGEST` and `KONTROL_IMAGE_DIGEST` to the ids that
+`docker image inspect <image> --format '{{.Id}}'` prints. An image moved with
+`docker save` and `docker load` keeps its id, so a loaded image is used as it
+is. The tools image builds on a rootful or a rootless daemon. Solhint's
+packages are locked in `docker/solhint/`.
 
 ## Layout
 
 | Path | Purpose |
 |---|---|
-| `SPEC.json` | Ground truth (v0.1.0) — the spec audits the pipeline (`make verify`) |
+| `SPEC.json` | Ground truth (v0.1.0): the spec audits the pipeline (`make verify`) |
 | `gates.json` | Derived machine-checkable gate matrix (`make gates`) |
 | `bin/hacvsp` + `lib/hacvsp/` | CLI engine (thin host launcher; docker does the work) |
-| `docker/` | Pin authority (`pins.env`), Dockerfiles, per-stage compose matrix |
+| `docker/` | Pin authority (`pins.env`), Dockerfiles, per-stage compose matrix, Solhint's lock (`solhint/`) |
 | `stages/01..14/` | RUNBOOK + runner + gate evaluator per stage |
 | `tools/` | sarif-aggregator · event-audit · access-matrix · layout-diff · attest (stdlib Python, unit-tested) |
 | `templates/workstation/` | Pipeline-compliant Foundry scaffold (`hacvsp init`) |
 | `engagements/` | Per-audit workspaces (ledger, artifacts, review, bundle) |
 | `skills/` + `commands/` + `install/` | OpenCode integration (`/audit`, `/hacvsp-*`) |
-| `docs/` | OPERATIONS · INTERACTION_POINTS · SECRETS |
+| `docs/` | OPERATIONS · INTERACTION_POINTS · SECRETS · DASHBOARD |
 
 ## Stage map
 
-**PR tier** 1 supply-chain/SBOM · 2 deterministic build + EIP-170/3860 ·
-3 static analysis + signed suppressions · 4 event emission/indexing (AST) ·
-5 storage/upgrade safety (Diamond/ERC-7201) · 6 ERC conformance ·
-7 unit/differential/fork + ≥95% coverage.
+**PR tier** 1 supply chain and SBOM · 2 deterministic build + EIP-170/3860 ·
+3 static analysis (Slither + Solhint) + suppression governance · 4 event
+emission and indexing (AST) · 5 storage and upgrade safety (Diamond,
+ERC-7201) · 6 ERC conformance · 7 unit, differential and fork tests + ≥95%
+coverage.
 
-**Release gate** 8 access-control matrix (exhaustive + concordant) ·
-9 mutation ≥90% kill · 10 stateful fuzzing (forge+echidna+medusa, ghost actors
-+ reentrancy sets) · 11 symbolic/BMC (SMTChecker bmc/chc + hevm + Mythril) ·
-12 Kontrol KEVM theorem proving · 13 **expert** threat model + sign-off ·
-14 cosign attestation + SLSA provenance + Sourcify mapping.
+**Release gate** 8 access-control matrix · 9 mutation ≥90% kill · 10 stateful
+fuzzing (forge, echidna, medusa) · 11 symbolic execution and bounded model
+checking (solc SMTChecker with z3, hevm, Mythril) · 12 Kontrol (KEVM) theorem
+proving · 13 **the auditor's** threat model and sign-off · 14 evidence bundle,
+its manifest digest signed with a cosign or an SSH key.
 
 ## Governing invariants
 
-Fail-closed everywhere: missing = NO_GO, ordering enforced, pins frozen,
-suppressions signed and ratified, the human signs the human lane. Assurance is
-bounded by specification completeness and expert review quality — the bundle
-says exactly what was proven, how, and by whom.
+A stage is GO only on the evidence of one complete run at the pinned commit.
+Missing, stale or unparseable evidence is NO_GO. So is an unfrozen pin, or an
+image whose digest differs from `docker/pins.env`. An audit is bounded by the
+completeness of its specification and by the auditor's review: the bundle
+records what each tool checked, and at which commit.
