@@ -2,11 +2,13 @@
 
 `solhint 6.2.5`, the version `docker/pins.env` pins, run on the synthetic
 contracts under `sources/`. The npm package `solhint@6.2.5`, published
-2026-10-08, installed from the npm registry. Its tarball's SHA-256 is
-`1cf4d8f03a5600e171fad6147e603ddd5672f3763abacdc8f2412dea40ab435e`. It ran on
-Node 26.15.0, the version the tools image pins, in the image's own layout: under
-its own prefix and started by the launcher its Dockerfile writes. No stage was
-run to get these files.
+2026-10-08. Its tarball's SHA-256 is
+`1cf4d8f03a5600e171fad6147e603ddd5672f3763abacdc8f2412dea40ab435e`. In the tools
+image it is installed by `npm ci` from the lock in `docker/solhint/`, which
+names its 95 packages and the hash of each. It ran on Node 26.15.0, the version
+the tools image pins, in the image's own layout: under its own prefix and
+started by the launcher its Dockerfile writes. No stage was run to get these
+files.
 
 Solhint took Aderyn's place in Stage 3. Cyfrin retired Aderyn on 2026-11-13 and
 withdrew its release binaries, so the tools image could not be built.
@@ -121,4 +123,5 @@ it the runner would lint, and the record the runner would write.
 
 Taking the captures again: run the command on the sources named, in a project of
 their own, and compare byte for byte. On Node 26.13.1 and on 26.15.0 every JSON
-capture came out identical.
+capture came out identical, and so did all twelve when the Solhint of the tools
+image built on 2026-12-11 took them again.

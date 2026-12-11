@@ -1,0 +1,8 @@
+{
+  "name": "hacvsp-solhint",
+  "private": true,
+  "description": "Solhint for the tools image, with every package it installs locked in package-lock.json. Built by docker/hacvsp-tools.Dockerfile with npm ci.",
+  "dependencies": {
+    "solhint": "6.2.5"
+  }
+}

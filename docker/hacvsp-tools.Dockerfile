@@ -1,4 +1,6 @@
-# HACVSP tools image: every version digest/sha256-pinned via docker/pins.env.
+# HACVSP tools image: every version, and the hash of every artifact its publisher
+# gives one for, from docker/pins.env. Solhint and its 95 packages are locked in
+# docker/solhint/. Every file this file adds is root's (see Node tooling below).
 # syntax=docker/dockerfile:1.7
 # Build: docker compose --env-file docker/pins.env -f docker/compose.yaml build tools
 
@@ -8,6 +10,8 @@ FROM ${TOOLS_BASE}
 ARG SOLC_VERSION=0.8.38
 ARG SOLC_COMMIT=commit.1835d247
 ARG SOLC_SHA256=UNPINNED
+ARG Z3_VERSION=5.5.0
+ARG Z3_SHA256=UNPINNED
 ARG FOUNDRY_VERSION=v1.9.0
 ARG FOUNDRYUP_SHA256=UNPINNED
 ARG SLITHER_VERSION=0.11.6
@@ -57,6 +61,25 @@ RUN set -eux; \
     chmod +x /usr/local/bin/solc; \
     solc --version
 
+# --- z3 (the wheel of its release, sha256-pinned): the solver solc's SMTChecker
+#     looks for on the path as `z3`. z3 5.5.0's Linux binary needs glibc 2.43 and
+#     bookworm has 2.36, so the wheel goes into its own venv instead. The wheel
+#     carries the executable as a data file, which lands in the venv's bin/, and
+#     that is linked onto the path. pip installs a wheel only under its whole
+#     name, so the file keeps it.
+RUN set -eux; \
+    WHEEL="z3_solver-${Z3_VERSION}.0-py3-none-manylinux_2_27_x86_64.whl"; \
+    curl -fsSL "https://github.com/Z3Prover/z3/releases/download/z3-${Z3_VERSION}/${WHEEL}" \
+      -o "/tmp/${WHEEL}"; \
+    if [ "${Z3_SHA256}" != "UNPINNED" ]; then \
+      echo "${Z3_SHA256}  /tmp/${WHEEL}" | sha256sum -c -; \
+    else echo "!! WARN: z3 UNPINNED: run make pin"; fi; \
+    python3 -m venv /opt/venv-z3; \
+    /opt/venv-z3/bin/pip install --no-cache-dir --no-index "/tmp/${WHEEL}"; \
+    test -x /opt/venv-z3/bin/z3; \
+    ln -s /opt/venv-z3/bin/z3 /usr/local/bin/z3; \
+    z3 --version
+
 # --- Foundry (foundryup bootstrap + pinned stable release) --------------------
 # NOTE: foundry.paradigm.xyz is now the foundryup *bootstrap*: it installs only
 # the foundryup tool. The pinned toolchain comes from `foundryup --install`.
@@ -99,8 +122,15 @@ RUN set -eux; \
     crytic-compile --version
 
 # --- Node tooling (npm, version-pinned) ---------------------------------------
+# npm and tar, run as root, keep the owner recorded inside what they unpack, and
+# a tarball can name any number (eth-scribble's name 1799927188). A file owned
+# outside a daemon's range of IDs makes the image impossible to unpack on a
+# rootless daemon. So every npm install below ends by handing its files to
+# root, and every tar below runs --no-same-owner. (In a rootless build npm
+# warns, for each such owner, that it cannot apply it. The chown is what stays.)
 RUN set -eux; \
     npm install -g "eth-scribble@${SCRIBBLE_VERSION}"; \
+    chown -R 0:0 /usr/local/lib/node_modules; \
     scribble --version
 
 # --- Node for solhint (the official linux-x64 tarball, sha256-pinned like the
@@ -114,17 +144,24 @@ RUN set -eux; \
       echo "${NODE_SHA256}  /tmp/node.tar.xz" | sha256sum -c -; \
     else echo "!! WARN: node UNPINNED: run make pin"; fi; \
     mkdir -p /opt/node; \
-    tar -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1; \
+    tar --no-same-owner -xJf /tmp/node.tar.xz -C /opt/node --strip-components=1; \
     /opt/node/bin/node --version
 
 # --- Solhint, Stage 3's linter. It took the place of Aderyn, which Cyfrin
-#     retired on 2026-11-13, withdrawing its release binaries. Version-pinned
-#     from npm and installed with the pinned Node's npm under its own prefix.
-#     The launcher starts it on that Node, whatever node comes first on the
-#     path, and the build stops unless it answers with the pinned version.
+#     retired on 2026-11-13, withdrawing its release binaries. Installed by the
+#     pinned Node's npm with `npm ci`, from the lock in docker/solhint/, which
+#     names all 95 packages and the hash of each. That npm is a script that
+#     starts with whatever node comes first on the path, so the path is set
+#     here first: otherwise it runs on Debian's Node 18, which it does not
+#     support. The launcher starts solhint on the pinned Node, and the build
+#     stops unless it answers with the pinned version.
+COPY docker/solhint/package.json docker/solhint/package-lock.json /opt/solhint/
 RUN set -eux; \
-    /opt/node/bin/npm install -g --prefix /opt/solhint --no-audit --no-fund "solhint@${SOLHINT_VERSION}"; \
-    printf '%s\n' '#!/bin/sh' 'exec /opt/node/bin/node /opt/solhint/lib/node_modules/solhint/solhint.js "$@"' > /usr/local/bin/solhint; \
+    export PATH="/opt/node/bin:${PATH}"; \
+    test "$(command -v node)" = /opt/node/bin/node; \
+    /opt/node/bin/npm ci --prefix /opt/solhint --no-audit --no-fund; \
+    chown -R 0:0 /opt/solhint; \
+    printf '%s\n' '#!/bin/sh' 'exec /opt/node/bin/node /opt/solhint/node_modules/solhint/solhint.js "$@"' > /usr/local/bin/solhint; \
     chmod 0755 /usr/local/bin/solhint; \
     test "$(solhint --version)" = "${SOLHINT_VERSION}"
 
@@ -160,7 +197,7 @@ RUN set -eux; \
     if [ "${ECHIDNA_SHA256}" != "UNPINNED" ]; then \
       echo "${ECHIDNA_SHA256}  /tmp/echidna.tar.gz" | sha256sum -c -; \
     else echo "!! WARN: echidna UNPINNED: run make pin"; fi; \
-    tar -xzf /tmp/echidna.tar.gz -C /tmp; \
+    tar --no-same-owner -xzf /tmp/echidna.tar.gz -C /tmp; \
     install -m 0755 /tmp/echidna /usr/local/bin/echidna; \
     echidna --version
 
@@ -172,7 +209,7 @@ RUN set -eux; \
     if [ "${MEDUSA_SHA256}" != "UNPINNED" ]; then \
       echo "${MEDUSA_SHA256}  /tmp/medusa.tar.gz" | sha256sum -c -; \
     else echo "!! WARN: medusa UNPINNED: run make pin"; fi; \
-    tar -xzf /tmp/medusa.tar.gz -C /tmp; \
+    tar --no-same-owner -xzf /tmp/medusa.tar.gz -C /tmp; \
     install -m 0755 /tmp/medusa /usr/local/bin/medusa; \
     medusa --help > /dev/null
 
@@ -195,7 +232,7 @@ RUN set -eux; \
     if [ "${SYFT_SHA256}" != "UNPINNED" ]; then \
       echo "${SYFT_SHA256}  /tmp/syft.tar.gz" | sha256sum -c -; \
     else echo "!! WARN: syft UNPINNED: run make pin"; fi; \
-    tar -xzf /tmp/syft.tar.gz -C /tmp; \
+    tar --no-same-owner -xzf /tmp/syft.tar.gz -C /tmp; \
     install -m 0755 /tmp/syft /usr/local/bin/syft; \
     syft version
 
@@ -207,7 +244,7 @@ RUN set -eux; \
     if [ "${TRIVY_SHA256}" != "UNPINNED" ]; then \
       echo "${TRIVY_SHA256}  /tmp/trivy.tar.gz" | sha256sum -c -; \
     else echo "!! WARN: trivy UNPINNED: run make pin"; fi; \
-    tar -xzf /tmp/trivy.tar.gz -C /tmp; \
+    tar --no-same-owner -xzf /tmp/trivy.tar.gz -C /tmp; \
     install -m 0755 /tmp/trivy /usr/local/bin/trivy; \
     trivy --version
 

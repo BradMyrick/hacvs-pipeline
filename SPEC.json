@@ -37,6 +37,7 @@
     "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
     "pinned_tool_versions": {
       "solc": "0.8.38",
+      "z3": "5.5.0",
       "foundry": "v1.9.0",
       "slither": "0.11.6",
       "crytic_compile": "0.4.2",

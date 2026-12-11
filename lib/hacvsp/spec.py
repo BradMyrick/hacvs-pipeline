@@ -72,6 +72,7 @@ def derive_gates() -> list[dict]:
 # Map: spec pinned tool name -> pins.env variable that must be frozen.
 TOOL_PIN_VARS = {
     "solc": ["SOLC_VERSION", "SOLC_SHA256"],
+    "z3": ["Z3_VERSION", "Z3_SHA256"],
     "foundry": ["FOUNDRY_VERSION"],
     "slither": ["SLITHER_VERSION"],
     "crytic_compile": ["CRYTIC_COMPILE_VERSION"],
