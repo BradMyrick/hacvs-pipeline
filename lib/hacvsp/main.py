@@ -14,6 +14,7 @@ Commands:
   doctor [--allow-unpinned] [--allow-missing-images]
                                    fail-closed hermetic-environment check
   verify                           the spec audits the pipeline (SPEC.json concordance)
+  brand                            the retired words, and where they still are
   gates                            emit derived gates.json
   report --engagement SLUG         render SECURITY_ASSURANCE.md draft from ledger
   list                             list engagements
@@ -26,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, docker, engagement as eng_mod, evidence, gatecore, ledger, spec
+from . import __version__, brand, docker, engagement as eng_mod, evidence, gatecore, ledger, spec
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -225,6 +226,10 @@ def cmd_verify(args) -> None:
           f"({len(spec.stages())} stages, all gates/artifacts/pins concordant)")
 
 
+def cmd_brand(args) -> None:
+    raise SystemExit(brand.report(brand.scan()))
+
+
 def cmd_gates(args) -> None:
     print(json.dumps({"version": spec.load_spec()["version"],
                       "gates": spec.derive_gates()}, indent=2))
@@ -334,6 +339,9 @@ def main(argv=None) -> None:
 
     sp = sub.add_parser("verify", help="pipeline <-> SPEC.json concordance")
     sp.set_defaults(fn=cmd_verify)
+
+    sp = sub.add_parser("brand", help="the retired words, and where they still are")
+    sp.set_defaults(fn=cmd_brand)
 
     sp = sub.add_parser("gates", help="emit derived gates.json")
     sp.set_defaults(fn=cmd_gates)

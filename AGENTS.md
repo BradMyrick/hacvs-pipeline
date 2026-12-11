@@ -80,18 +80,14 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
 ```bash
 make test            # unit tests and gate fixtures. Needs no Docker and no Foundry.
 make verify          # pipeline against SPEC.json.
+make brand           # the retired words and phrases, in the files git knows.
 ./bin/hacvsp gates | diff - gates.json   # gates.json is what SPEC.json derives. No output is good.
 git status --short   # only the files you meant to change.
 ```
 
-Two checks are decided and not built: `make brand`, and `verify` failing on a stale `gates.json`.
-The `diff` line stands in for the second. For the first, run this and add no line to its output.
-It prints lines today, in files the rename work has not reached:
+`make brand` exits non-zero while retired wording is left in files the rename work has not
+reached (101 lines when the check was added). Fix every hit your change caused before
+stopping, and report the count you left.
 
-```bash
-git grep --untracked -n -i -E 'proven safe|certif|high-assurance|security pipeline|principal security engineer|security_assurance|security-suppressions' \
-  -- ':!AGENTS.md' ':!*/old/*' | grep -v 'ca-certificates'
-```
-
-Fix every hit your change caused before stopping. The other hits are the rename work's. Report
-what you ran and what you did not.
+One check is decided and not built: `verify` failing on a stale `gates.json`. The `diff`
+line stands in for it.

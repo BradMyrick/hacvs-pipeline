@@ -4,7 +4,7 @@
 SHELL := /bin/bash
 HACVSP := ./bin/hacvsp
 
-.PHONY: help build pin doctor verify gates test install-opencode ui
+.PHONY: help build pin doctor verify brand gates test install-opencode ui
 
 help:
 	@echo "HACVSP targets:"
@@ -12,6 +12,7 @@ help:
 	@echo "  pin              Freeze base-image digests and tool artifact sha256s into docker/pins.env"
 	@echo "  doctor           Fail-closed verification that every pin is present and every image matches"
 	@echo "  verify           Cross-check pipeline implementation against SPEC.json (the spec audits the pipeline)"
+	@echo "  brand            Fail on any retired word or phrase in the files git knows"
 	@echo "  gates            Regenerate gates.json (derived, machine-checkable gate matrix)"
 	@echo "  test             Run custom-tool unit tests, the gate fixtures and hacvsp verify"
 	@echo "  install-opencode Wire skills/commands into ~/.config/opencode (idempotent)"
@@ -32,6 +33,9 @@ doctor:
 
 verify:
 	$(HACVSP) verify
+
+brand:
+	$(HACVSP) brand
 
 gates:
 	$(HACVSP) gates > gates.json && echo "gates.json regenerated"

@@ -1,0 +1,82 @@
+"""The retired words and phrases, and where they still are.
+
+`hacvsp brand` scans the files git knows in this repository, tracked and
+untracked but not ignored, and prints every line that holds one. It exits 1
+when there is any. A client engagement directory is ignored by git, so it is
+never scanned.
+
+Three things are left out on purpose. AGENTS.md, this file and its test name
+the words because they are the rule, the check and the check's test. A
+directory named `old` holds
+client-era fixtures, so the import of an old suppressions file has a test.
+`ca-certificates` is a package name in the two Dockerfiles.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Retired names, titles and assurance words, as AGENTS.md's vocabulary lists them.
+RETIRED = [
+    r"proven safe",
+    r"certif",
+    r"high-assurance",
+    r"security pipeline",
+    r"principal security engineer",
+    r"security_assurance",
+    r"security-suppressions",
+    r"security review",
+    r"audited",
+    r"guaranteed",
+]
+PATTERN = re.compile("|".join(RETIRED), re.IGNORECASE)
+EXEMPT_FILES = ("AGENTS.md", "lib/hacvsp/brand.py", "tests/test_brand.py")
+EXEMPT_DIRS = ("old",)
+EXEMPT_LINES = re.compile(r"ca-certificates", re.IGNORECASE)
+
+
+def scanned_files(root: Path = REPO_ROOT) -> list[str]:
+    """Every file git lists as tracked or untracked and not ignored, by path."""
+    res = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-co", "--exclude-standard", "-z"],
+        capture_output=True, check=True,
+    )
+    return sorted({p for p in res.stdout.decode("utf-8", "replace").split("\0") if p})
+
+
+def line_hits(path: str, text: str) -> list[tuple[str, int, str]]:
+    """(path, line number, line) for each line of `text` that holds a retired phrase."""
+    if path in EXEMPT_FILES or any(part in EXEMPT_DIRS for part in path.split("/")[:-1]):
+        return []
+    if "\0" in text[:8000]:  # a binary file
+        return []
+    found = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if PATTERN.search(line) and not EXEMPT_LINES.search(line):
+            found.append((path, number, line))
+    return found
+
+
+def scan(root: Path = REPO_ROOT) -> list[tuple[str, int, str]]:
+    hits: list[tuple[str, int, str]] = []
+    for path in scanned_files(root):
+        try:
+            text = (root / path).read_text(encoding="utf-8", errors="replace")
+        except OSError:  # a vanished file, or one git lists that cannot be read
+            hits.append((path, 0, "could not be read"))
+            continue
+        hits.extend(line_hits(path, text))
+    return hits
+
+
+def report(hits: list[tuple[str, int, str]], out=print) -> int:
+    if hits:
+        out(f"BRAND: NO_GO: {len(hits)} lines hold retired wording:")
+        for path, number, line in hits:
+            out(f"  {path}:{number}: {line.strip()[:160]}")
+        return 1
+    out("BRAND: GO: no retired wording in the files git knows")
+    return 0
