@@ -1,0 +1,43 @@
+Traceback (most recent call last):
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 1070, in _request
+    return self._client.request(method, **params)
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 287, in request
+    response = self._default_client.request(method, **params)
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 388, in request
+    self._check(data)
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 399, in _check
+    raise JsonRpcError(**response['error'])
+pyk.kore.rpc.JsonRpcError: Runtime error
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/user/.local/bin/kontrol", line 8, in <module>
+    sys.exit(main())
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/__main__.py", line 131, in main
+    execute(options)
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/__main__.py", line 204, in exec_prove
+    results = foundry_prove(
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 157, in foundry_prove
+    constructor_results = _run_prover(constructor_tests, include_summaries=False)
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 135, in _run_prover
+    return _run_cfg_group(
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 541, in _run_cfg_group
+    failure_infos.append(init_and_run_proof(test, None if not display_status_bar else progress))
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 401, in init_and_run_proof
+    proof = method_to_apr_proof(
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 649, in method_to_apr_proof
+    kcfg, init_node_id, target_node_id, bounded_node_ids = _method_to_initialized_cfg(
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 734, in _method_to_initialized_cfg
+    init_cterm, _ = kcfg_explore.cterm_symbolic.simplify(kcfg_explore.cterm_symbolic.assume_defined(init_cterm))
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/cterm/symbolic.py", line 384, in assume_defined
+    cterm_simplified, logs = self.simplify(
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/cterm/symbolic.py", line 225, in simplify
+    kast_simplified, logs = self.kast_simplify(
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/cterm/symbolic.py", line 243, in kast_simplify
+    kore_simplified, logs, entries = self._kore_client.simplify(
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 1179, in simplify
+    result = self._request('simplify', **params)
+  File "/home/user/.local/lib/python3.10/site-packages/pyk/kore/rpc.py", line 1072, in _request
+    raise self._error(err) from err
+pyk.kore.rpc.DefaultError: Runtime error | code: -32002 | data: {'context': 'CallStack (from HasCallStack):\n  error, called at src/Kore/Rewrite/SMT/Lemma.hs:195:9 in kore-0.1.155-4JBi7ASQvFVEaCqpWzFsxO:Kore.Rewrite.SMT.Lemma', 'error': 'The definitions sent to the solver may not be consistent (Z3 timed out).'}

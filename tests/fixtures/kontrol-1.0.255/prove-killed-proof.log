@@ -1,0 +1,10 @@
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%proofs%BreaksProbe.test_Proof_staysBelow100(uint256)
+Running initialization code for contracts in parallel: 
+['test%proofs%BreaksProbe.init']
+test%proofs%Breaks… PASSED: 3 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 r…
+Running setup functions in parallel: 
+
+Running test functions in parallel: 
+test%proofs%BreaksProbe.test_Proof_staysBelow100(uint256)

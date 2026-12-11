@@ -82,9 +82,7 @@ SPEC_SMT = "solc SMTChecker"
 SPEC_MYTHRIL = "Mythril"
 SMT_DIR, MYTHRIL_DIR = "smt/", "mythril/"
 HEVM_REPORT, HEVM_COMMAND = "hevm-report.txt", "hevm-command.json"
-# A proof is a function whose name starts this way (SPEC, stage 11, the hevm entry).
-PROOF_PREFIX = "test_Proof"
-HEVM_ASKED = ["hevm", "test", "--prefix", PROOF_PREFIX]
+HEVM_ASKED = ["hevm", "test", "--prefix", solast.PROOF_PREFIX]
 SOLVER = "z3"
 SMT_TOOL, MYTHRIL_TOOL = "solc-smtchecker", "mythril"
 # The one thing an exception of kind `analysis` names: a file Mythril could not analyze.
@@ -139,16 +137,6 @@ def mythril_target() -> tuple[int, int, str]:
         raise ev.EvidenceError(f"SPEC.json stage {STAGE} gives Mythril an execution timeout of "
                                f"{execution!r} and a solver timeout of {solver!r}")
     return int(execution), int(solver), _value(flags, "--strategy")
-
-
-def _one_tool(run: ev.Run, name: str) -> dict:
-    """The one record of one tool's invocation."""
-    records = [t for t in run.tools() if str(t.get("name", "?")) == name]
-    if len(records) == 1:
-        return records[0]
-    raise ev.EvidenceError(
-        f"no invocation of {name} is recorded" if not records
-        else f"{name} has {len(records)} records, so its report cannot be tied to one run")
 
 
 def _command(text: str, name: str) -> list[str]:
@@ -226,7 +214,7 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -
         in_path, out_path = f"{SMT_DIR}{file}.in.json", f"{SMT_DIR}{file}.out.json"
         if not (c.artifact(in_path) and c.artifact(out_path)):
             continue
-        record = c.parse(f"{id}.ran", lambda file=file: _one_tool(run, f"solc {file}"))
+        record = c.parse(f"{id}.ran", lambda file=file: run.tool(f"solc {file}"))
         if record is None or _tolerated(c, "solc", id, record):
             continue
         if record.get("exit") in KILLED:
@@ -281,8 +269,8 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -
 def _hevm(c: Collector, run: ev.Run, proofs: list[str]) -> None:
     c.artifact(HEVM_REPORT)
     c.artifact(HEVM_COMMAND)
-    solver = c.parse("hevm.solver.ran", lambda: _one_tool(run, SOLVER))
-    ran = c.parse("hevm.ran", lambda: _one_tool(run, "hevm"))
+    solver = c.parse("hevm.solver.ran", lambda: run.tool(SOLVER))
+    ran = c.parse("hevm.ran", lambda: run.tool("hevm"))
     command = c.parse("hevm.command", lambda: _command(run.text(HEVM_COMMAND), HEVM_COMMAND)) \
         if run.has(HEVM_COMMAND) else None
     raw = run.text(HEVM_REPORT) if run.has(HEVM_REPORT) else None
@@ -304,7 +292,7 @@ def _hevm(c: Collector, run: ev.Run, proofs: list[str]) -> None:
     missing = sorted(set(proofs) - set(announced))
     strangers = sorted(set(announced) - set(proofs))
     c.add("hevm.corpus", bool(proofs),
-          f"the build has no function named {PROOF_PREFIX}*: there is no proof to check")
+          f"the build has no function named {solast.PROOF_PREFIX}*: there is no proof to check")
     c.add("hevm.every_proof_ran", bool(announced) and not missing and not strangers,
           (f"hevm announced no test; the build has {len(proofs)}" if not announced else "")
           + (f"; never announced: {missing[:3]}" if missing else "")
@@ -364,7 +352,7 @@ def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: boo
         report_path, command_path = f"{MYTHRIL_DIR}{file}.json", f"{MYTHRIL_DIR}{file}.command.json"
         if not (c.artifact(report_path) and c.artifact(command_path)):
             continue
-        record = c.parse(f"{id}.ran", lambda file=file: _one_tool(run, f"mythril {file}"))
+        record = c.parse(f"{id}.ran", lambda file=file: run.tool(f"mythril {file}"))
         # The exit code is read before the report: a run killed by its clock wrote none.
         if record is None or _tolerated(c, "myth", id, record):
             continue
@@ -413,16 +401,6 @@ def _sources(files: list[tuple[str, dict]]) -> list[str]:
     return sorted({solast.normalize(source) for _, data in files for source in data["output"]["sources"]})
 
 
-def _proofs(files: list[tuple[str, dict]]) -> list[str]:
-    """The bare names of the build's proof functions."""
-    names = set()
-    for _, node in solast.contracts([data for _, data in files]):
-        for fn in node.get("nodes") or []:
-            if fn.get("nodeType") == "FunctionDefinition" and str(fn.get("name") or "").startswith(PROOF_PREFIX):
-                names.add(str(fn["name"]))
-    return sorted(names)
-
-
 def evaluate(c: Collector, run: ev.Run) -> None:
     applicability = eng_mod.load_meta(run.eng).get("applicability") or {}
     declared = applicability.get("source_dirs")
@@ -445,4 +423,4 @@ def evaluate(c: Collector, run: ev.Run) -> None:
     if sources:
         _smt(c, run, sources, entries, ratified)
         _mythril(c, run, sources, entries, ratified)
-    _hevm(c, run, _proofs(files))
+    _hevm(c, run, solast.functions_named([data for _, data in files], solast.PROOF_PREFIX))

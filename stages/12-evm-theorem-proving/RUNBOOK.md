@@ -1,22 +1,56 @@
-# Stage 12 Runbook — EVM-Level Theorem Proving (Kontrol / KEVM)
+# Stage 12 Runbook: EVM-Level Theorem Proving with Kontrol
 
-**Cadence:** RELEASE tier · **Gate:** GO/NO-GO · **Long-running: `hacvsp stage 12 --engagement <slug> --detach`** (first `kontrol build` alone can take 30–60m; the KEVM cache volume persists it)
-
+**Cadence:** RELEASE tier · **Gate:** GO/NO-GO · **Long-running: `hacvsp stage 12 --engagement <slug> --detach`**
 **Spec criteria:** _Zero failed Kontrol proofs; coverage thresholds met on all proven rules; zero undocumented vacuous proofs._
 
+On a project with forge-std and one proof contract, `kontrol build` took 108 to 166 s and one
+proof 16 to 40 s. One proof under a depth limit of 1 ran for 20 minutes before it was stopped,
+and its record stayed PENDING with one node pending.
+
 ## What Kontrol does
-Compiles the Foundry test suite to KEVM (K Framework) semantics and proves each matched test for **all symbolic input states at the bytecode level** — source-level tooling quirks (AST misreads, compiler-assumption gaps) don't apply.
+It runs each matched Foundry test function for every symbolic input, at the bytecode level,
+through the K Framework's KEVM semantics. A revert inside the test function is a failure. The
+first `kontrol build` compiles the semantics into `out/kompiled`.
 
-## Controls (engagement.json → applicability)
-- `kontrol_match` — test-name glob for the proof corpus (default `Proof*`; write proofs as Foundry tests under `test/proofs/` with symbolic-bound inputs).
-- `kontrol_coverage_min_pct` — node/rule coverage floor (default 90).
-
-## Non-vacuity enforcement (spec vacuity-checking analog)
-Two layers:
-1. **Coverage floor** — `kontrol view-coverage` node coverage must meet the floor; trivially-true proofs cover almost no bytecode.
-2. **Documented rationale** — `review/KONTROL_VACUITY.md` must exist and name **every** proven rule with a written argument that its symbolic variables are genuinely unconstrained (no accidental `vm.assume` over-constraining that makes the property untestable).
-
-Scribble-instrumented invariants from Stage 3 should be included in the proof corpus where applicable (instrumented source can be compiled by kontrol via `src/` overlay — see engagement applicability `scribble_in_proofs`).
+## Controls (engagement.json, applicability)
+- `kontrol_match` is the regular expression `kontrol prove --match-test` is given, `Proof*` by
+  default. It is matched against the whole signature, contract name included, so `Proof*`
+  selects every function of a contract whose name holds "Proo". A function it selects whose
+  name starts with none of `test`, `prove` and `check` is let through where it reverts, and the
+  gate names that in a warning. Write `test_Proof_` to select the proof corpus and nothing else.
+- The runner on this branch splits `kontrol_match` on `|` and runs `kontrol prove` once for each
+  part, and reads `kontrol_coverage_min_pct` into a summary. No gate measures a coverage
+  percentage: Kontrol 1.0.255 has no command that gives one.
 
 ## Gate evaluation
-`gate.py` requires: proofs ran (>0), zero failures, coverage ≥ floor, vacuity doc present + naming every proof.
+The gate is `hacvsp.gates.stage_12`. It reads run-scoped artifacts sealed with the run, the
+runner on this branch seals none of them yet, and their names are in the evaluator's docstring.
+Until then the stage is NO_GO.
+
+- The corpus is every function in the sealed build-info whose name starts with `test_Proof`, the
+  corpus Stage 11 checks with hevm.
+- `kontrol list` is the account that is trusted. Each proof of the corpus lands in one of four
+  buckets: `passed`, `failed`, `errored` and `timed_out`. GO needs every one passed. A record is
+  PASSED only with no node pending, failing, stuck, refuted or bounded, at least one terminal
+  node, `admitted: False`, no subproof, and `PROOF PASSED` printed for it by `kontrol prove`.
+  A proof that ran out of its iterations is printed `PROOF FAILED` and recorded `PENDING`.
+- `kontrol list` lists every proof on disk, from any run, and `kontrol prove` reports a proof
+  that is already there without running it. A record for a function this run did not select
+  fails the run, the `setUp` of a contract whose tests were selected aside. A `setUp` record
+  has to be PASSED. The build and the proofs start from an empty `out/`.
+- A function the run selected that is not in the corpus needs a record like any other. One that
+  is FAILED fails the run.
+- Each `kontrol prove` call must have exited 0, or 1 with a FAILED or PENDING record among the
+  selected functions. Any other exit, a traceback on its stderr, a tolerated call and a killed
+  call are errored or timed out. `kontrol build` must have exited 0 and printed its success
+  line.
+- The compiler every sealed build-info records is put in the verdict. One other than the pin is a
+  warning (plan D20). forge in the Kontrol image picks a
+  compiler by itself where `foundry.toml` names none, and on 2026-12-11 it picked 0.8.33 and
+  downloaded it, where the pin is 0.8.38.
+- Non-vacuity: `review/KONTROL_VACUITY.md` has to exist and to name every proof that passed.
+  Its sha256 goes into the verdict's details, for the Stage 13 signature to bind. A proof whose
+  record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether the
+  document's argument holds is the auditor's statement.
+- `forge build --force` clears `out/`, and with it the semantics in `out/kompiled`. Take
+  build-info into another output directory, or before `kontrol build`.

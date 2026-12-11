@@ -395,6 +395,20 @@ class Run:
                 out.append(rec)
         return out
 
+    def tools_named(self, name: str) -> list[dict]:
+        """Every record of one tool's invocations."""
+        return [t for t in self.tools() if str(t.get("name", "?")) == name]
+
+    def tool(self, name: str) -> dict:
+        """The one record of one tool's invocation. None recorded, or more than one,
+        is an error: a report cannot be tied to one run."""
+        found = self.tools_named(name)
+        if len(found) != 1:
+            raise EvidenceError(
+                f"no invocation of {name} is recorded" if not found
+                else f"{name} has {len(found)} records, so its report cannot be tied to one run")
+        return found[0]
+
     def published(self, rel: str) -> Path:
         """An engagement-level file (review docs, signatures, published artifacts)."""
         return self.eng / rel

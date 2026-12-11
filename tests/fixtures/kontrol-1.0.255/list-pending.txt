@@ -1,0 +1,13 @@
+APRProof: test%VacuityProbe.testProof_loop(uint256):0
+    status: ProofStatus.PENDING
+    admitted: False
+    nodes: 5
+    pending: 2
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 1
+    refuted: 0
+    bounded: 0
+    execution time: 25s
+Subproofs: 0

@@ -1,0 +1,13 @@
+APRProof: test%proofs%HoldsProbe.test_Proof_setThenRead(uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 3
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 2
+    refuted: 0
+    bounded: 0
+    execution time: 16s
+Subproofs: 0

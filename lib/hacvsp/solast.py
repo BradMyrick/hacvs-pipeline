@@ -116,6 +116,23 @@ def contracts(build_infos: list[dict]) -> list[tuple[str, dict]]:
     return found
 
 
+# A proof is a function whose name starts this way (SPEC, stage 11, the hevm entry).
+# Stage 11 checks the corpus with hevm and Stage 12 with Kontrol.
+PROOF_PREFIX = "test_Proof"
+
+
+def functions_named(build_infos: list[dict], prefix: str) -> list[str]:
+    """The bare names of the functions the build declares whose name starts with
+    `prefix`, each once. A function is listed under the contract that declares it."""
+    names = set()
+    for _, node in contracts(build_infos):
+        for fn in node.get("nodes") or []:
+            if (fn.get("nodeType") == "FunctionDefinition"
+                    and str(fn.get("name") or "").startswith(prefix)):
+                names.add(str(fn["name"]))
+    return sorted(names)
+
+
 class Build:
     """The contracts of one build, by name and by file."""
 

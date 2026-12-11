@@ -69,6 +69,26 @@ def stage11_tools() -> list[dict]:
         "z3", f"solc {SOURCE_11}", "hevm", f"mythril {SOURCE_11}")]
 
 
+# Stage 12: Kontrol's record of one proof that holds, from the run that selected it.
+VACUITY_DOC_12 = ("# Kontrol vacuity\n\n## test_Proof_setThenRead\n\n"
+                  "`value` is the proof's argument and nothing constrains it.\n")
+
+
+def stage12_files() -> dict:
+    return {
+        "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
+        "kontrol-build.log": fixture_text("kontrol-1.0.255", "build.log"),
+        "kontrol-prove.log": fixture_text("kontrol-1.0.255", "prove-holds.log"),
+        "kontrol-prove.err": fixture_text("kontrol-1.0.255", "prove-holds.err"),
+        "kontrol-list.txt": fixture_text("kontrol-1.0.255", "list-holds.txt"),
+    }
+
+
+def stage12_tools(prove_exit: int = 0) -> list[dict]:
+    return [dict(FORGE_TOOL, name=name, exit=prove_exit if name == "kontrol prove" else 0)
+            for name in ("kontrol build", "kontrol prove", "kontrol list")]
+
+
 def fully_covered_lcov() -> str:
     """The real lcov with every line and branch taken, and the record's totals
     recomputed the way lcov defines them."""
@@ -254,6 +274,13 @@ FIXTURES = {
                    "hevm-command.json", f"mythril/{SOURCE_11}.json",
                    f"mythril/{SOURCE_11}.command.json"],
     },
+    12: {
+        "run": stage12_files(),
+        "tools": stage12_tools(),
+        "eng": {"review/KONTROL_VACUITY.md": VACUITY_DOC_12},
+        "parsed": ["out/build-info/probe.json", "kontrol-build.log", "kontrol-prove.log",
+                   "kontrol-list.txt"],
+    },
 }
 MIGRATED = sorted(FIXTURES)
 UNMIGRATED = [n for n in range(1, 15) if n not in FIXTURES]
@@ -295,6 +322,9 @@ LEGACY = {
     11: {"symbolic-summary.json": {"smtchecker": {"counterexamples": 0, "solver_unavailable": False},
                                    "hevm": {"passing": 2, "failing": 0}},
          "mythril-summary.json": {"total_issues": 0, "unmitigated_high_critical": []}},
+    12: {"kontrol-proofs.json": {"passed": [], "failed": ["Proof*"], "failed_count": 1, "total": 1,
+                                 "coverage_pct": None, "coverage_min_pct": 90, "ok": False},
+         "kontrol-coverage.json": {"coverage_pct": None, "min_required": 90}},
 }
 
 

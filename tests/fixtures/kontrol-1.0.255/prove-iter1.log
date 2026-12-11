@@ -1,0 +1,7 @@
+Telemetry: sending anonymous usage data. You can opt out by setting KPROFILE_TELEMETRY_DISABLED=true or by setting consent=false in /home/user/.config/kprofile/config.toml
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%proofs%HoldsProbe.test_Proof_setThenRead(uint256)
+Running initialization code for contracts in parallel: 
+['test%proofs%HoldsProbe.init']
+test%proofs%Holds… PENDING: 3 nodes: 1 pending|0 passed|0 failing|0 vacuous|0 r…

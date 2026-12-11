@@ -1,0 +1,12 @@
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%VacuityProbe.testProof_loop(uint256)
+Running initialization code for contracts in parallel: 
+['test%VacuityProbe.init']
+test%VacuityPr… PASSED: 3 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 refut…
+Running setup functions in parallel: 
+
+Running test functions in parallel: test%VacuityProbe.testProof_loop(uint256)
+test%VacuityProbe.testProo… PENDING: 5 nodes: 2 pending|0 passed|0 failing|0 va…
+❌ PROOF FAILED ❌ test%VacuityProbe.testProof_loop(uint256):0
+⏳ Time: 25s ⏳

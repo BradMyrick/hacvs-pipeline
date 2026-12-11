@@ -1,0 +1,46 @@
+Telemetry: sending anonymous usage data. You can opt out by setting KPROFILE_TELEMETRY_DISABLED=true or by setting consent=false in /home/user/.config/kprofile/config.toml
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%VacuityProbe.testProof_fails(uint256)
+                    test%VacuityProbe.testProof_holds(uint256)
+                    test%VacuityProbe.testProof_deadBranch(uint256)
+Running initialization code for contracts in parallel: 
+['test%VacuityProbe.init']
+test%VacuityPr… PASSED: 3 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 refut…
+Running setup functions in parallel: test%VacuityProbe.setUp()
+test%VacuityProb… PASSED: 4 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 ref…
+Running test functions in parallel: test%VacuityProbe.testProof_fails(uint256)
+                                    test%VacuityProbe.testProof_holds(uint256)
+                                    test%VacuityProbe.testProof_deadBranch(uint2
+56)
+test%VacuityProbe.testProof_fa… FAILED: 10 nodes: 0 pending|1 passed|1 failing|…
+test%VacuityProbe.testProof_ho… PASSED: 6 nodes: 0 pending|1 passed|0 failing|0…
+test%VacuityProbe.testProof_de… PASSED: 10 nodes: 0 pending|2 passed|0 failing|…
+❌ PROOF FAILED ❌ test%VacuityProbe.testProof_fails(uint256):0
+⏳ Time: 35s ⏳
+1 Failure nodes. (0 pending and 1 failing)
+
+Failing nodes:
+
+  Node id: 12
+  Status Code:
+    EVMC_REVERT
+  Output:
+    assertion failed: 0 != 1
+  Path condition:
+    { 0 == value % 2 }
+  Model:
+    block.prevrandao = 0
+    block.timestamp = 1073741825
+    block.number = 16777217
+    value = 0
+
+Join the Runtime Verification communities for support:
+    telegram: https://t.me/rv_kontrol
+    discord:  https://discord.gg/CurfmXNtbN
+
+Access documentation for Kontrol at https://docs.runtimeverification.com/kontrol
+✨ PROOF PASSED ✨ test%VacuityProbe.testProof_holds(uint256):0
+⏳ Time: 20s ⏳
+✨ PROOF PASSED ✨ test%VacuityProbe.testProof_deadBranch(uint256):0
+⏳ Time: 31s ⏳

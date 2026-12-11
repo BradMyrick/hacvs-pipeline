@@ -1,0 +1,55 @@
+APRProof: test%VacuityProbe.setUp():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 4
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 2
+    refuted: 0
+    bounded: 0
+    execution time: 16s
+Subproofs: 0
+
+APRProof: test%VacuityProbe.testProof_deadBranch(uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 10
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 4
+    refuted: 0
+    bounded: 0
+    execution time: 31s
+Subproofs: 0
+
+APRProof: test%VacuityProbe.testProof_fails(uint256):0
+    status: ProofStatus.FAILED
+    admitted: False
+    nodes: 10
+    pending: 0
+    failing: 1
+    vacuous: 0
+    stuck: 0
+    terminal: 4
+    refuted: 0
+    bounded: 0
+    execution time: 35s
+Subproofs: 0
+
+APRProof: test%VacuityProbe.testProof_holds(uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 6
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 20s
+Subproofs: 0
