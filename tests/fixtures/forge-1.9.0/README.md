@@ -97,6 +97,21 @@ forge test --match-contract InvariantTest --json > /dev/null   # no --build-info
   without `--build-info`. It has `id`, `language` and `source_id_to_path`, and no
   `input`, no `output` and no AST. A reader that takes a file's presence as proof of
   an AST is fooled by it.
+- `build-info-proofs-holds.json`, `build-info-proofs-two.json`: two builds after
+  `forge build --build-info --force`, for the Stage 11 gate. The project has no
+  dependency, so nothing was trimmed: 18 KB and 26 KB. The first holds
+  `src/CleanProbe.sol` and `test/proofs/HoldsProbe.t.sol`, whose `HoldsProbe` declares
+  `test_Proof_setThenRead`. The second adds `test/proofs/BreaksProbe.t.sol`, whose
+  `BreaksProbe` declares `test_Proof_staysBelow100`. The mount path is shown as
+  `<project>`. The same proof files in the form that inherits forge-std's `Test` are
+  under `tests/fixtures/hevm-0.58.0/sources/`. With that dependency a build-info is
+  16.5 MB, because forge 1.9.0 writes the full AST of every source into it, with
+  `--build-info` alone as with `--ast`.
+- `build-info-probes.json`: a build of a project with no dependency and no tests, whose
+  `src/` holds `CleanProbe.sol`, `SmtProbe.sol` and `MythProbe.sol`, the synthetic
+  sources under `tests/fixtures/solc-0.8.38/sources/`. The Stage 11 gate uses it to
+  judge a source with violations in it. Nothing was trimmed. The mount path is shown
+  as `<project>`.
 
 In `results-invariant-1000.json`, `results-invariant-100000.json`,
 `results-fuzz-runs-100000.json` and `results-two-handlers.json` the `traces` field of

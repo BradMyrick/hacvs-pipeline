@@ -9,6 +9,10 @@ Suppression entries live in governance/suppressions.json inside the engagement,
 never in the client's checkout (plan D26). A client-era
 target/.security-suppressions.json is read only when the engagement file is
 absent. Both present means nobody chose, and that is a failure.
+
+Exception entries live in governance/EXCEPTIONS.json, each of one kind. `coverage`
+and `mutation` excuse a function or a mutant. `analysis` excuses a file an engine
+could not analyze, and so names a file and nothing narrower.
 """
 from __future__ import annotations
 
@@ -34,7 +38,7 @@ def _unlocated(entry: dict) -> bool:
     return not any(str(entry.get(k, "")).strip() for k in LOCATORS)
 
 
-def _valid(entry, commit: str) -> str | None:
+def _valid(entry, commit: str, whole_file: bool = False) -> str | None:
     if not isinstance(entry, dict):
         return "entry is not an object"
     for field in REQUIRED:
@@ -48,7 +52,7 @@ def _valid(entry, commit: str) -> str | None:
         return "missing reviewer"
     if entry.get("commit") != commit:
         return f"commit {entry.get('commit')!r} is not the audited commit"
-    if _unlocated(entry):
+    if _unlocated(entry) and not whole_file:
         return "needs a line_range, a function or a package"
     return None
 
@@ -125,12 +129,17 @@ def _overlap(a: str, b: str) -> bool:
 
 
 EXCEPTIONS = "governance/EXCEPTIONS.json"
-EXCEPTION_KINDS = ("coverage", "mutation")
+EXCEPTION_KINDS = ("coverage", "mutation", "analysis")
+# An exception of these kinds is about a whole file: an engine could not analyze
+# it. The file is where it points, so it needs no line, function or package.
+FILE_KINDS = ("analysis",)
 EXCEPTION_FIELDS = REQUIRED + ("kind",)
 
 
 def _valid_exception(entry, commit: str) -> str | None:
-    problem = _valid(entry, commit)
+    if not isinstance(entry, dict):
+        return "entry is not an object"
+    problem = _valid(entry, commit, whole_file=entry.get("kind") in FILE_KINDS)
     if problem:
         return problem
     if entry.get("kind") not in EXCEPTION_KINDS:

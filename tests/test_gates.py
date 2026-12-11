@@ -37,6 +37,38 @@ def forge_json(name: str):
     return json.loads(forge_text(name))
 
 
+FIXTURES_DIR = ROOT / "tests" / "fixtures"
+
+
+def fixture_text(folder: str, name: str) -> str:
+    """Real output of a pinned tool. See tests/fixtures/<tool>-<version>/README.md."""
+    return (FIXTURES_DIR / folder / name).read_text()
+
+
+# Stage 11: one source solc's checker confirms, one proof that holds, Mythril's clean report.
+SOURCE_11 = "src/CleanProbe.sol"
+HEVM_ASKED_11 = ["hevm", "test", "--prefix", "test_Proof"]
+MYTHRIL_ASKED_11 = ["myth", "analyze", SOURCE_11, "--solv", "0.8.38", "-o", "json",
+                    "--execution-timeout", "600", "--solver-timeout", "30000", "--strategy", "bfs"]
+
+
+def stage11_files() -> dict:
+    return {
+        "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
+        f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-all.in.json"),
+        f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-all.json"),
+        "hevm-report.txt": fixture_text("hevm-0.58.0", "holds-only.txt"),
+        "hevm-command.json": list(HEVM_ASKED_11),
+        f"mythril/{SOURCE_11}.json": fixture_text("mythril-0.24.8", "clean-probe.json"),
+        f"mythril/{SOURCE_11}.command.json": list(MYTHRIL_ASKED_11),
+    }
+
+
+def stage11_tools() -> list[dict]:
+    return [dict(FORGE_TOOL, name=name) for name in (
+        "z3", f"solc {SOURCE_11}", "hevm", f"mythril {SOURCE_11}")]
+
+
 def fully_covered_lcov() -> str:
     """The real lcov with every line and branch taken, and the record's totals
     recomputed the way lcov defines them."""
@@ -215,6 +247,13 @@ FIXTURES = {
         },
         "parsed": ["ACCESS_CONTROL_MATRIX.json", "access-control-results.ndjson"],
     },
+    11: {
+        "run": stage11_files(),
+        "tools": stage11_tools(),
+        "parsed": ["out/build-info/probe.json", f"smt/{SOURCE_11}.in.json", f"smt/{SOURCE_11}.out.json",
+                   "hevm-command.json", f"mythril/{SOURCE_11}.json",
+                   f"mythril/{SOURCE_11}.command.json"],
+    },
 }
 MIGRATED = sorted(FIXTURES)
 UNMIGRATED = [n for n in range(1, 15) if n not in FIXTURES]
@@ -253,6 +292,9 @@ LEGACY = {
                                  "survivors": [], "core_survivors": []}},
     10: {"fuzzing-summary.json": {"engines": {"forge": {"present": True, "failed": 0}},
                                  "violations": []}},
+    11: {"symbolic-summary.json": {"smtchecker": {"counterexamples": 0, "solver_unavailable": False},
+                                   "hevm": {"passing": 2, "failing": 0}},
+         "mythril-summary.json": {"total_issues": 0, "unmitigated_high_critical": []}},
 }
 
 

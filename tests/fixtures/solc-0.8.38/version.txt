@@ -1,0 +1,4 @@
+solc, the solidity compiler commandline interface
+Version: 0.8.38+commit.1835d247.Linux.g++
+Z3 version 5.5.0 - 64 bit
+/usr/local/bin/z3

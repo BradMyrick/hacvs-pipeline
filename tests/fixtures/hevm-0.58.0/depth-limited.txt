@@ -1,0 +1,11 @@
+Checking 2 function(s) in contract test/proofs/ProofProbe.t.sol:ProofProbe
+[96m[RUNNING][0m test_Proof_staysBelow100(uint256)
+   [31m[FAIL][0m test_Proof_staysBelow100
+   [33m[WARNING][0m test_Proof_staysBelow100 all branches reverted
+
+   [33m[WARNING][0m hevm was only able to partially explore the test test_Proof_staysBelow100 due to: 
+      2x -> Branches too deep in file "lib/forge-std/src/StdAssertions.sol" on line 684 : "if (left >= right) {\n            vm.assertLt(left, right);\n        }"
+
+[96m[RUNNING][0m test_Proof_setThenRead(uint256)
+   [32m[PASS][0m test_Proof_setThenRead
+

@@ -1,5 +1,5 @@
-"""Suppression entries: what makes one valid, and what makes one cover a finding.
-An entry is data; whether it is ratified is settled elsewhere."""
+"""Suppression and exception entries: what makes one valid, and what makes a suppression
+cover a finding. An entry is data; whether it is ratified is settled elsewhere."""
 import unittest
 
 from hacvsp import governance
@@ -52,6 +52,39 @@ class Validity(unittest.TestCase):
     def test_a_code_finding_may_be_located_by_function(self):
         by_function = dict(CODE, line_range="", function="withdraw")
         self.assertIsNone(governance._valid(by_function, COMMIT))
+
+
+ANALYSIS = {"tool": "mythril", "finding_id": "analysis-error", "file": "src/Vault.sol",
+            "kind": "analysis", "commit": COMMIT, "justification": "cannot be compiled alone",
+            "reviewer": "brad"}
+
+
+class Exceptions(unittest.TestCase):
+    def test_an_analysis_exception_is_about_a_file_and_needs_no_locator(self):
+        self.assertIsNone(governance._valid_exception(ANALYSIS, COMMIT))
+
+    def test_the_other_kinds_still_need_a_locator(self):
+        for kind in ("coverage", "mutation"):
+            with self.subTest(kind=kind):
+                self.assertEqual(governance._valid_exception(dict(ANALYSIS, kind=kind), COMMIT),
+                                 "needs a line_range, a function or a package")
+
+    def test_an_analysis_exception_needs_every_field_a_suppression_needs(self):
+        for change, why in (({"tool": "any"}, "would suppress every engine"),
+                            ({"finding_id": ""}, "missing finding_id"),
+                            ({"file": ""}, "missing file"),
+                            ({"justification": " "}, "missing justification"),
+                            ({"reviewer": ""}, "missing reviewer"),
+                            ({"commit": "d" * 40}, repr("d" * 40))):
+            with self.subTest(change=change):
+                self.assertIn(why, governance._valid_exception(dict(ANALYSIS, **change), COMMIT))
+
+    def test_an_unknown_kind_is_refused(self):
+        waiver = dict(ANALYSIS, kind="waiver", line_range="1-2")
+        self.assertIn("is not one of", governance._valid_exception(waiver, COMMIT))
+
+    def test_an_entry_that_is_not_an_object_is_refused(self):
+        self.assertEqual(governance._valid_exception(["x"], COMMIT), "entry is not an object")
 
 
 class Covers(unittest.TestCase):
