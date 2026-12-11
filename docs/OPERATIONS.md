@@ -97,6 +97,11 @@ with a cosign key or an SSH key, and the signature is in `signatures/`.
 - Solhint's packages are locked in `docker/solhint/`. To move them, generate
   the lock again with the pinned Node's npm (`npm install --package-lock-only`)
   and rebuild.
+- solc is in the tools image at three paths: `/usr/local/bin/solc`, and the copy
+  the Dockerfile makes to `/root/.solcx` and `/root/.svm/<version>/`, where
+  Mythril and forge look for a compiler. All three come from `SOLC_VERSION` and
+  `SOLC_SHA256` in `docker/pins.env`, and the build stops unless each tool finds
+  its copy.
 - z3 and Node are artifacts with hashes in `docker/pins.env`, as solc is. z3
   5.5.0 goes in as the wheel of its release: its Linux binary needs glibc 2.43
   and bookworm has 2.36.

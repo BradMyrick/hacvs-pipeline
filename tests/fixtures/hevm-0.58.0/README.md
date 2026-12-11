@@ -43,7 +43,9 @@ table says otherwise. No stage was run to get these files.
   `test_Proof` functions and no base contract, under `test/proofs/`, gave hevm nothing
   to do: exit 0, no output.
 - **With solc 0.8.38 seeded where forge looks for it** (`/root/.svm/0.8.38/`),
-  `forge build` used that binary and downloaded nothing.
+  `forge build` used that binary and downloaded nothing. The image's Dockerfile puts
+  it there now. forge prints nothing when it installs a compiler of its own, so a build
+  log is no evidence of which it used: the Dockerfile's check runs with no network.
 
 ## Files
 

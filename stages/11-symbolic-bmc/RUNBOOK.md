@@ -53,8 +53,10 @@ and until the runner writes them the stage is NO_GO.
   SPEC asks for zero unmitigated issues and names no severity, so a Low issue blocks like a
   High one.
 - Mythril takes the project's remappings through `--solc-json`, as the path of a settings file.
-  It looks for compilers in `/root/.solcx`, which the tools image on this branch leaves empty,
-  so every Mythril analysis on this branch ends in an error the gate names.
+  It looks for compilers in `/root/.solcx`. The tools image's build copies the pinned solc
+  there, and to `/root/.svm/0.8.38/` for forge, and stops unless Mythril's library lists it and
+  forge builds with it. Left without one, Mythril downloads a compiler, or reports an empty
+  analysis with exit 0.
 - A run that did not finish is failed, for the checker as for Mythril. A file Mythril could not
   analyze passes only through an entry of kind `analysis` in `governance/EXCEPTIONS.json` that
   names the tool and the file, and only once that entry is ratified.

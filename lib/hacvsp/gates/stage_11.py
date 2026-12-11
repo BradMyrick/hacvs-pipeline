@@ -52,8 +52,8 @@ runner on this branch does not do any of this yet:
   mythril/<source>.command.json  the arguments Mythril was given, as a JSON list
 hevm reads the artifacts of a build made with --ast, which is the runner's to make.
 Mythril needs the project's remappings in a settings file given to --solc-json, and
-needs solc 0.8.38 registered where it looks for compilers (/root/.solcx), which the
-tools image on this branch does not have. tools.ndjson names the tools "z3", "hevm",
+needs the pinned solc where it looks for compilers (/root/.solcx), which the tools
+image's build puts there. tools.ndjson names the tools "z3", "hevm",
 "solc <source>" and "mythril <source>", one record for each.
 
 The SMTChecker cannot be run as the old runner ran it, through `forge build` under a

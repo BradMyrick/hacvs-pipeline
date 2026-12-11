@@ -36,7 +36,8 @@ each issue.
   `myth analyze --solv 0.8.38` then asks `solc-bin.ethereum.org/linux-amd64/list.json`,
   a name that resolves nowhere, and prints `jsonv2-no-compiler.txt` with exit 0.
   Copying the image's own `/usr/local/bin/solc` to `/root/.solcx/solc-v0.8.38` is
-  what made these runs possible.
+  what made these runs possible. The image's Dockerfile does that copy now, and its
+  build stops unless Mythril's py-solc-x lists the version.
 - **`--solc-args` cannot carry remappings.** Mythril puts them on solc's command line,
   and solc 0.8.38 refuses that in standard JSON mode. `--solc-json` takes the path of
   a file with the settings, `{"remappings": [...]}`. Given the JSON text itself, it

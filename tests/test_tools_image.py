@@ -140,5 +140,65 @@ class SolhintLock(unittest.TestCase):
         self.assertIn('test "$(solhint --version)" = "${SOLHINT_VERSION}"', DOCKERFILE)
 
 
+class CompilerRegistered(unittest.TestCase):
+    """Mythril and forge each look for a compiler by version, and download one where
+    they find none. Neither checks the download against SOLC_SHA256, and a Mythril
+    that cannot download one reports an empty analysis and exits 0. The verified
+    binary is copied to both places.
+
+    forge prints nothing when it installs a compiler: on 2026-12-11 it installed one
+    into /root/.svm and its log held three lines, none about it. So the proof that
+    forge used the copy is that the step runs with no network, and its forge build
+    succeeds there. A first version of the step looked for an `installing solc`
+    line instead, and passed with forge having installed one."""
+
+    def block(self) -> str:
+        return next(b for b in run_blocks() if "/root/.solcx" in b)
+
+    def test_the_pinned_binary_is_copied_where_mythril_and_forge_look(self):
+        pins = spec.load_pins()
+        block = self.block()
+        for path in ("/root/.solcx/solc-v${SOLC_VERSION}",
+                     "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"):
+            self.assertIn(f'cp /usr/local/bin/solc "{path}"', block)
+        expanded = expand(block, pins)
+        self.assertIn(f'cp /usr/local/bin/solc "/root/.solcx/solc-v{pins["SOLC_VERSION"]}"', expanded)
+        self.assertIn(f'cp /usr/local/bin/solc "/root/.svm/{pins["SOLC_VERSION"]}'
+                      f'/solc-{pins["SOLC_VERSION"]}"', expanded)
+
+    def test_it_fetches_nothing_and_has_no_network(self):
+        block = self.block()
+        self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
+        for word in ("curl", "pip install", "foundryup", "apt-get"):
+            self.assertNotIn(word, block)
+
+    def test_the_build_stops_unless_both_copies_name_the_pinned_version(self):
+        block = self.block()
+        for path in ("/root/.solcx/solc-v${SOLC_VERSION}", "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"):
+            self.assertIn(f'"{path}" --version | grep "Version: ${{SOLC_VERSION}}+${{SOLC_COMMIT}}"', block)
+        self.assertIn("solcx.get_installed_solc_versions()", block)
+        self.assertIn("== ['${SOLC_VERSION}']", block)
+
+    def test_forge_is_shown_to_use_the_copy_by_having_no_other_way(self):
+        block = self.block()
+        self.assertIn('solc_version = "%s"\\n\' "${SOLC_VERSION}" > /tmp/compiler-check/foundry.toml', block)
+        self.assertIn("(cd /tmp/compiler-check && forge build --force > /tmp/compiler-check.log 2>&1)", block)
+        self.assertIn('grep -q "Compiler run successful" /tmp/compiler-check.log', block)
+        self.assertIn('echo "${SOLC_SHA256}  /root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" | sha256sum -c -', block)
+        # What forge logs says nothing about whether it installed a compiler.
+        self.assertNotIn("installing solc", block)
+
+    def test_it_comes_after_the_verified_download_and_after_mythrils_venv(self):
+        blocks = run_blocks()
+        at = blocks.index(self.block())
+        download = next(i for i, b in enumerate(blocks) if "solc-linux-amd64-v${SOLC_VERSION}" in b)
+        venv = next(i for i, b in enumerate(blocks) if "python3 -m venv /opt/venv-mythril" in b)
+        self.assertLess(download, at)
+        self.assertLess(venv, at)
+
+    def test_nothing_of_the_check_stays_in_the_image(self):
+        self.assertTrue(self.block().rstrip().endswith("rm -rf /tmp/compiler-check /tmp/compiler-check.log"))
+
+
 if __name__ == "__main__":
     unittest.main()

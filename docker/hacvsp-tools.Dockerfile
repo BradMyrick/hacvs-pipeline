@@ -1,6 +1,8 @@
 # HACVSP tools image: every version, and the hash of every artifact its publisher
 # gives one for, from docker/pins.env. Solhint and its 95 packages are locked in
-# docker/solhint/. Every file this file adds is root's (see Node tooling below).
+# docker/solhint/. The pinned solc is copied to where Mythril and forge look for a
+# compiler, so that neither downloads one. Every file this file adds is root's (see
+# Node tooling below).
 # syntax=docker/dockerfile:1.7
 # Build: docker compose --env-file docker/pins.env -f docker/compose.yaml build tools
 
@@ -111,6 +113,32 @@ RUN set -eux; \
     ln -s /opt/venv-mythril/bin/myth /usr/local/bin/myth; \
     ln -s /opt/venv-mythril/bin/mythril /usr/local/bin/mythril || true; \
     slither --version; myth version || true
+
+# --- The compiler, where Mythril and forge look for one. Each looks for a compiler
+#     by version and downloads one where it finds none: Mythril (py-solc-x 1.1.1) in
+#     /root/.solcx, forge in /root/.svm/<version>/. Neither checks what it downloads
+#     against SOLC_SHA256, and a Mythril that cannot download one reports an empty
+#     analysis with exit 0. So the verified binary above is copied to both places.
+#     The build stops unless each copy names the pinned version and Mythril's
+#     py-solc-x lists it. The step runs with no network, so the forge build at its
+#     end can succeed only with the compiler that is already here. forge prints
+#     nothing when it installs a compiler, so what it logs would be no evidence.
+RUN --network=none set -eux; \
+    mkdir -p /root/.solcx "/root/.svm/${SOLC_VERSION}"; \
+    cp /usr/local/bin/solc "/root/.solcx/solc-v${SOLC_VERSION}"; \
+    cp /usr/local/bin/solc "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"; \
+    "/root/.solcx/solc-v${SOLC_VERSION}" --version | grep "Version: ${SOLC_VERSION}+${SOLC_COMMIT}"; \
+    "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" --version | grep "Version: ${SOLC_VERSION}+${SOLC_COMMIT}"; \
+    /opt/venv-mythril/bin/python -c "import solcx; assert [str(v) for v in solcx.get_installed_solc_versions()] == ['${SOLC_VERSION}']"; \
+    mkdir -p /tmp/compiler-check/src; \
+    printf 'pragma solidity ^0.8.0;\ncontract CompilerCheck {}\n' > /tmp/compiler-check/src/CompilerCheck.sol; \
+    printf '[profile.default]\nsrc = "src"\nsolc_version = "%s"\n' "${SOLC_VERSION}" > /tmp/compiler-check/foundry.toml; \
+    (cd /tmp/compiler-check && forge build --force > /tmp/compiler-check.log 2>&1); \
+    grep -q "Compiler run successful" /tmp/compiler-check.log; \
+    if [ "${SOLC_SHA256}" != "UNPINNED" ]; then \
+      echo "${SOLC_SHA256}  /root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" | sha256sum -c -; \
+    fi; \
+    rm -rf /tmp/compiler-check /tmp/compiler-check.log
 
 # --- crytic-compile (echidna 2.4.0 will not run without it, and it is medusa's
 #     other compilation platform. Its own venv and an explicit version, as the
