@@ -576,7 +576,7 @@
       "order": 12,
       "stage": "evm_level_theorem_proving",
       "cadence": "release_gate_tier",
-      "objective": "Formally prove Foundry-test-expressed properties at the EVM bytecode level using the K Framework (KEVM), with coverage-enforced non-vacuity.",
+      "objective": "Check Foundry-test-expressed properties at the EVM bytecode level with the K Framework (KEVM): Kontrol runs each proof function for every symbolic input, and `kontrol list` records each proof PASSED, FAILED or PENDING.",
       "software": [
         {
           "name": "Kontrol (Runtime Verification)",
@@ -584,7 +584,7 @@
           "components": [
             "kontrol build",
             "kontrol prove --match-test",
-            "kontrol view-coverage"
+            "kontrol list"
           ],
           "purpose": "Compile the Foundry test suite to KEVM and prove state-transition and invariant properties for all symbolic input states at the bytecode level."
         }
@@ -593,7 +593,7 @@
         "spec_verification": [
           "State transition invariants across all possible inputs and system states, expressed as Foundry tests and proven at the bytecode level",
           "Ghost variable inductive proofs for loop iterations and cross-contract callbacks",
-          "Non-vacuity enforced via node/rule coverage: every proven rule must exercise non-trivial branch coverage, with documented rationale that symbolic variables are genuinely unconstrained",
+          "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning.",
           "Scribble-instrumented invariants from Stage 3 are included in the proof corpus where applicable"
         ],
         "artifacts_output": [
@@ -603,7 +603,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Zero failed Kontrol proofs; coverage thresholds met on all proven rules; zero undocumented vacuous proofs."
+        "criteria": "Zero failed Kontrol proofs; every proof recorded PASSED by `kontrol list`; the vacuity document names every proof that passed."
       }
     },
     {

@@ -107,7 +107,7 @@
       "stage": "evm_level_theorem_proving",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "Zero failed Kontrol proofs; coverage thresholds met on all proven rules; zero undocumented vacuous proofs.",
+      "criteria": "Zero failed Kontrol proofs; every proof recorded PASSED by `kontrol list`; the vacuity document names every proof that passed.",
       "artifacts_expected": [
         "artifacts/kontrol-proofs.json",
         "artifacts/kontrol-coverage.json"

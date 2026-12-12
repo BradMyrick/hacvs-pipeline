@@ -1,7 +1,7 @@
 # Stage 12 Runbook: EVM-Level Theorem Proving with Kontrol
 
 **Cadence:** RELEASE tier · **Gate:** GO/NO-GO · **Long-running: `hacvsp stage 12 --engagement <slug> --detach`**
-**Spec criteria:** _Zero failed Kontrol proofs; coverage thresholds met on all proven rules; zero undocumented vacuous proofs._
+**Spec criteria:** _Zero failed Kontrol proofs; every proof recorded PASSED by `kontrol list`; the vacuity document names every proof that passed._
 
 On a project with forge-std and one proof contract, `kontrol build` took 108 to 166 s and one
 proof 16 to 40 s. One proof under a depth limit of 1 ran for 20 minutes before it was stopped,

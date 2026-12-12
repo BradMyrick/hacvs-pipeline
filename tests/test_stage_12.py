@@ -431,5 +431,38 @@ class Stage12(support.FixtureCase):
         self.assertIn("run.commit", failed_ids(self.verdict(run={"commit": "d" * 40})))
 
 
+class SpecSaysWhatTheGateChecks(unittest.TestCase):
+    """The owner ruled on 2026-12-12 that this entry describes what the gate checks. It
+    used to promise a coverage check, and Kontrol 1.0.255 has no command for one."""
+
+    def setUp(self):
+        spec = json.loads((ROOT / "SPEC.json").read_text())
+        self.stage = next(s for s in spec["stages"] if s["order"] == 12)
+
+    def test_the_components_are_the_three_commands_the_stage_runs(self):
+        self.assertEqual(self.stage["software"][0]["components"],
+                         ["kontrol build", "kontrol prove --match-test", "kontrol list"])
+
+    def test_nothing_in_the_entry_promises_a_coverage_check(self):
+        text = json.dumps(self.stage).lower()
+        for promise in ("view-coverage", "coverage threshold", "coverage-enforced", "non-trivial branch"):
+            with self.subTest(promise=promise):
+                self.assertNotIn(promise, text)
+
+    def test_the_criteria_name_what_the_gate_reads(self):
+        criteria = self.stage["gate"]["criteria"]
+        self.assertIn("every proof recorded PASSED by `kontrol list`", criteria)
+        self.assertIn("the vacuity document names every proof that passed", criteria)
+
+    def test_the_entry_names_the_checks_the_gate_makes_of_a_record(self):
+        said = " ".join(self.stage["requirements"]["spec_verification"]).lower()
+        for count in gate.OPEN:
+            with self.subTest(count=count):
+                self.assertIn(count, said)
+        self.assertIn("terminal", said)
+        self.assertIn("admitted", said)
+        self.assertIn("subproof", said)
+
+
 if __name__ == "__main__":
     unittest.main()
