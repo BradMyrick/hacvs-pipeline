@@ -11,13 +11,7 @@ from .. import engagement as eng_mod
 from .. import governance
 from .. import sig
 from .. import spec
-
-REVIEW_REQUIRED_SECTIONS = {
-    "THREAT_MODEL.md": ["Actor Matrix", "Trust Boundaries", "Economic Vectors", "MEV Exposure"],
-    "SPEC_AUDIT.md": ["Invariant Completeness", "Whitepaper Concordance"],
-    "MANUAL_REVIEW_SIGNOFF.md": ["High-Risk Assembly", "Internal Accounting",
-                                 "Suppression Audit", "Signature"],
-}
+from ..gates.stage_13 import REQUIRED_SECTIONS as REVIEW_REQUIRED_SECTIONS
 
 
 def eng_dir(slug: str) -> Path:
