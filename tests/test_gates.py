@@ -6,6 +6,7 @@ the gate does not read. `eng` is written into the engagement before the run.
 Each evaluator that lands extends its entry here.
 """
 import copy
+import hashlib
 import json
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import gatecore, governance, main as cli, sig
+from hacvsp import gatecore, governance, main as cli, sig, signing
 from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
 from test_sig import ANVIL, FakeCast, SIGNATURE, registry_file
 
@@ -121,6 +122,58 @@ def stage13_eng() -> dict:
         "artifacts/ACCESS_CONTROL_MATRIX.json": ACCESS_MATRIX_13,
         "signatures/signoff.eip712.json": sig.typed_data(sig.SIGNOFF, fields),
         "signatures/signoff.sig": SIGNATURE + "\n",
+    }
+
+
+def stage14_eng(commit: str = COMMIT, spec_version: str | None = None) -> dict:
+    """Complete synthetic Stage 14 engagement bundle with recomputed digests and EIP-712 attestation."""
+    spec_ver = spec_version or TOOLCHAIN["spec_version"]
+    report_file, sections, required_files = signing.stage14_spec()
+    report_lines = [f"# {report_file}", "", f"Target commit: `{commit}`", ""]
+    for heading in sections:
+        report_lines += [f"## {heading}", "", "recorded", ""]
+    report_text = "\n".join(report_lines)
+    provenance = json.dumps({
+        "_type": "https://in-toto.io/Statement/v0.1",
+        "subject": [{"name": "demo", "digest": {"sha256": "a" * 64}}],
+        "predicateType": "https://slsa.dev/provenance/v0.2",
+        "predicate": {"builder": {"id": "https://kodr.pro/hacvsp"},
+                      "parameters": {"commit": commit}},
+    }) + "\n"
+
+    bundle_files: dict[str, str] = {}
+    for rel in required_files:
+        if rel == report_file:
+            bundle_files[rel] = report_text
+        elif rel == signing.PROVENANCE:
+            bundle_files[rel] = provenance
+        else:
+            bundle_files[rel] = json.dumps({"ok": True}) + "\n"
+
+    digests = {rel: hashlib.sha256(content.encode()).hexdigest() for rel, content in bundle_files.items()}
+    bundle_digest = hashlib.sha256(json.dumps(digests, sort_keys=True).encode()).hexdigest()
+    manifest = {
+        "engagement": "demo",
+        "target_commit": commit,
+        "spec_version": spec_ver,
+        "files": digests,
+        "bundle_digest": bundle_digest,
+        "missing": [],
+    }
+    fields = {
+        "engagement": "demo",
+        "repo": "https://example.invalid/demo",
+        "commit": sig.commit32(commit),
+        "bundleDigest": "0x" + bundle_digest,
+        "toolchain": sig.digest(sig.canonical(TOOLCHAIN)),
+        "specVersion": spec_ver,
+        "issuedAt": 1700000000,
+    }
+    return {
+        **bundle_files,
+        signing.BUNDLE_MANIFEST: json.dumps(manifest, indent=2) + "\n",
+        "signatures/bundle-attestation.eip712.json": sig.typed_data(sig.BUNDLE, fields),
+        "signatures/bundle-attestation.sig": SIGNATURE + "\n",
     }
 
 
@@ -360,6 +413,12 @@ FIXTURES = {
         "parsed": [],
         "needs_cast": True,
     },
+    14: {
+        "run": {},
+        "eng": stage14_eng(),
+        "parsed": [],
+        "needs_cast": True,
+    },
 }
 MIGRATED = sorted(FIXTURES)
 UNMIGRATED = [n for n in range(1, 15) if n not in FIXTURES]
@@ -415,6 +474,7 @@ LEGACY = {
              "deliverables": {"THREAT_MODEL.md": True, "SPEC_AUDIT.md": True,
                               "MANUAL_REVIEW_SIGNOFF.md": True}, "signature_verified": True},
          "suppression-ratification.json": {"unratified_prefixes": []}},
+    14: {"bundle-manifest.json": {"bundle_digest": "0" * 64, "files": {}, "missing": []}},
 }
 
 
@@ -521,26 +581,21 @@ class GateFixtures(support.FixtureCase):
                 self.assertEqual(verdict.decision(), "NO_GO")
                 self.assertEqual(verdict.checks[0].id, "run.open")
 
-    def test_a_stage_without_an_evaluator_cannot_pass(self):
-        """Until its own commit a stage keeps its old gate, and the run-scoped core
-        refuses it by name. Nothing can route around that with a sealed run."""
-        for stage in UNMIGRATED:
-            with self.subTest(stage=stage):
-                eng, run_id = self.build(stage, {"x.json": {}})
-                self.assertFalse(gatecore.has_evaluator(stage))
-                verdict = evaluate(eng, stage, run_id)
-                self.assertEqual(verdict.decision(), "NO_GO")
-                self.assertIn(f"stage.{stage:02d}.evaluator", failed_ids(verdict))
+    def test_all_fourteen_stages_have_evaluators_and_legacy_common_is_gone(self):
+        """All 14 stages now run through gatecore; stages/_lib/gate_common.py is retired."""
+        self.assertEqual(MIGRATED, list(range(1, 15)))
+        self.assertEqual(UNMIGRATED, [])
+        for stage in range(1, 15):
+            self.assertTrue(gatecore.has_evaluator(stage), f"stage {stage} lacks evaluator")
+        self.assertFalse((ROOT / "stages" / "_lib" / "gate_common.py").exists())
+        self.assertFalse(hasattr(cli, "_legacy_gate"))
 
-    def test_the_cli_sends_a_stage_without_an_evaluator_to_its_old_gate(self):
-        """Transitional. Stage 14 is the last to move, so this holds until the
-        legacy dispatch goes with it."""
-        if gatecore.has_evaluator(14):
-            self.skipTest("Stage 14 has an evaluator")
-        eng = Engagement(self.root / "old-gate")
-        out = cli._gate_eval(eng.dir, 14)
-        self.assertEqual(out["decision"], "NO_GO")
-        self.assertTrue(any("bundle-manifest.json" in f for f in out["failures"]), out["failures"])
+    def test_a_stage_without_an_evaluator_still_fails_closed(self):
+        eng, run_id = self.build(99, {"x.json": {}})
+        self.assertFalse(gatecore.has_evaluator(99))
+        verdict = evaluate(eng, 99, run_id)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("stage.99.evaluator", failed_ids(verdict))
 
     def test_every_migrated_stage_has_one_gate(self):
         """A stage with an evaluator must not keep a second, older gate on disk.

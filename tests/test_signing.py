@@ -268,10 +268,10 @@ class WithAStub(SignCase):
         self.assertNotIn("private-key", " ".join(signing.WALLETS))
         self.assertNotIn("--private-key", " ".join(sum(signing.WALLET_FLAGS.values(), [])))
 
-    def test_only_ratifications_and_signoff_can_be_signed(self):
-        code, said = self.run_sign("bundle")
+    def test_only_ratifications_signoff_and_bundle_can_be_signed(self):
+        code, said = self.run_sign("report")
         self.assertEqual(code, 1)
-        self.assertIn("'bundle' is not one of ratifications, signoff", said)
+        self.assertIn("'report' is not one of ratifications, signoff, bundle", said)
 
 
 @unittest.skipUnless(REAL_CAST, "cast is not on the PATH: the real cast is in the tools image, or Foundry 1.9.0 on the host")

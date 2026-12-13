@@ -17,6 +17,8 @@ What each signature covers (lib/hacvsp/sig.py has the types):
   signoff         this engagement, this commit, the three review documents, the two
                   roots, the access matrix, the AiWrangler acknowledgements and the
                   toolchain. It is what Stage 13's gate reads.
+  bundle          this engagement, this commit, the recomputed bundle manifest digest,
+                  the toolchain and the spec version. It is what Stage 14's gate reads.
 
 After `cast` prints a signature, the command finds who signed it: it asks `cast` about
 every registered auditor, and keeps the one whose address `cast` confirms. A signature
@@ -25,7 +27,9 @@ will honour it.
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -35,8 +39,9 @@ from . import engagement as eng_mod
 from . import evidence as ev
 from . import governance
 from . import sig
+from . import spec
 
-WHAT = ("ratifications", "signoff")
+WHAT = ("ratifications", "signoff", "bundle")
 WALLETS = ("ledger", "trezor", "browser", "account")
 # The cast flags of each wallet that needs nothing beside it. `account` is a keystore by
 # name, and takes `--account <name>`.
@@ -45,6 +50,9 @@ REVIEW_DOCS = (("threatModel", "THREAT_MODEL.md"), ("specAudit", "SPEC_AUDIT.md"
                ("signoffDoc", "MANUAL_REVIEW_SIGNOFF.md"))
 ACCESS_MATRIX = "artifacts/ACCESS_CONTROL_MATRIX.json"
 ACKS = "review/aiwrangler-acks.json"
+BUNDLE_MANIFEST = "artifacts/bundle-manifest.json"
+PROVENANCE = "artifacts/provenance.intoto.jsonl"
+SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
 
 class SigningError(Exception):
@@ -112,6 +120,118 @@ def signoff(eng_dir: Path, commit: str) -> dict:
     return fields
 
 
+def stage14_spec() -> tuple[str, list[str], list[str]]:
+    """(report_file, mandatory_sections, required_bundle_files) from SPEC.json stage 14."""
+    req = spec.stage_by_order(14).get("requirements")
+    if not isinstance(req, dict):
+        raise ev.EvidenceError("SPEC.json stage 14 has no requirements object")
+    sa = req.get("security_assurance_manifest")
+    bundle_list = req.get("published_bundle")
+    if not isinstance(sa, dict) or not isinstance(sa.get("file"), str) or not sa["file"].strip():
+        raise ev.EvidenceError("SPEC.json stage 14 names no report file")
+    raw_sections = sa.get("mandatory_sections")
+    if not isinstance(raw_sections, list) or not raw_sections or any(not isinstance(s, str) for s in raw_sections):
+        raise ev.EvidenceError("SPEC.json stage 14 has no mandatory_sections list")
+    if not isinstance(bundle_list, list) or not bundle_list or any(not isinstance(p, str) for p in bundle_list):
+        raise ev.EvidenceError("SPEC.json stage 14 has no published_bundle list")
+    sections = [s.split(" (", 1)[0].strip() for s in raw_sections]
+    required_files = [p for p in bundle_list if not p.endswith("bundle-attestation.sig")]
+    return sa["file"].strip(), sections, required_files
+
+
+def verify_bundle_manifest(eng_dir: Path, commit: str,
+                           expected_spec_version: str | None = None) -> tuple[str, dict]:
+    """Read artifacts/bundle-manifest.json, recompute every file's SHA-256 from disk,
+    verify all required SPEC bundle files are present and match, and recompute
+    bundle_digest. Returns ('0x' + bundle_digest, manifest) or raises EvidenceError."""
+    eng_dir = Path(eng_dir)
+    root = eng_dir.resolve()
+    meta = eng_mod.load_meta(eng_dir)
+    name = meta.get("name")
+    spec_ver = meta.get("spec_version")
+    if not isinstance(name, str) or not name.strip():
+        raise ev.EvidenceError("engagement.json names no engagement")
+    if not isinstance(spec_ver, str) or not spec_ver.strip():
+        raise ev.EvidenceError("engagement.json names no spec_version")
+    if expected_spec_version is not None and spec_ver != expected_spec_version:
+        raise ev.EvidenceError(
+            f"engagement.json spec_version {spec_ver!r} does not match toolchain {expected_spec_version!r}")
+
+    manifest_path = eng_dir / BUNDLE_MANIFEST
+    if not manifest_path.is_file():
+        raise ev.EvidenceError(f"{BUNDLE_MANIFEST} is missing")
+    try:
+        manifest = json.loads(manifest_path.read_text())
+    except ValueError as exc:
+        raise ev.EvidenceError(f"{BUNDLE_MANIFEST} is not JSON: {exc}") from exc
+    if not isinstance(manifest, dict):
+        raise ev.EvidenceError(f"{BUNDLE_MANIFEST} is not a JSON object")
+
+    if manifest.get("engagement") != name:
+        raise ev.EvidenceError(
+            f"{BUNDLE_MANIFEST} engagement is {manifest.get('engagement')!r}, expected {name!r}")
+    if manifest.get("target_commit") != commit:
+        raise ev.EvidenceError(
+            f"{BUNDLE_MANIFEST} target_commit is {manifest.get('target_commit')!r}, expected {commit!r}")
+    if manifest.get("spec_version") != spec_ver:
+        raise ev.EvidenceError(
+            f"{BUNDLE_MANIFEST} spec_version is {manifest.get('spec_version')!r}, expected {spec_ver!r}")
+    missing = manifest.get("missing")
+    if not isinstance(missing, list) or missing:
+        raise ev.EvidenceError(f"{BUNDLE_MANIFEST} reports missing bundle files: {missing!r}")
+
+    files = manifest.get("files")
+    if not isinstance(files, dict) or not files:
+        raise ev.EvidenceError(f"{BUNDLE_MANIFEST} has no files map")
+
+    _, _, required_files = stage14_spec()
+    absent_required = [rel for rel in required_files if rel not in files]
+    if absent_required:
+        raise ev.EvidenceError(
+            f"{BUNDLE_MANIFEST} omits required SPEC bundle file(s): {', '.join(absent_required[:4])}")
+
+    recomputed_files: dict[str, str] = {}
+    for rel, recorded in files.items():
+        if not isinstance(rel, str) or not rel.strip() or Path(rel).is_absolute():
+            raise ev.EvidenceError(f"{BUNDLE_MANIFEST} contains invalid path {rel!r}")
+        if not isinstance(recorded, str) or not SHA256_HEX.match(recorded):
+            raise ev.EvidenceError(f"{BUNDLE_MANIFEST} has invalid sha256 for {rel}: {recorded!r}")
+        target = (root / rel).resolve()
+        if root not in target.parents:
+            raise ev.EvidenceError(f"{BUNDLE_MANIFEST} path escapes engagement directory: {rel!r}")
+        if not target.is_file():
+            raise ev.EvidenceError(f"{BUNDLE_MANIFEST} lists missing file on disk: {rel}")
+        got = hashlib.sha256(target.read_bytes()).hexdigest()
+        if got != recorded:
+            raise ev.EvidenceError(f"{BUNDLE_MANIFEST} digest drift for {rel}: disk {got[:12]} != manifest {recorded[:12]}")
+        recomputed_files[rel] = got
+
+    recomputed_digest = hashlib.sha256(json.dumps(recomputed_files, sort_keys=True).encode()).hexdigest()
+    if manifest.get("bundle_digest") != recomputed_digest:
+        raise ev.EvidenceError(
+            f"{BUNDLE_MANIFEST} bundle_digest {manifest.get('bundle_digest')!r} != recomputed {recomputed_digest!r}")
+    return "0x" + recomputed_digest, manifest
+
+
+def bundle(eng_dir: Path, commit: str) -> dict:
+    """The fields of a Stage 14 bundle attestation for this engagement as it stands."""
+    eng_dir = Path(eng_dir)
+    meta = eng_mod.load_meta(eng_dir)
+    name, repo = meta.get("name"), (meta.get("target") or {}).get("repo")
+    if not isinstance(name, str) or not name.strip() or not isinstance(repo, str) or not repo.strip():
+        raise SigningError("engagement.json names no engagement or no repository")
+    tc = ev.toolchain()
+    bundle_digest, manifest = verify_bundle_manifest(eng_dir, commit, expected_spec_version=tc.get("spec_version"))
+    return {
+        "engagement": name,
+        "repo": repo,
+        "commit": sig.commit32(commit),
+        "bundleDigest": bundle_digest,
+        "toolchain": sig.digest(sig.canonical(tc)),
+        "specVersion": manifest["spec_version"],
+    }
+
+
 def build(eng_dir: Path, what: str) -> tuple[str, str, dict]:
     """(stem, type, fields without issuedAt) for `what` in this engagement."""
     meta = eng_mod.load_meta(eng_dir)
@@ -122,6 +242,8 @@ def build(eng_dir: Path, what: str) -> tuple[str, str, dict]:
         return sig.STEMS[sig.RATIFICATION], sig.RATIFICATION, ratifications(eng_dir, commit)
     if what == "signoff":
         return sig.STEMS[sig.SIGNOFF], sig.SIGNOFF, signoff(eng_dir, commit)
+    if what == "bundle":
+        return sig.STEMS[sig.BUNDLE], sig.BUNDLE, bundle(eng_dir, commit)
     raise SigningError(f"{what!r} is not one of {', '.join(WHAT)}")
 
 

@@ -54,6 +54,8 @@ another version.
   covers suppresses nothing.
 - `hacvsp sign signoff` covers the three review documents, both roots, the access matrix
   and the toolchain.
+- `hacvsp sign bundle` covers the recomputed bundle manifest digest, toolchain and spec
+  version for Stage 14.
 
 ## Layout
 

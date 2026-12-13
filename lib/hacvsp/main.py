@@ -13,7 +13,7 @@ Commands:
   logs N --engagement SLUG         follow a (detached) stage log
   doctor [--allow-unpinned] [--allow-missing-images]
                                    fail-closed hermetic-environment check
-  sign ratifications|signoff --engagement SLUG --wallet W [--account NAME]
+  sign ratifications|signoff|bundle --engagement SLUG --wallet W [--account NAME]
                                    the reviewer signs: EIP-712 through cast, on a
                                    Ledger, a Trezor, a browser wallet or a keystore
   verify                           the spec audits the pipeline (SPEC.json concordance)
@@ -61,30 +61,9 @@ def cmd_audit(args) -> None:
 
 
 def _gate_eval(eng_dir: Path, n: int, run_id: str | None = None) -> dict:
-    """Evaluate stage n. A stage with an evaluator is judged in process against one
-    run. A stage still on its old gate runs that gate unchanged, until its own commit
-    moves it. Fail-closed on any error."""
-    if not gatecore.has_evaluator(n):
-        return _legacy_gate(eng_dir, n)
+    """Evaluate stage n in process against one run. Fail-closed on any error."""
     try:
         return gatecore.evaluate_engagement(eng_dir, n, run_id).to_dict()
-    except Exception as exc:  # noqa: BLE001 - fail-closed by design
-        return {"decision": "NO_GO", "failures": [f"gate evaluator error: {exc!r}"]}
-
-
-def _legacy_gate(eng_dir: Path, n: int) -> dict:
-    """The gate a stage has on main, read from the fixed artifact paths."""
-    gate_py = spec.stage_dir(n) / "gate.py"
-    try:
-        res = subprocess.run(
-            [sys.executable, "-B", str(gate_py), "--engagement-dir", str(eng_dir)],
-            capture_output=True, text=True, timeout=600,
-        )
-        if res.returncode != 0:
-            return {"decision": "NO_GO",
-                    "failures": [f"gate evaluator exited {res.returncode}: "
-                                 f"{res.stderr.strip()[:400]}"]}
-        return json.loads(res.stdout)
     except Exception as exc:  # noqa: BLE001 - fail-closed by design
         return {"decision": "NO_GO", "failures": [f"gate evaluator error: {exc!r}"]}
 
@@ -176,7 +155,7 @@ def cmd_gate(args) -> None:
         "forced": False,
         "commit": ledger.target_commit(eng_dir),
     }
-    if not run_id and gatecore.has_evaluator(n):
+    if not run_id:
         print(f"!! no run recorded for stage {n}. Run it first: "
               f"hacvsp stage {n} --engagement {args.engagement}", file=sys.stderr)
     led = ledger.append(eng_dir, record)
@@ -349,7 +328,7 @@ def main(argv=None) -> None:
     sp.set_defaults(fn=cmd_doctor)
 
     sp = sub.add_parser("sign",
-                        help="sign an engagement's ratifications or sign-off with a wallet")
+                        help="sign an engagement's ratifications, sign-off, or bundle with a wallet")
     sp.add_argument("what", choices=list(signing.WHAT))
     sp.add_argument("--engagement", required=True)
     sp.add_argument("--wallet", required=True, choices=list(signing.WALLETS),
