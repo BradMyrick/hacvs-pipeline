@@ -106,6 +106,33 @@ def fully_covered_lcov() -> str:
     return "\n".join(out) + "\n"
 
 
+def solhint_directives(files: list[str], directives: list[dict] | None = None) -> dict:
+    """solhint-directives.json as solhint_copy.py writes it. `files` are relative to
+    `src/`, matching solhint_copy.py's schema."""
+    rewritten = {d["file"] for d in (directives or [])}
+    return {"source_dir": "src", "files_copied": len(files),
+            "files_rewritten": len(rewritten),
+            "files": [{"file": f, "sha256": "0" * 64,
+                       "copy_sha256": ("1" * 64 if f in rewritten else "0" * 64)}
+                      for f in files],
+            "directives": directives or []}
+
+
+def slither_finding(check: str, impact: str, file: str = "src/Flawed.sol",
+                    lines: tuple[int, ...] = (24, 25, 26, 27, 28), function: str | None = None) -> dict:
+    """A detector result in the shape tests/fixtures/slither-0.11.6/findings.json has."""
+    element = {"type": "function" if function else "variable", "name": function or "v",
+               "source_mapping": {"filename_relative": file, "lines": list(lines)}}
+    return {"check": check, "impact": impact, "confidence": "Medium", "description": f"{check} description",
+            "elements": [element]}
+
+
+def slither_report(*detectors: dict) -> str:
+    """A slither --json report: {"success": true, "error": null, "results": {...}}."""
+    return json.dumps({"success": True, "error": None,
+                       "results": {"detectors": list(detectors)} if detectors else {}})
+
+
 def erc20_results() -> str:
     """The one compliance suite from the real mixed run, as forge wrote it."""
     mixed = forge_json("results-mixed.json")
@@ -199,6 +226,17 @@ FIXTURES = {
         "optional": ["compiler-settings.json"],
         "parsed": ["bytecode-sizes.json", "builds.json", "canonical-ast.json",
                    "compiler-settings.json", "out/build-info/abc.json"],
+    },
+    3: {
+        # Real: slither 0.11.6 on a clean project, solhint 6.2.5 on a clean one.
+        "run": {
+            "slither-report.json": fixture_text("slither-0.11.6", "clean.json"),
+            "solhint-report.json": fixture_text("solhint-6.2.5", "clean.json"),
+            "solhint-directives.json": solhint_directives(["CleanProbe.sol"]),
+            "static-analysis-summary.json": {"totals": {"unsuppressed": {"high": 99}}},
+        },
+        "optional": ["static-analysis-summary.json"],
+        "parsed": ["slither-report.json", "solhint-report.json", "solhint-directives.json"],
     },
     4: {
         "run": {
@@ -302,6 +340,13 @@ LEGACY = {
         "canonical-ast.json": {"sources": {"src/Vault.sol": {"id": 1}}},
         "reproducible-manifest.sha256": "x\n", "reproducibility.diff": "",
     },
+    3: {"slither-report.json": {"results": {"detectors": []}},
+         "solhint-report.json": [],
+         "solhint-directives.json": {"source_dir": "src", "files_copied": 1, "files_rewritten": 0,
+                                     "files": [], "directives": []},
+         "static-analysis-summary.json": {"totals": {"unsuppressed": {"critical": 0, "high": 0,
+                                                                     "medium": 0}},
+                                          "invalid_suppressions": []}},
     4: {"EVENT_EMISSION_AUDIT.json": {"summary": {"missing_event_failures": 0,
                                                  "indexing_warnings": 0},
                                      "missing_events": [], "indexing_warnings": []}},

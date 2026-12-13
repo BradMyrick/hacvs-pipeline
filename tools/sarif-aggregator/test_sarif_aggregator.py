@@ -10,6 +10,8 @@ import sarif_aggregator as sa
 
 def slither_report():
     return {
+        "success": True,
+        "error": None,
         "results": {"detectors": [
             {"check": "reentrancy-eth", "impact": "High", "confidence": "High",
              "description": "Reentrancy in Vault.withdraw(Vault.sol:120-134)",
@@ -207,6 +209,78 @@ class SolhintReport(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertFalse(out.exists())
         self.assertIn("solhint report refused", said.getvalue())
+
+
+SLITHER_FIXTURES = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "slither-0.11.6"
+
+
+class SlitherReport(unittest.TestCase):
+    """Real output of slither 0.11.6. See tests/fixtures/slither-0.11.6/README.md."""
+
+    def refused(self, text: str, name: str = "slither-report.json") -> str:
+        with self.assertRaises(ValueError) as caught:
+            sa.parse_slither_text(text, name)
+        return str(caught.exception)
+
+    def test_clean_run_has_empty_results_dict_and_no_findings(self):
+        self.assertEqual(sa.parse_slither(SLITHER_FIXTURES / "clean.json"), [])
+
+    def test_findings_capture_preserves_checks_impacts_files_lines_and_functions(self):
+        findings = sa.parse_slither(SLITHER_FIXTURES / "findings.json")
+        self.assertEqual(len(findings), 7)
+        summary = [(f["check"], f["severity"], f["file"], f["lines"], f["function"])
+                   for f in findings]
+        self.assertEqual(summary[0], ("arbitrary-send-eth", "high", "src/Flawed.sol", "24-28", "sweep"))
+        self.assertEqual(summary[1], ("reentrancy-eth", "high", "src/Flawed.sol", "16-22", "withdraw"))
+        self.assertEqual(summary[2], ("tx-origin", "medium", "src/Flawed.sol", "24-28", "sweep"))
+        self.assertEqual(summary[3], ("missing-zero-check", "low", "src/Flawed.sol", "24-24", "sweep"))
+        self.assertEqual(summary[6], ("immutable-states", "info", "src/Flawed.sol", "6-6", ""))
+
+    def test_inline_disable_and_show_ignored_findings_captures_differ_by_tx_origin(self):
+        hidden = {f["check"] for f in sa.parse_slither(SLITHER_FIXTURES / "inline-disable-default.json")}
+        shown = {f["check"] for f in sa.parse_slither(SLITHER_FIXTURES / "inline-disable-shown.json")}
+        self.assertNotIn("tx-origin", hidden)
+        self.assertIn("tx-origin", shown)
+
+    def test_failed_missing_or_malformed_slither_report_is_refused(self):
+        base_det = {"check": "tx-origin", "impact": "Medium", "confidence": "Medium",
+                    "description": "tx.origin", "elements": [
+                        {"type": "function", "name": "f",
+                         "source_mapping": {"filename_relative": "src/A.sol", "lines": [10]}}]}
+        good = lambda dets: json.dumps({"success": True, "error": None, "results": {"detectors": dets}})
+        cases = {
+            "empty text": "",
+            "invalid json": "{not json",
+            "not an object": "[]",
+            "missing success": json.dumps({"error": None, "results": {}}),
+            "success false": json.dumps({"success": False, "error": "solc failed", "results": {}}),
+            "non-null error": json.dumps({"success": True, "error": "boom", "results": {}}),
+            "missing results": json.dumps({"success": True, "error": None}),
+            "detectors not a list": json.dumps({"success": True, "error": None, "results": {"detectors": {}}}),
+            "detector not an object": good(["bad"]),
+            "detector without check": good([{**base_det, "check": ""}]),
+            "unrecognized impact": good([{**base_det, "impact": "Severe"}]),
+            "missing impact": good([{k: v for k, v in base_det.items() if k != "impact"}]),
+            "elements not a list": good([{**base_det, "elements": None}]),
+            "element not an object": good([{**base_det, "elements": ["x"]}]),
+            "invalid lines": good([{**base_det, "elements": [
+                {"source_mapping": {"filename_relative": "src/A.sol", "lines": [0]}}]}]),
+        }
+        for label, content in cases.items():
+            with self.subTest(case=label):
+                self.assertIn("slither-report.json", self.refused(content))
+
+    def test_main_refuses_malformed_slither_and_writes_no_summary(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "summary.json"
+            report = Path(td) / "slither-report.json"
+            report.write_text(json.dumps({"success": False, "error": "compile failed", "results": {}}))
+            said = io.StringIO()
+            with contextlib.redirect_stderr(said):
+                code = sa.main(["--slither-json", str(report), "--out", str(out)])
+        self.assertEqual(code, 2)
+        self.assertFalse(out.exists())
+        self.assertIn("slither report refused", said.getvalue())
 
 
 if __name__ == "__main__":

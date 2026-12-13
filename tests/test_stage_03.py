@@ -1,21 +1,26 @@
-"""Stage 3. Its evaluator is a later commit, so two things are held to account
-here: the rule set solhint runs, read against the catalogue of the pinned
-version and against output captured from it, and the old gate on the solhint
-report, which the stage keeps until that commit."""
+"""Stage 3: Solhint rule set against the pinned catalogue, copy helper, and the
+Stage 3 gate evaluator over real Slither 0.11.6 and Solhint 6.2.5 captures."""
 import hashlib
 import importlib.util
 import json
 import os
+import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import support
-from hacvsp import gatecore, main as cli, pipetools, spec
+from hacvsp import governance, pipetools, sig, signing, spec
+from support import COMMIT, evaluate, failed_ids
+from test_gates import FIXTURES as GATE_FIXTURES, slither_finding, slither_report, solhint_directives
+from test_sig import ANVIL, FakeCast, SIGNATURE, registry_file
+from test_signing import FORWARD, REAL_CAST
 
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = 3
 FIXTURES = ROOT / "tests" / "fixtures" / "solhint-6.2.5"
+SLITHER = ROOT / "tests" / "fixtures" / "slither-0.11.6"
 RULES = ROOT / "stages" / "03-static-analysis" / "solhint.json"
 sa = pipetools.load("sarif-aggregator")
 COPY_PATH = ROOT / "stages" / "03-static-analysis" / "solhint_copy.py"
@@ -111,87 +116,282 @@ class RuleSet(unittest.TestCase):
                                            "no-unchecked-calls"}})
 
 
-class OldGate(support.FixtureCase):
-    """Stage 3 keeps the gate it has on main until its own commit. It moved to the
-    solhint report with the rest of the stage."""
+def _suppression(tool: str, finding_id: str, file: str, line_range: str = "",
+                 function: str = "", commit: str = COMMIT) -> dict:
+    return {"tool": tool, "finding_id": finding_id, "file": file,
+            "line_range": line_range, "function": function, "commit": commit,
+            "justification": "reviewed and bounded", "reviewer": "brad"}
 
-    def setUp(self):
-        super().setUp()
-        if gatecore.has_evaluator(STAGE):
-            self.skipTest("Stage 3 has an evaluator")
 
-    def verdict(self, drop=(), **replace):
-        self._n += 1
-        eng = support.Engagement(self.root / f"case-{self._n}")
-        files = {
-            "artifacts/slither-report.json": {"results": {"detectors": []}},
-            "artifacts/solhint-report.json": [],
-            "artifacts/solhint-directives.json": {"source_dir": "src", "files_copied": 1, "files_rewritten": 0,
-                                                  "files": [], "directives": []},
-            "artifacts/static-analysis-summary.json": {
-                "totals": {"unsuppressed": {"critical": 0, "high": 0, "medium": 0}},
-                "invalid_suppressions": [],
-                "engines": {"slither": {"report_present": True, "findings": 0},
-                            "solhint": {"report_present": True, "findings": 0}}},
+class Stage3Evaluator(support.FixtureCase):
+    """Run-scoped Stage 3 evaluator over primary Slither and Solhint reports."""
+
+    def base_files(self) -> dict:
+        return dict(GATE_FIXTURES[STAGE]["run"])
+
+    def verdict(self, files: dict | None = None, **eng_files):
+        eng, run_id = self.build(STAGE, self.base_files() if files is None else files, **eng_files)
+        return evaluate(eng, STAGE, run_id)
+
+    def _ratify_with_fake_cast(self, eng: support.Engagement, entries: list[dict]):
+        eng.write(governance.SUPPRESSIONS, entries)
+        fields = {"engagement": "demo", "repo": "https://example.invalid/demo",
+                  "commit": sig.commit32(COMMIT),
+                  "suppressionRoot": governance.root_of(entries),
+                  "exceptionsRoot": governance.root_of([], "exception")}
+        payload = sig.typed_data(sig.RATIFICATION, {**fields, "issuedAt": 1700000000})
+        eng.write("signatures/ratifications.eip712.json", payload)
+        eng.write("signatures/ratifications.sig", SIGNATURE + "\n")
+        return FakeCast(out=f"Validation succeeded. Address {ANVIL} signed this message.\n")
+
+    def test_clean_real_slither_and_solhint_is_go(self):
+        v = self.verdict()
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertEqual(v.details["engines"], {"slither": {"findings": 0}, "solhint": {"findings": 0}})
+        self.assertEqual(v.details["totals"]["total"], 0)
+        self.assertEqual(v.warnings, [])
+
+    def test_pinned_slither_version_matches_fixture(self):
+        self.assertEqual((SLITHER / "version.txt").read_text().strip(),
+                         spec.load_pins()["SLITHER_VERSION"])
+
+    def test_real_slither_findings_capture_is_no_go_and_ignores_lying_summary(self):
+        files = self.base_files()
+        files["slither-report.json"] = (SLITHER / "findings.json").read_text()
+        files["static-analysis-summary.json"] = {
+            "totals": {"unsuppressed": {"critical": 0, "high": 0, "medium": 0}},
+            "invalid_suppressions": [],
+            "engines": {"slither": {"report_present": True, "findings": 0},
+                        "solhint": {"report_present": True, "findings": 0}},
         }
-        for rel in drop:
-            del files[rel]
-        files.update(replace)
-        for rel, content in files.items():
-            eng.write(rel, content)
-        return cli._gate_eval(eng.dir, STAGE)
+        v = self.verdict(files)
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("static.unsuppressed", failed_ids(v))
+        self.assertEqual(v.details["totals"]["unsuppressed"],
+                         {"critical": 0, "high": 2, "medium": 1, "low": 1, "info": 3})
 
-    def summary(self, **engines):
-        base = {"totals": {"unsuppressed": {"critical": 0, "high": 0, "medium": 0}},
-                "invalid_suppressions": [], "engines": dict(engines)}
-        return {"artifacts/static-analysis-summary.json": base}
+    def test_low_and_informational_slither_findings_alone_pass(self):
+        files = self.base_files()
+        files["slither-report.json"] = slither_report(
+            slither_finding("missing-zero-check", "Low", lines=(10,)),
+            slither_finding("low-level-calls", "Informational", lines=(12,)),
+            slither_finding("immutable-states", "Optimization", lines=(5,)),
+        )
+        v = self.verdict(files)
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertEqual(v.details["totals"]["unsuppressed"],
+                         {"critical": 0, "high": 0, "medium": 0, "low": 1, "info": 2})
 
-    def test_both_engines_clean_is_go(self):
-        out = self.verdict()
-        self.assertEqual(out["decision"], "GO", out["failures"])
+    def test_real_solhint_errors_and_warnings_and_parse_error_block(self):
+        cases = [
+            ("pipeline/lint-probe.json", ["LintProbe.sol"], "avoid-tx-origin"),
+            ("recommended.json", ["LintProbe.sol"], "use-natspec"),
+            ("parse-error.json", ["Broken.sol"], "parse-error"),
+        ]
+        for rel, copied, expected_check in cases:
+            with self.subTest(capture=rel):
+                files = self.base_files()
+                files["solhint-report.json"] = (FIXTURES / rel).read_text()
+                files["solhint-directives.json"] = solhint_directives(copied)
+                v = self.verdict(files)
+                self.assertEqual(v.decision(), "NO_GO")
+                self.assertIn("static.unsuppressed", failed_ids(v))
+                self.assertTrue(any(expected_check in f for f in v.failures), v.failures)
 
-    def test_the_solhint_report_is_required(self):
-        out = self.verdict(drop=("artifacts/solhint-report.json",))
-        self.assertEqual(out["decision"], "NO_GO")
-        self.assertTrue(any("solhint-report.json" in f for f in out["failures"]), out["failures"])
+    def test_failed_or_malformed_slither_report_is_no_go(self):
+        bad_reports = {
+            "empty": "",
+            "success false": json.dumps({"success": False, "error": "solc failed", "results": {}}),
+            "non-null error": json.dumps({"success": True, "error": "err", "results": {}}),
+            "missing success": json.dumps({"error": None, "results": {}}),
+            "unknown impact": json.dumps({"success": True, "error": None, "results": {"detectors": [
+                {"check": "x", "impact": "Severe", "elements": []}]}}),
+        }
+        for label, raw in bad_reports.items():
+            with self.subTest(case=label):
+                files = self.base_files()
+                files["slither-report.json"] = raw
+                v = self.verdict(files)
+                self.assertEqual(v.decision(), "NO_GO")
+                self.assertIn("slither.report", failed_ids(v))
 
-    def test_the_record_of_directives_is_required(self):
-        """Solhint lints a copy. Without the record of what the copy is and of
-        the comments made inert in it, the report has nothing behind it."""
-        out = self.verdict(drop=("artifacts/solhint-directives.json",))
-        self.assertEqual(out["decision"], "NO_GO")
-        self.assertTrue(any("solhint-directives.json" in f for f in out["failures"]), out["failures"])
+    def test_malformed_or_lying_solhint_report_is_no_go(self):
+        lying = json.loads((FIXTURES / "pipeline" / "lint-probe.json").read_text())
+        lying[-1]["conclusion"] = "1 problem/s (1 error/s)"
+        for label, raw in (("empty", ""), ("object", "{}"), ("lying summary", json.dumps(lying))):
+            with self.subTest(case=label):
+                files = self.base_files()
+                files["solhint-report.json"] = raw
+                v = self.verdict(files)
+                self.assertEqual(v.decision(), "NO_GO")
+                self.assertIn("solhint.report", failed_ids(v))
 
-    def test_an_engine_that_did_not_contribute_is_no_go(self):
-        for label, solhint in (("empty", {"report_present": False}),
-                               ("silent", {"findings": 0}), ("a string", "yes")):
-            with self.subTest(solhint=label):
-                out = self.verdict(**self.summary(slither={"report_present": True}, solhint=solhint))
-                self.assertEqual(out["decision"], "NO_GO")
-                self.assertIn("solhint report missing/empty", out["failures"])
+    def test_solhint_directives_validation_and_file_matching(self):
+        base_dir = solhint_directives(["CleanProbe.sol"])
+        bad_cases = {
+            "zero files copied": {**base_dir, "files_copied": 0, "files": []},
+            "empty source_dir": {**base_dir, "source_dir": ""},
+            "mismatched files length": {**base_dir, "files_copied": 2},
+            "bad sha256": {**base_dir, "files": [{"file": "CleanProbe.sol", "sha256": "xyz",
+                                                   "copy_sha256": "0" * 64}]},
+            "files_rewritten disagrees with hashes": {**base_dir, "files_rewritten": 1},
+            "directive on unlisted file": {
+                **base_dir, "files_rewritten": 0,
+                "directives": [{"file": "Ghost.sol", "line": 3, "text": "// solhint-disable"}]},
+            "rewritten file without directive record": {
+                "source_dir": "src", "files_copied": 1, "files_rewritten": 1,
+                "files": [{"file": "CleanProbe.sol", "sha256": "0" * 64, "copy_sha256": "1" * 64}],
+                "directives": []},
+        }
+        for label, bad in bad_cases.items():
+            with self.subTest(case=label):
+                files = self.base_files()
+                files["solhint-directives.json"] = bad
+                v = self.verdict(files)
+                self.assertEqual(v.decision(), "NO_GO")
+                self.assertIn("solhint.directives", failed_ids(v))
 
-    def test_a_summary_that_does_not_mention_an_engine_is_no_go(self):
-        """The old check fired on an explicit false only, so an engine left out
-        of the summary altogether passed as present."""
-        out = self.verdict(**self.summary(slither={"report_present": True}))
-        self.assertEqual(out["decision"], "NO_GO")
-        self.assertIn("solhint report missing/empty", out["failures"])
+        # Solhint finding referencing a file not listed in solhint-directives.json fails.
+        files = self.base_files()
+        files["solhint-report.json"] = (FIXTURES / "pipeline" / "lint-probe.json").read_text()
+        files["solhint-directives.json"] = solhint_directives(["Other.sol"])
+        v = self.verdict(files)
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("solhint.files_match", failed_ids(v))
 
-    def test_an_unsuppressed_finding_blocks_at_medium_and_above(self):
-        for severity in ("critical", "high", "medium"):
-            with self.subTest(severity=severity):
-                summary = self.summary(slither={"report_present": True},
-                                       solhint={"report_present": True, "findings": 1})
-                summary["artifacts/static-analysis-summary.json"]["totals"]["unsuppressed"][severity] = 1
-                self.assertEqual(self.verdict(**summary)["decision"], "NO_GO")
+    def test_inert_directives_record_is_warning_not_blocker_when_reports_clean(self):
+        record = json.loads((FIXTURES / "sources" / "directive-probe" / "record.json").read_text())
+        files = self.base_files()
+        files["solhint-directives.json"] = record
+        v = self.verdict(files)
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertTrue(any("solhint.directives_found" in w for w in v.warnings), v.warnings)
+        self.assertEqual(v.details["solhint_directives"]["directives"], 6)
 
-    def test_the_retired_engines_report_is_no_evidence(self):
-        """Aderyn's report and an Aderyn line in the summary are not a solhint run."""
-        files = self.summary(slither={"report_present": True}, aderyn={"report_present": True})
-        files["artifacts/aderyn-report.sarif"] = {"version": "2.1.0", "runs": []}
-        out = self.verdict(drop=("artifacts/solhint-report.json",), **files)
-        self.assertEqual(out["decision"], "NO_GO")
-        self.assertIn("solhint report missing/empty", out["failures"])
+    def test_unratified_suppression_does_not_suppress_blocking_finding(self):
+        files = self.base_files()
+        files["slither-report.json"] = slither_report(
+            slither_finding("tx-origin", "Medium", file="src/Flawed.sol", lines=(24, 28), function="sweep"))
+        entry = _suppression("slither", "tx-origin", "src/Flawed.sol", line_range="24-28")
+        v = self.verdict(files, **{governance.SUPPRESSIONS: [entry]})
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("suppressions.ratified", failed_ids(v))
+        self.assertIn("static.unsuppressed", failed_ids(v))
+
+    def test_ratified_suppressions_cover_only_exact_tool_file_check_and_range(self):
+        files = self.base_files()
+        files["slither-report.json"] = (SLITHER / "findings.json").read_text()
+        files["solhint-report.json"] = (FIXTURES / "pipeline" / "lint-probe.json").read_text()
+        files["solhint-directives.json"] = solhint_directives(["LintProbe.sol"])
+
+        # All 5 blocking findings: 2 High + 1 Medium from Slither, 2 High from Solhint.
+        all_five = [
+            _suppression("slither", "arbitrary-send-eth", "src/Flawed.sol", line_range="24-28"),
+            _suppression("slither", "reentrancy-eth", "src/Flawed.sol", function="withdraw"),
+            _suppression("slither", "tx-origin", "src/Flawed.sol", line_range="25-26"),
+            _suppression("solhint", "check-send-result", "src/LintProbe.sol", line_range="20-20"),
+            _suppression("solhint", "avoid-tx-origin", "src/LintProbe.sol", line_range="24-24"),
+        ]
+        with support.tmpdir() as reg_dir:
+            reg = registry_file(reg_dir)
+            eng = support.Engagement(self.root / "ratified-ok")
+            cast = self._ratify_with_fake_cast(eng, all_five)
+            run_id = eng.run(STAGE, files)
+            with mock.patch.object(sig, "REVIEWERS", reg), mock.patch.object(sig.subprocess, "run", cast):
+                v = evaluate(eng, STAGE, run_id)
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertEqual(v.details["totals"]["suppressed"], 5)
+        self.assertEqual(v.details["totals"]["unsuppressed"]["high"], 0)
+        self.assertEqual(v.details["totals"]["unsuppressed"]["medium"], 0)
+
+        # Negative cases: substring file, wrong line range, tool="any", dual source.
+        mismatches = [
+            ("substring file", {**all_five[0], "file": "Flawed.sol"}),
+            ("disjoint line range", {**all_five[0], "line_range": "1-5"}),
+            ("tool any", {**all_five[0], "tool": "any"}),
+            ("wrong commit", {**all_five[0], "commit": "d" * 40}),
+        ]
+        for label, bad_first in mismatches:
+            with self.subTest(case=label), support.tmpdir() as reg_dir:
+                reg = registry_file(reg_dir)
+                eng = support.Engagement(self.root / f"bad-{label.replace(' ', '-')}")
+                entries = [bad_first] + all_five[1:]
+                cast = self._ratify_with_fake_cast(eng, entries)
+                run_id = eng.run(STAGE, files)
+                with mock.patch.object(sig, "REVIEWERS", reg), mock.patch.object(sig.subprocess, "run", cast):
+                    v = evaluate(eng, STAGE, run_id)
+                self.assertEqual(v.decision(), "NO_GO", label)
+                self.assertIn("static.unsuppressed", failed_ids(v), label)
+
+    def test_dual_suppression_sources_fail_closed_without_suppressing(self):
+        files = self.base_files()
+        files["slither-report.json"] = slither_report(
+            slither_finding("tx-origin", "Medium", file="src/Flawed.sol", lines=(24, 28)))
+        entry = _suppression("slither", "tx-origin", "src/Flawed.sol", line_range="24-28")
+        v = self.verdict(files, **{governance.SUPPRESSIONS: [entry],
+                                   governance.LEGACY_SUPPRESSIONS: [entry]})
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("suppressions.single_source", failed_ids(v))
+        self.assertIn("static.unsuppressed", failed_ids(v))
+        self.assertNotIn("suppressions.none", [c.id for c in v.checks])
+
+    def test_unlocated_slither_finding_cannot_be_suppressed(self):
+        """A Slither detector with empty elements has no file and cannot be suppressed."""
+        files = self.base_files()
+        files["slither-report.json"] = json.dumps({
+            "success": True, "error": None,
+            "results": {"detectors": [{"check": "reentrancy-eth", "impact": "High",
+                                       "confidence": "High", "description": "x", "elements": []}]},
+        })
+        entry = _suppression("slither", "reentrancy-eth", "src/Flawed.sol", line_range="1-999")
+        with support.tmpdir() as reg_dir:
+            reg = registry_file(reg_dir)
+            eng = support.Engagement(self.root / "unlocated")
+            cast = self._ratify_with_fake_cast(eng, [entry])
+            run_id = eng.run(STAGE, files)
+            with mock.patch.object(sig, "REVIEWERS", reg), mock.patch.object(sig.subprocess, "run", cast):
+                v = evaluate(eng, STAGE, run_id)
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("static.unsuppressed", failed_ids(v))
+
+
+@unittest.skipUnless(REAL_CAST, "cast is not on the PATH: the real cast is in the tools image, or Foundry 1.9.0 on the host")
+class Stage3WithRealCast(support.FixtureCase):
+    """End-to-end ratification with the real cast 1.9.0 and Anvil's public test key."""
+
+    def test_real_ratification_takes_stage_3_to_go_until_entry_changes(self):
+        eng = support.Engagement(self.root / "real-cast-s3")
+        bin_dir = self.root / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        fwd = bin_dir / "cast"
+        fwd.write_text(FORWARD)
+        fwd.chmod(fwd.stat().st_mode | stat.S_IXUSR)
+        reg = registry_file(self.root)
+
+        files = dict(GATE_FIXTURES[STAGE]["run"])
+        files["solhint-report.json"] = (FIXTURES / "pipeline" / "lint-probe.json").read_text()
+        files["solhint-directives.json"] = solhint_directives(["LintProbe.sol"])
+        entries = [
+            _suppression("solhint", "check-send-result", "src/LintProbe.sol", line_range="20-20"),
+            _suppression("solhint", "avoid-tx-origin", "src/LintProbe.sol", line_range="24-24"),
+        ]
+        eng.write(governance.SUPPRESSIONS, entries)
+        with mock.patch.object(sig, "REVIEWERS", reg), \
+                mock.patch.dict(os.environ, {"PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}):
+            signing.sign(eng.dir, "ratifications", "ledger", cast="cast")
+        with mock.patch.object(sig, "REVIEWERS", reg):
+            run_id = eng.run(STAGE, files)
+            v = evaluate(eng, STAGE, run_id)
+            self.assertEqual(v.decision(), "GO", v.failures)
+            self.assertEqual(v.details["signer:ratifications"]["address"], ANVIL)
+            # Mutating one justification after signing invalidates the ratification root.
+            entries[0]["justification"] = "changed after signing"
+            eng.write(governance.SUPPRESSIONS, entries)
+            run_id2 = eng.run(STAGE, files)
+            v2 = evaluate(eng, STAGE, run_id2)
+        self.assertEqual(v2.decision(), "NO_GO")
+        self.assertIn("sig:ratifications.payload", failed_ids(v2))
+        self.assertIn("static.unsuppressed", failed_ids(v2))
 
 
 class CopyForSolhint(unittest.TestCase):

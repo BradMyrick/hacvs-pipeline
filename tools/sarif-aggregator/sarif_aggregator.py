@@ -46,26 +46,101 @@ def canonical_entry_digest(entry: dict) -> str:
     return hashlib.sha256(blob.encode()).hexdigest()
 
 
-def parse_slither(path: Path) -> list[dict]:
+def _slither_location(name: str, check: str, elements: list) -> tuple[str, str, str]:
+    """Extract (file, line_range, function) from a Slither detector's elements."""
+    for j, el in enumerate(elements):
+        if not isinstance(el, dict):
+            raise ValueError(f"{name}: detector ({check}) element[{j}] is not an object")
+    for el in elements:
+        sm = el.get("source_mapping")
+        if not isinstance(sm, dict):
+            continue
+        fname = sm.get("filename_relative") or sm.get("filename_absolute")
+        if not isinstance(fname, str) or not fname.strip():
+            continue
+        lines = sm.get("lines")
+        if lines is None:
+            line_range = ""
+        else:
+            if not isinstance(lines, list) or any(type(n) is not int or n < 1 for n in lines):
+                raise ValueError(f"{name}: detector ({check}) has invalid source_mapping.lines {lines!r}")
+            line_range = f"{min(lines)}-{max(lines)}" if lines else ""
+        function = ""
+        if el.get("type") == "function" and isinstance(el.get("name"), str) and el["name"].strip():
+            function = el["name"].strip()
+        else:
+            tsf = el.get("type_specific_fields")
+            parent = tsf.get("parent") if isinstance(tsf, dict) else None
+            if (isinstance(parent, dict) and parent.get("type") == "function"
+                    and isinstance(parent.get("name"), str) and parent["name"].strip()):
+                function = parent["name"].strip()
+        return fname, line_range, function
+    return "", "", ""
+
+
+def parse_slither_text(text: str, name: str = "slither-report.json") -> list[dict]:
+    """Parse a Slither 0.11.6 `--json` report.
+
+    Slither writes `{"success": true, "error": null, "results": {}}` on a clean run
+    and `results.detectors` when findings exist. Anything else (empty text, non-JSON,
+    `success` not true, non-null `error`, missing `results` object, non-list
+    `detectors`, unrecognized `impact`, or malformed elements) raises ValueError
+    naming the report."""
+    if not text or not text.strip():
+        raise ValueError(f"{name}: slither wrote no report")
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise ValueError(f"{name}: the report is not JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{name}: the report is not a JSON object")
+    if data.get("success") is not True:
+        err = data.get("error")
+        why = f" ({str(err)[:160]})" if err else ""
+        raise ValueError(f"{name}: slither reported success={data.get('success')!r}{why}")
+    if data.get("error") is not None:
+        raise ValueError(f"{name}: slither reported error: {str(data.get('error'))[:200]}")
+    results = data.get("results")
+    if not isinstance(results, dict):
+        raise ValueError(f"{name}: slither report has no results object")
+    if "detectors" in results:
+        detectors = results["detectors"]
+        if not isinstance(detectors, list):
+            raise ValueError(f"{name}: results.detectors is not a JSON list")
+    else:
+        detectors = []
     findings = []
-    if not path.exists() or path.stat().st_size == 0:
-        return findings
-    data = json.loads(path.read_text())
-    for det in (data.get("results", {}) or {}).get("detectors", []) or []:
-        els = det.get("elements", []) or [{}]
-        sm = (els[0] or {}).get("source_mapping", {}) or {}
-        fname = sm.get("filename_relative") or sm.get("filename_absolute") or "?"
-        lines = sm.get("lines") or []
+    for i, det in enumerate(detectors):
+        if not isinstance(det, dict):
+            raise ValueError(f"{name}: detector[{i}] is not an object")
+        check = det.get("check")
+        if not isinstance(check, str) or not check.strip():
+            raise ValueError(f"{name}: detector[{i}] names no check")
+        impact = det.get("impact")
+        severity = SLITHER_IMPACT.get(impact)
+        if severity is None:
+            raise ValueError(f"{name}: detector[{i}] ({check}) has unrecognized impact {impact!r}")
+        elements = det.get("elements")
+        if not isinstance(elements, list):
+            raise ValueError(f"{name}: detector[{i}] ({check}) has no elements list")
+        fname, line_range, function = _slither_location(name, check, elements)
         findings.append({
             "engine": "slither",
-            "check": det.get("check", "unknown"),
-            "severity": SLITHER_IMPACT.get(det.get("impact", "Informational"), "info"),
-            "confidence": det.get("confidence", ""),
-            "file": str(fname),
-            "lines": f"{min(lines)}-{max(lines)}" if lines else "",
-            "description": det.get("description", "")[:240],
+            "check": check,
+            "severity": severity,
+            "confidence": str(det.get("confidence") or ""),
+            "file": fname,
+            "lines": line_range,
+            "function": function,
+            "description": str(det.get("description") or "")[:240],
         })
     return findings
+
+
+def parse_slither(path: Path) -> list[dict]:
+    if not path.exists() or path.stat().st_size == 0:
+        raise ValueError(f"{path}: slither wrote no report")
+    return parse_slither_text(path.read_text(), str(path))
 
 
 def parse_sarif(path: Path, engine: str) -> list[dict]:
@@ -153,7 +228,7 @@ SOLHINT_SEVERITY = {"Error": "high", "Warning": "medium"}
 SOLHINT_PARSE_ERROR = "parse-error"
 
 
-def _solhint_finding(path: Path, entry: dict, check: str) -> dict:
+def _solhint_finding(path: Path | str, entry: dict, check: str) -> dict:
     severity = SOLHINT_SEVERITY.get(entry.get("severity"))
     line, file = entry.get("line"), entry.get("filePath")
     if severity is None or type(line) is not int or line < 1 or not file:
@@ -171,7 +246,7 @@ def _solhint_finding(path: Path, entry: dict, check: str) -> dict:
     }
 
 
-def parse_solhint(path: Path) -> list[dict]:
+def parse_solhint_text(text: str, name: str = "solhint-report.json") -> list[dict]:
     """solhint --formatter json: a list of findings and, when there are any, one
     summary at the end. A clean run is []. A finding carries a ruleId, except the
     one for a file that does not parse. The summary carries a conclusion, and its
@@ -184,22 +259,22 @@ def parse_solhint(path: Path) -> list[dict]:
     summary, a summary that is not last or that disagrees with the findings, a
     severity solhint does not report, a finding without a line or a file, and a
     finding that names no rule."""
-    if not path.exists() or path.stat().st_size == 0:
-        raise ValueError(f"{path}: solhint wrote no report")
+    if not text or not text.strip():
+        raise ValueError(f"{name}: solhint wrote no report")
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(text)
     except ValueError as exc:
-        raise ValueError(f"{path}: the report is not JSON: {exc}") from exc
+        raise ValueError(f"{name}: the report is not JSON: {exc}") from exc
     if not isinstance(data, list):
-        raise ValueError(f"{path}: the report is not a JSON list")
+        raise ValueError(f"{name}: the report is not a JSON list")
     findings, summary = [], None
     for entry in data:
         if not isinstance(entry, dict):
-            raise ValueError(f"{path}: an entry is not an object: {json.dumps(entry)[:200]}")
+            raise ValueError(f"{name}: an entry is not an object: {json.dumps(entry)[:200]}")
         if "ruleId" in entry:
             if not entry["ruleId"]:
                 raise ValueError(
-                    f"{path}: a finding names no rule: {json.dumps(entry, sort_keys=True)[:200]}")
+                    f"{name}: a finding names no rule: {json.dumps(entry, sort_keys=True)[:200]}")
             check = entry["ruleId"]
         elif "filePath" in entry:
             check = SOLHINT_PARSE_ERROR
@@ -209,18 +284,24 @@ def parse_solhint(path: Path) -> list[dict]:
             continue
         else:
             raise ValueError(
-                f"{path}: an entry is neither a finding nor solhint's summary: "
+                f"{name}: an entry is neither a finding nor solhint's summary: "
                 f"{json.dumps(entry, sort_keys=True)[:200]}")
         if summary is not None:
-            raise ValueError(f"{path}: a finding follows solhint's summary")
-        findings.append(_solhint_finding(path, entry, check))
+            raise ValueError(f"{name}: a finding follows solhint's summary")
+        findings.append(_solhint_finding(name, entry, check))
     if summary is not None:
         said = re.search(r"(\d+) problem", str(summary.get("conclusion", "")))
         if not said or int(said.group(1)) != len(findings):
             raise ValueError(
-                f"{path}: solhint's summary says {summary.get('conclusion')!r} "
+                f"{name}: solhint's summary says {summary.get('conclusion')!r} "
                 f"for {len(findings)} finding(s)")
     return findings
+
+
+def parse_solhint(path: Path) -> list[dict]:
+    if not path.exists() or path.stat().st_size == 0:
+        raise ValueError(f"{path}: solhint wrote no report")
+    return parse_solhint_text(path.read_text(), str(path))
 
 
 def main(argv=None) -> int:
@@ -236,12 +317,13 @@ def main(argv=None) -> int:
     engines: dict[str, dict] = {}
 
     if args.slither_json:
-        f = parse_slither(args.slither_json)
+        try:
+            f = parse_slither(args.slither_json)
+        except (ValueError, OSError) as exc:
+            print(f"[sarif-aggregator] slither report refused: {exc}", file=sys.stderr)
+            return 2
         findings += f
-        engines["slither"] = {
-            "report_present": bool(f) or args.slither_json.exists(),
-            "findings": len(f),
-        }
+        engines["slither"] = {"report_present": True, "findings": len(f)}
 
     if args.solhint_json:
         try:
