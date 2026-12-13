@@ -1,9 +1,11 @@
 """Governance the auditor controls: suppressions and exceptions.
 
-An entry is data. Whether it is ratified is a signature question. `ratified()`
-answers it, and until lib/hacvsp/sig.py lands with the wallet registry it answers
-no for every entry that exists, so a gate that wants to honor one fails instead of
-guessing.
+An entry is data. Whether it is ratified is a signature question, and `ratified()`
+answers it from one: a HacsspRatification (lib/hacvsp/sig.py) by a registered auditor
+over this engagement, this commit and the two roots defined here. An entry that exists
+and is not covered by that signature suppresses nothing. No entry needs a signature of
+its own: each is covered through the root, which is why an entry changed, added or
+removed after the ratification was signed voids the ratification for both files.
 
 Suppression entries live in governance/suppressions.json inside the engagement,
 never in the client's checkout (plan D26). A client-era
@@ -16,10 +18,13 @@ could not analyze, and so names a file and nothing narrower.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 
+from . import engagement as eng_mod
 from . import evidence as ev
+from . import sig
 
 SUPPRESSIONS = "governance/suppressions.json"
 LEGACY_SUPPRESSIONS = "target/.security-suppressions.json"
@@ -57,8 +62,44 @@ def _valid(entry, commit: str, whole_file: bool = False) -> str | None:
     return None
 
 
+# What a ratification covers for one entry: every field, with each of the three
+# locators present and each absent one empty, so that an entry moved from a line range
+# to a function never keeps its digest. An exception carries its kind too.
+ENTRY_FIELDS = ("tool", "finding_id", "file", "line_range", "function", "package",
+                "commit", "justification", "reviewer")
+
+
+def canonical(entry: dict, kind: str = "suppression") -> bytes:
+    """The bytes of one entry as a ratification covers them."""
+    record = {name: str(entry.get(name) or "") for name in ENTRY_FIELDS}
+    if kind == "exception":
+        record["kind"] = str(entry.get("kind") or "")
+    return sig.canonical(record)
+
+
+def root_of(entries: list[dict], kind: str = "suppression") -> str:
+    """The digest a ratification names for these entries: the SHA-256 of their digests
+    in order. No entry gives the digest of nothing."""
+    digests = sorted(hashlib.sha256(canonical(e, kind)).hexdigest() for e in entries)
+    return sig.digest("\n".join(digests).encode())
+
+
+def _cache(run: ev.Run) -> dict:
+    """What this run's governance files gave. A gate reads a file twice, once for its
+    entries and once for the roots; the second read adds no check twice."""
+    return run.__dict__.setdefault("_governance", {})
+
+
 def load_suppressions(c, run: ev.Run) -> list[dict] | None:
     """Valid entries for the audited commit, or None when they cannot be used."""
+    if "suppressions" in _cache(run):
+        return _cache(run)["suppressions"]
+    found = _load_suppressions(c, run)
+    _cache(run)["suppressions"] = found
+    return found
+
+
+def _load_suppressions(c, run: ev.Run) -> list[dict] | None:
     new = run.eng / SUPPRESSIONS
     legacy = run.eng / LEGACY_SUPPRESSIONS
     commit = (run.meta.get("target") or {}).get("commit")
@@ -147,9 +188,21 @@ def _valid_exception(entry, commit: str) -> str | None:
     return None
 
 
-def load_exceptions(c, run: ev.Run, kind: str) -> list[dict] | None:
-    """Valid exception entries of one kind for the audited commit, or None when
-    the file cannot be used. An absent file means no exception is claimed."""
+def load_exceptions(c, run: ev.Run, kind: str | None = None) -> list[dict] | None:
+    """Valid exception entries of one kind for the audited commit, or of every kind
+    when none is named, or None when the file cannot be used. An absent file means no
+    exception is claimed."""
+    if "exceptions" not in _cache(run):
+        _cache(run)["exceptions"] = _load_exceptions(c, run)
+    found = _cache(run)["exceptions"]
+    if found is None or kind is None:
+        return found
+    of_kind = [e for e in found if e.get("kind") == kind]
+    c.note(f"{kind}_exceptions", len(of_kind))
+    return of_kind
+
+
+def _load_exceptions(c, run: ev.Run) -> list[dict] | None:
     path = run.eng / EXCEPTIONS
     commit = (run.meta.get("target") or {}).get("commit")
     if not path.is_file():
@@ -168,21 +221,54 @@ def load_exceptions(c, run: ev.Run, kind: str) -> list[dict] | None:
         problem = _valid_exception(entry, commit)
         if problem:
             problems.append(f"entry[{i}]: {problem}")
-        elif entry.get("kind") == kind:
+        else:
             valid.append(entry)
     c.add("exceptions.valid", not problems, "; ".join(problems[:3]))
-    c.note(f"{kind}_exceptions", len(valid))
     return valid
 
 
+def ratification_fields(run: ev.Run, suppressions: list[dict], exceptions: list[dict]) -> dict:
+    """What a ratification says, without the time it was signed: the engagement, the
+    repository, the commit, and the root of every valid entry of each file."""
+    meta = eng_mod.load_meta(run.eng)
+    commit = (run.meta.get("target") or {}).get("commit")
+    name, repo = meta.get("name"), (meta.get("target") or {}).get("repo")
+    if not isinstance(name, str) or not name.strip() or not isinstance(repo, str) or not repo.strip():
+        # An empty name or repository would be signed as an empty string, and would
+        # match every engagement with an empty one.
+        raise ev.EvidenceError("engagement.json names no engagement or no repository")
+    return {"engagement": name,
+            "repo": repo,
+            "commit": sig.commit32(commit),
+            "suppressionRoot": root_of(suppressions),
+            "exceptionsRoot": root_of(exceptions, "exception")}
+
+
 def ratified(c, run: ev.Run, entries: list[dict], kind: str = "suppression") -> bool:
-    """Whether the auditor ratified these entries for this commit."""
+    """Whether the auditor ratified these entries for this commit: a HacsspRatification
+    by a registered auditor over this engagement, this commit, the root of every valid
+    suppression and the root of every valid exception. The signature is read through
+    `sig.signed`, which adds the checks that say why one does not hold."""
     if not entries:
         c.add(f"{kind}s.none", True, passed=f"no {kind} is in play")
         return True
-    named = ", ".join(f"{e.get('tool')}/{e.get('finding_id')} at {e.get('file')}"
-                      for e in entries[:3])
-    c.add(f"{kind}s.ratified", False,
-          f"{len(entries)} {kind} entries exist ({named}) and nothing can verify a "
-          "ratification of them until the wallet registry lands")
-    return False
+    suppressions = load_suppressions(c, run)
+    exceptions = load_exceptions(c, run)
+    if suppressions is None or exceptions is None:
+        c.add(f"{kind}s.ratified", False,
+              "the governance files cannot be read, so no ratification can be named for them")
+        return False
+    named = ", ".join(f"{e.get('tool')}/{e.get('finding_id')} at {e.get('file')}" for e in entries[:3])
+    stem = sig.STEMS[sig.RATIFICATION]
+    stored = f"{sig.SIGNATURES}/{sig.TYPED.format(stem)} and {sig.SIGNATURES}/{sig.SIGNED.format(stem)}"
+    if not (c.eng_exists(f"{sig.SIGNATURES}/{sig.TYPED.format(stem)}")
+            and c.eng_exists(f"{sig.SIGNATURES}/{sig.SIGNED.format(stem)}")):
+        c.add(f"{kind}s.ratified", False,
+              f"{len(entries)} {kind} entries exist ({named}) and no ratification covers them: "
+              f"the gate reads {stored}. The auditor signs one with `hacvsp sign ratifications`")
+        return False
+    who = sig.signed(c, run, stem, sig.RATIFICATION, ratification_fields(run, suppressions, exceptions))
+    c.add(f"{kind}s.ratified", who is not None,
+          f"the stored ratification does not cover these entries for this commit, or no "
+          f"registered auditor signed it ({named}); sig:{stem}.valid says which")
+    return who is not None

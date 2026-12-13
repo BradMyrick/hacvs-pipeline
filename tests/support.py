@@ -5,6 +5,7 @@ so a fixture can never describe a run shape the CLI would not produce.
 """
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
 import sys
@@ -17,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "lib"))
 
 from hacvsp import evidence as ev  # noqa: E402
-from hacvsp import gatecore  # noqa: E402
+from hacvsp import gatecore, spec  # noqa: E402
 
 TOOLCHAIN = {
     "spec_version": "v0.2.0",
@@ -30,6 +31,26 @@ TOOLCHAIN = {
 }
 COMMIT = "c" * 40
 OK_TOOL = {"name": "tool", "exit": 0, "seconds": 0.1, "tolerated": False, "reason": ""}
+
+
+@contextlib.contextmanager
+def tmpdir():
+    """A temporary directory, gone afterwards."""
+    made = tempfile.TemporaryDirectory()
+    try:
+        yield Path(made.name)
+    finally:
+        made.cleanup()
+
+
+@contextlib.contextmanager
+def temp(content):
+    """A file in the system's temp folder holding `content`, gone afterwards. It sits
+    where a tool run through a container can read it."""
+    with tmpdir() as d:
+        path = d / "payload.json"
+        path.write_bytes(raw(content))
+        yield path
 
 
 def raw(content) -> bytes:

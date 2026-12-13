@@ -19,9 +19,12 @@ SPEC.json ──gates──> hacvsp CLI ──docker(compose)──> stages/01..
 
 ```bash
 make doctor && make verify && make test   # doctor needs the two images docker/pins.env names
+                                          # and `cast` 1.9.0 on the PATH
 make ui                                   # operator dashboard :8787
 hacvsp audit <repo> --commit <sha> --name <slug>
 hacvsp stage 1 --engagement <slug>        # ... through 14
+hacvsp sign ratifications --engagement <slug> --wallet ledger   # the auditor, when a
+                                          # suppression or an exception is in play
 # or conversationally:  /audit <repo>   /hacvsp-init   /hacvsp-signoff
 ```
 
@@ -36,6 +39,21 @@ is. The tools image builds on a rootful or a rootless daemon. Solhint's
 packages are locked in `docker/solhint/`. The pinned solc is in the tools image
 where Mythril and forge look for a compiler (`/root/.solcx` and `/root/.svm`),
 and the build stops unless each finds it there.
+
+## Signatures
+
+A signature is a wallet signature (EIP-712) that the gate itself verifies through `cast`
+1.9.0 against the reviewers in `review/REVIEWERS.json`. The pipeline has no cryptographic
+code of its own and signs nothing. The reviewer signs with `hacvsp sign`, on a Ledger, a
+Trezor, a browser wallet or a keystore. `doctor` fails where `cast` is missing or is
+another version.
+
+- `hacvsp sign ratifications` covers every suppression and every exception in the
+  engagement's `governance/` for the pinned commit. One signature covers both files, and
+  an entry added or changed afterwards voids it. A suppression that no ratification
+  covers suppresses nothing.
+- `hacvsp sign signoff` covers the three review documents, both roots, the access matrix
+  and the toolchain.
 
 ## Layout
 

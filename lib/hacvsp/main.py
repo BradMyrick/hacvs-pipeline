@@ -13,6 +13,9 @@ Commands:
   logs N --engagement SLUG         follow a (detached) stage log
   doctor [--allow-unpinned] [--allow-missing-images]
                                    fail-closed hermetic-environment check
+  sign ratifications|signoff --engagement SLUG --wallet W [--account NAME]
+                                   the reviewer signs: EIP-712 through cast, on a
+                                   Ledger, a Trezor, a browser wallet or a keystore
   verify                           the spec audits the pipeline (SPEC.json concordance)
   brand                            the retired words, and where they still are
   gates                            emit derived gates.json
@@ -27,7 +30,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import __version__, brand, docker, engagement as eng_mod, evidence, gatecore, ledger, spec
+from . import __version__, brand, docker, engagement as eng_mod, evidence, gatecore, ledger, sig, spec
+from . import signing
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -208,11 +212,18 @@ def cmd_doctor(args) -> None:
         raise SystemExit(1)
     if args.allow_missing_images:
         # The image checks were skipped, so say only what was checked.
-        print("DOCTOR: GO for a build: pins frozen and docker reachable. "
-              "The images were not checked (--allow-missing-images)")
+        print("DOCTOR: GO for a build: pins frozen, docker reachable, cast "
+              f"{sig.pinned_cast()} found. The images were not checked (--allow-missing-images)")
     else:
-        print("DOCTOR: GO: pinned toolchain verified (image digests match)")
+        print("DOCTOR: GO: pinned toolchain verified "
+              f"(image digests match, cast {sig.pinned_cast()})")
     return
+
+
+def cmd_sign(args) -> None:
+    """The reviewer signs. This hands the typed data to `cast wallet sign` with the
+    reviewer's wallet. Nothing here can sign without the reviewer."""
+    raise SystemExit(signing.run(args.engagement, args.what, args.wallet, args.account))
 
 
 def cmd_verify(args) -> None:
@@ -336,6 +347,17 @@ def main(argv=None) -> None:
     sp.add_argument("--allow-unpinned", action="store_true")
     sp.add_argument("--allow-missing-images", action="store_true")
     sp.set_defaults(fn=cmd_doctor)
+
+    sp = sub.add_parser("sign",
+                        help="sign an engagement's ratifications or sign-off with a wallet")
+    sp.add_argument("what", choices=list(signing.WHAT))
+    sp.add_argument("--engagement", required=True)
+    sp.add_argument("--wallet", required=True, choices=list(signing.WALLETS),
+                    help="ledger, trezor, browser, or account: a keystore under "
+                         "~/.foundry/keystores, named with --account")
+    sp.add_argument("--account", default=None,
+                    help="the keystore's name, with --wallet account")
+    sp.set_defaults(fn=cmd_sign)
 
     sp = sub.add_parser("verify", help="pipeline <-> SPEC.json concordance")
     sp.set_defaults(fn=cmd_verify)

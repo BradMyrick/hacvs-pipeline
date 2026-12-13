@@ -7,7 +7,8 @@ Workstation: `/home/kodr/Audits/hacvsp` (override with `HACVSP_ROOT`).
 
 ```bash
 cd $HACVSP_ROOT
-make doctor         # expect: DOCTOR: GO. It needs the two images docker/pins.env names.
+make doctor         # expect: DOCTOR: GO. It needs the two images docker/pins.env names,
+                    # and `cast` 1.9.0 on the PATH: Foundry 1.9.0, the version pins.env pins.
 make verify         # pipeline <-> SPEC.json concordance: GO
 make test           # custom-tool unit tests and gate fixtures
 ```
@@ -44,7 +45,8 @@ $EDITOR engagements/<slug>/intake.md              # answer with the client
 $EDITOR engagements/<slug>/engagement.json        # mirror applicability
 hacvsp stage 1 --engagement <slug>                # ... through stage 7
 hacvsp status --engagement <slug>
-# checkpoint: ratify suppressions + coverage exceptions
+# the auditor, when a suppression or an exception is in play (see "Signing"):
+hacvsp sign ratifications --engagement <slug> --wallet account --account <keystore-name>
 hacvsp stage 8 --engagement <slug>
 hacvsp stage 9 --engagement <slug> --detach       # overnight runner
 hacvsp stage 10 --engagement <slug> --detach
@@ -55,6 +57,24 @@ hacvsp stage 14 --engagement <slug>               # evidence bundle; its manifes
 ```
 
 The `/audit` command automates this conversationally.
+
+### Signing
+
+Signing is the auditor's act, on the auditor's device or with the auditor's keystore.
+`hacvsp sign` builds the typed data from the engagement's own files, writes it under
+`signatures/`, and hands it to `cast wallet sign` with the wallet named by `--wallet`:
+`ledger`, `trezor`, `browser`, or `account` with `--account <name>` for a keystore under
+`~/.foundry/keystores` (`cast wallet import <name> --interactive` makes one, and asks for
+its password when it signs). `cast` keeps the terminal. Afterwards the command says who
+signed, by asking `cast` about every registered auditor, and prints the `cast` command
+that verifies the signature again. A signature by anyone else in `review/REVIEWERS.json`
+is kept, named, and refused: no gate takes it.
+
+`hacvsp sign ratifications` covers every valid entry of `governance/suppressions.json`
+and `governance/EXCEPTIONS.json` for the pinned commit, through the digest of their
+entries. Sign it once they are as they will stay: an entry added, changed or removed
+afterwards changes the digest, and the ratification covers nothing then. The gate of every
+stage that can honour a suppression or an exception reads this one signature.
 
 ## 4. Laptop <-> server (overnight tier)
 

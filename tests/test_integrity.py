@@ -146,5 +146,39 @@ class DoctorWords(support.FixtureCase):
                                  said.getvalue())
 
 
+class DoctorCast(unittest.TestCase):
+    """Plan D8: doctor fails if host `cast` is missing or not the pinned Foundry version,
+    and D12: one cast version signs and verifies. `cast` is the only signing and
+    verification path the pipeline has (lib/hacvsp/sig.py)."""
+
+    def cast_failures(self, found):
+        from unittest import mock
+        from hacvsp import docker, sig
+        status = (found, None) if found else (None, "'cast' is not on the PATH")
+        with mock.patch.object(sig, "cast_status", return_value=status):
+            said = docker.doctor(allow_unpinned=True, allow_missing_images=True)
+        return [f for f in said if "cast" in f]
+
+    def test_without_cast_doctor_fails_and_says_what_cast_is_for(self):
+        said = self.cast_failures(None)
+        self.assertEqual(len(said), 1)
+        self.assertIn("'cast' is not on the PATH", said[0])
+        self.assertIn("Signing and every signature check need cast 1.9.0", said[0])
+
+    def test_a_cast_of_another_version_fails_and_names_both(self):
+        for found in ("1.8.0", "1.10.0", "2.0.0"):
+            with self.subTest(found=found):
+                said = self.cast_failures(found)
+                self.assertEqual(len(said), 1)
+                self.assertIn(f"cast version {found} is not the pinned 1.9.0", said[0])
+
+    def test_the_pinned_cast_raises_no_failure(self):
+        self.assertEqual(self.cast_failures("1.9.0"), [])
+
+    def test_the_pin_is_the_pinned_foundry_version(self):
+        from hacvsp import sig
+        self.assertEqual(sig.pinned_cast(), support.spec.load_pins()["FOUNDRY_VERSION"].lstrip("v"))
+
+
 if __name__ == "__main__":
     unittest.main()

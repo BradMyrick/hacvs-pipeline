@@ -6,6 +6,8 @@ verifies the hermetic guarantee before anything is allowed to run:
   * docker present and responsive
   * every *_DIGEST / *_SHA256 pin frozen (no UNPINNED) unless --allow-unpinned
   * built images exist locally and match their recorded digests
+  * cast on the PATH at the pinned Foundry version: it is how a signature is
+    made and how every gate verifies one (lib/hacvsp/sig.py)
 """
 from __future__ import annotations
 
@@ -14,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import spec
+from . import sig, spec
 
 REPO_ROOT = spec.REPO_ROOT
 PINS_ENV = REPO_ROOT / "docker" / "pins.env"
@@ -41,7 +43,7 @@ def run_stage(eng_dir: Path, n: int, detach: bool = False) -> int:
     env["ENGAGEMENT_DIR"] = str(eng_dir)
 
     if n == 12:
-        # Kontrol runs as the image's uid 1010 — widen permissions on the
+        # Kontrol runs as the image's uid 1010, so widen permissions on the
         # pipeline-owned engagement workspace so it can write evidence.
         import stat
         for p in eng_dir.rglob("*"):
@@ -75,10 +77,10 @@ def run_stage(eng_dir: Path, n: int, detach: bool = False) -> int:
     with open(log_path, "ab") as logf:
         proc = subprocess.run(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT)
     if detach:
-        print("    (detached — inspect with: hacvsp logs "
+        print("    (detached; inspect with: hacvsp logs "
               f"{n} --engagement {eng_dir.name})")
     elif proc.returncode != 0:
-        print(f"!! stage-{n:02d} runner FAILED (exit {proc.returncode}) — "
+        print(f"!! stage-{n:02d} runner FAILED (exit {proc.returncode}): "
               f"see {log_path}", file=sys.stderr)
     return proc.returncode
 
@@ -104,6 +106,14 @@ def doctor(allow_unpinned: bool = False, allow_missing_images: bool = False) -> 
     except Exception:
         failures.append("docker daemon not reachable")
 
+    found, problem = sig.cast_status()
+    pinned = sig.pinned_cast()
+    if found is None:
+        failures.append(f"{problem}. Signing and every signature check need cast {pinned}")
+    elif found != pinned:
+        failures.append(f"cast version {found} is not the pinned {pinned}: a signature is "
+                        f"verified by one cast version only")
+
     pins = spec.load_pins()
     unpinned = {k: v for k, v in pins.items() if v == "UNPINNED"}
     if unpinned and not allow_unpinned:
@@ -112,7 +122,7 @@ def doctor(allow_unpinned: bool = False, allow_missing_images: bool = False) -> 
             "(run: make pin)"
         )
     elif unpinned:
-        print(f"!! WARN bootstrap mode — unfrozen pins: {', '.join(sorted(unpinned))}")
+        print(f"!! WARN bootstrap mode, unfrozen pins: {', '.join(sorted(unpinned))}")
 
     for img_var, dig_var in (
         ("TOOLS_IMAGE", "TOOLS_IMAGE_DIGEST"),

@@ -1,0 +1,58 @@
+{
+  "types": {
+    "EIP712Domain": [
+      {
+        "name": "name",
+        "type": "string"
+      },
+      {
+        "name": "version",
+        "type": "string"
+      },
+      {
+        "name": "chainId",
+        "type": "uint256"
+      }
+    ],
+    "HacsvpRatification": [
+      {
+        "name": "engagement",
+        "type": "string"
+      },
+      {
+        "name": "repo",
+        "type": "string"
+      },
+      {
+        "name": "commit",
+        "type": "bytes32"
+      },
+      {
+        "name": "suppressionRoot",
+        "type": "bytes32"
+      },
+      {
+        "name": "exceptionsRoot",
+        "type": "bytes32"
+      },
+      {
+        "name": "issuedAt",
+        "type": "uint64"
+      }
+    ]
+  },
+  "primaryType": "HacsvpRatification",
+  "domain": {
+    "name": "Kodr.pro HACVSP",
+    "version": "1",
+    "chainId": 1
+  },
+  "message": {
+    "engagement": "demo",
+    "repo": "https://example.invalid/demo",
+    "commit": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "suppressionRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "exceptionsRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "issuedAt": 1765500000
+  }
+}
