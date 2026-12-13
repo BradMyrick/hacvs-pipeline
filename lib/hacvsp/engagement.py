@@ -1,4 +1,4 @@
-"""Engagement workspaces: engagements/<slug>/ — the unit of audit work.
+"""Engagement workspaces: engagements/<slug>/, the unit of audit work.
 
 Layout:
   engagement.json      metadata, target pin, applicability decisions
@@ -136,7 +136,10 @@ def repin(slug: str, commit: str | None = None) -> Path:
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     meta = load_meta(eng)
+    old_commit = (meta.get("target") or {}).get("commit")
     meta["target"]["commit"] = sha
     save_meta(eng, meta)
-    print(f"==> engagement {slug} re-pinned at {sha}")
+    from . import ledger
+    ledger.supersede(eng, old_commit, sha)
+    print(f"==> engagement {slug} re-pinned at {sha} (prior verdicts superseded)")
     return eng

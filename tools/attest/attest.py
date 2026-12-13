@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HACVSP Attestation Engine — assemble, hash, sign, verify the evidence bundle.
+"""HACVSP Attestation Engine: assemble, hash, sign, and verify the evidence bundle.
 
 Subcommands:
   assemble --engagement DIR   build SECURITY_ASSURANCE.md + bundle manifest +
@@ -50,11 +50,6 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest()
 
 
-def _latest(ledger: dict, stage: int) -> dict | None:
-    hits = [v for v in ledger.get("verdicts", []) if v["stage"] == stage]
-    return hits[-1] if hits else None
-
-
 def assemble(eng: Path) -> int:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
     from hacvsp import ledger as L, spec as S  # noqa: E402
@@ -65,7 +60,7 @@ def assemble(eng: Path) -> int:
     # ---- stage-by-stage table
     rows = []
     for s in S.stages():
-        v = _latest(led, s["order"])
+        v = L.latest(led, s["order"])
         rows.append(
             f"| {s['order']} | {s['stage']} | {s['cadence']} | "
             f"{v['decision'] if v else 'PENDING'} | {s.get('gate', {}).get('criteria', '')} |"

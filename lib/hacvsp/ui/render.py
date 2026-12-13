@@ -106,7 +106,7 @@ def stage_page(slug: str, n: int) -> bytes:
     edir = spec.REPO_ROOT / "engagements" / slug
     led = ledger_mod.load(edir)
     s = spec.stage_by_order(n)
-    history = [v for v in led.get("verdicts", []) if v["stage"] == n]
+    history = ledger_mod.stage_history(led, n)
     body = "".join(f"""
 <h2>{esc(v['timestamp'])}: {_badge(v['decision'])}</h2>
 <pre>{esc(__import__('json').dumps({k: v[k] for k in ('failures','evidence','details') if k in v}, indent=1)[:4000])}</pre>"""

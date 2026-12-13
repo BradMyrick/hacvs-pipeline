@@ -158,27 +158,10 @@ def cmd_stage(args) -> None:
     verdict = _gate_eval(eng_dir, n, run_id)
     if verdict["decision"] == "GO":
         evidence.publish(evidence.open_run(eng_dir, n, run_id))
-    s = spec.stage_by_order(n)
-    record = {
-        "stage": n,
-        "stage_name": s["stage"],
-        "cadence": s["cadence"],
-        "decision": verdict["decision"],
-        "run_id": verdict.get("run_id"),
-        "criteria": s.get("gate", {}).get("criteria"),
-        "failures": verdict.get("failures", []),
-        "warnings": verdict.get("warnings", []),
-        "evidence": verdict.get("evidence", []),
-        "details": verdict.get("details", {}),
-        "checks": verdict.get("checks", []),
-        "dry_run": verdict.get("dry_run", []),
-        "runner_exit": rc,
-        "forced": args.force,
-        "commit": ledger.target_commit(eng_dir),
-    }
-    if rc != 0:
-        record["failures"] = record["failures"] + [f"runner exit code {rc}"]
-        record["decision"] = "NO_GO"
+    run_meta = evidence.load_meta(eng_dir, run_id)
+    record = ledger.build_record(
+        eng_dir, n, verdict, run_meta=run_meta, runner_exit=rc, forced=args.force,
+    )
     led = ledger.append(eng_dir, record)
     print(ledger.render_table(led))
     if record["decision"] != "GO":
@@ -188,30 +171,18 @@ def cmd_stage(args) -> None:
 def cmd_gate(args) -> None:
     eng_dir = eng_mod.path(args.engagement)
     n = args.stage
-    s = spec.stage_by_order(n)
     run_id = args.run or evidence.latest_run_id(eng_dir, n)
+    run_meta = None
     if run_id:
         evidence.refresh(eng_dir, run_id)
+        try:
+            run_meta = evidence.load_meta(eng_dir, run_id)
+        except evidence.EvidenceError:
+            run_meta = None
     verdict = _gate_eval(eng_dir, n, run_id)
     if verdict["decision"] == "GO" and run_id:
         evidence.publish(evidence.open_run(eng_dir, n, run_id))
-    record = {
-        "stage": n,
-        "stage_name": s["stage"],
-        "cadence": s["cadence"],
-        "decision": verdict["decision"],
-        "run_id": verdict.get("run_id"),
-        "criteria": s.get("gate", {}).get("criteria"),
-        "failures": verdict.get("failures", []),
-        "warnings": verdict.get("warnings", []),
-        "evidence": verdict.get("evidence", []),
-        "details": verdict.get("details", {}),
-        "checks": verdict.get("checks", []),
-        "dry_run": verdict.get("dry_run", []),
-        "runner_exit": None,
-        "forced": False,
-        "commit": ledger.target_commit(eng_dir),
-    }
+    record = ledger.build_record(eng_dir, n, verdict, run_meta=run_meta)
     if not run_id:
         print(f"!! no run recorded for stage {n}. Run it first: "
               f"hacvsp stage {n} --engagement {args.engagement}", file=sys.stderr)
@@ -242,9 +213,16 @@ def cmd_status(args) -> None:
     else:
         slugs = eng_mod.list_engagements()
         if not slugs:
-            print("no engagements (create one: hacvsp audit <repo>)")
+            if args.json:
+                print(json.dumps([]))
+            else:
+                print("no engagements (create one: hacvsp audit <repo>)")
             return
         dirs = [eng_mod.path(s) for s in slugs]
+    if args.json:
+        payload = ledger.status_data(dirs[0]) if args.engagement else [ledger.status_data(d) for d in dirs]
+        print(json.dumps(payload, indent=2))
+        return
     for d in dirs:
         led = ledger.load(d)
         print(f"\n== engagement: {d.name} (target @ {ledger.target_commit(d)})")
@@ -390,8 +368,9 @@ def main(argv=None) -> None:
                     help="run id. Defaults to the latest run of this stage.")
     sp.set_defaults(fn=cmd_gate)
 
-    sp = sub.add_parser("status", help="gate ledger status")
+    sp = sub.add_parser("status", help="gate ledger status (--json)")
     sp.add_argument("--engagement")
+    sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_status)
 
     sp = sub.add_parser("doctor", help="fail-closed environment check")

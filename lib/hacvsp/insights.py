@@ -1,4 +1,4 @@
-"""Engagement insights — the data layer shared by the hacvsp CLI and ui.
+"""Engagement insights: the data layer shared by the hacvsp CLI and ui.
 
 New CLI verbs (also used by scripting):
   hacvsp fleet [--json]                    every engagement + tier rollups
@@ -48,8 +48,8 @@ def fleet_data(repo_root: Path | None = None) -> list[dict]:
         edir = root / "engagements" / slug
         meta = _load_json(edir / "engagement.json") or {}
         led = ledger_mod.load(edir)
-        verdicts = {v["stage"]: v for v in led.get("verdicts", [])}
-        last_stage = max((v["stage"] for v in led.get("verdicts", [])), default=0)
+        verdicts = ledger_mod.latest_map(led)
+        last_stage = max(verdicts, default=0)
         last_ts = max(
             [_mtime(edir / "GATE_LEDGER.json")] +
             [_mtime(p) for p in (edir / "logs").glob("stage-*.log")]
@@ -160,7 +160,7 @@ def pending_data(slug: str, repo_root: Path | None = None) -> dict:
     unratified = [d[:12] for d in digests if d[:12] not in signoff_text]
 
     led = ledger_mod.load(edir)
-    verdicts = {v["stage"]: v["decision"] for v in led.get("verdicts", [])}
+    verdicts = {n: v["decision"] for n, v in ledger_mod.latest_map(led).items()}
     stages_1_12_go = all(verdicts.get(n) == "GO" for n in range(1, 13))
 
     exceptions = {}
