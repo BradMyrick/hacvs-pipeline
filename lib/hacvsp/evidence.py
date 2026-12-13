@@ -242,6 +242,16 @@ def seal_failed(d: Path) -> dict:
     return meta
 
 
+def record_container(eng_dir: Path, run_id: str, container_id: str) -> dict:
+    """Record the Docker container id for a detached run so refresh() can inspect it."""
+    d = run_dir(eng_dir, run_id)
+    meta = read_meta(d)
+    meta["container_id"] = container_id
+    meta["container_running"] = True
+    write_meta(d, meta)
+    return meta
+
+
 def finalize(eng_dir: Path, run_id: str, *, runner_exit: int | None,
              tree_clean_after: bool | None) -> dict:
     """The CLI's last act on a run: record what the container and git reported."""
@@ -455,3 +465,44 @@ def publish(run: Run) -> dict:
         "run_id": run.run_id, "published": _now(), "files": copied}
     mpath.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
     return manifest
+
+
+def import_legacy(eng_dir: Path, stage: int) -> dict:
+    """Copy a v0.1.0 engagement's fixed-path artifacts/ into a sealed run so the new
+    parsers can be checked against them. Always marked allow=['import-legacy'], so
+    a gate grades it DRY_RUN at best and never GO."""
+    import shutil
+    from . import engagement as eng_mod
+
+    eng_dir = Path(eng_dir)
+    art_root = eng_dir / ARTIFACTS_REL
+    if not art_root.is_dir():
+        raise EvidenceError(f"legacy artifacts directory missing: {art_root}")
+
+    meta_cfg = eng_mod.load_meta(eng_dir)
+    commit = (meta_cfg.get("target") or {}).get("commit")
+    if not COMMIT_RE.match(str(commit or "")):
+        raise EvidenceError(f"engagement.json has invalid commit: {commit!r}")
+    try:
+        clean = target_state(eng_dir)["clean"]
+    except EvidenceError:
+        clean = False
+
+    meta = start(eng_dir, stage, commit=commit, tree_clean=clean,
+                 profile="audit", mode="enforce", allow=["import-legacy"])
+    d = run_dir(eng_dir, meta["run_id"])
+    mark_running(d)
+    (d / TOOLS).write_text(json.dumps({
+        "name": "import-legacy", "exit": 0, "seconds": 0.0,
+        "tolerated": False, "reason": "",
+    }) + "\n")
+    for item in sorted(art_root.iterdir()):
+        if item.name in ("runs", "PUBLISHED.json"):
+            continue
+        dst = d / item.name
+        if item.is_dir():
+            shutil.copytree(item, dst)
+        elif item.is_file():
+            shutil.copy2(item, dst)
+    seal(d)
+    return finalize(eng_dir, meta["run_id"], runner_exit=0, tree_clean_after=clean)

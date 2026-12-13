@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -84,6 +85,24 @@ def _check_ordering(eng_dir: Path, n: int, force: bool) -> None:
                 f"fix that first or use --force (fail-closed ordering)")
 
 
+def _int_env(key: str) -> int:
+    raw = os.environ[key].strip()
+    if not raw.isdigit():
+        die(f"{key} must be a non-negative integer, got {os.environ[key]!r}")
+    return int(raw)
+
+
+def _stage_params(n: int) -> dict:
+    params: dict = {}
+    if n == 9 and os.environ.get("HACVSP_MUTATION_LIMIT"):
+        params["mutation_limit"] = _int_env("HACVSP_MUTATION_LIMIT")
+    if n == 10:
+        for env_key, param_key in (("HACVSP_INV_RUNS", "inv_runs"), ("HACVSP_INV_DEPTH", "inv_depth")):
+            if os.environ.get(env_key):
+                params[param_key] = _int_env(env_key)
+    return params
+
+
 def cmd_stage(args) -> None:
     n = args.stage
     eng_dir = eng_mod.path(args.engagement)
@@ -96,13 +115,49 @@ def cmd_stage(args) -> None:
         if failures:
             die("doctor failed (fail-closed): " + "; ".join(failures))
 
-    rc = docker.run_stage(eng_dir, n, detach=args.detach)
+    try:
+        before = evidence.target_state(eng_dir)
+    except evidence.EvidenceError as exc:
+        die(f"cannot read client checkout state before stage {n}: {exc}")
+
+    allow = []
+    if args.allow_unpinned:
+        allow.append("allow-unpinned")
+    if args.no_doctor:
+        allow.append("no-doctor")
+    if args.force:
+        allow.append("force")
+
+    meta = evidence.start(
+        eng_dir, n,
+        commit=before["commit"],
+        tree_clean=before["clean"],
+        profile="audit",
+        mode="enforce",
+        params=_stage_params(n),
+        allow=allow,
+        detach=args.detach,
+    )
+    run_id = meta["run_id"]
+
+    rc, _ = docker.run_stage(eng_dir, n, run_id=run_id, detach=args.detach)
     if args.detach:
+        if rc != 0:
+            evidence.finalize(eng_dir, run_id, runner_exit=rc, tree_clean_after=None)
+            raise SystemExit(1)
         print("==> detached; when the run completes, evaluate with:")
-        print(f"    hacvsp gate {n} --engagement {args.engagement}")
+        print(f"    hacvsp gate {n} --engagement {args.engagement} --run {run_id}")
         return
 
-    verdict = _gate_eval(eng_dir, n)
+    try:
+        after_clean = evidence.target_state(eng_dir)["clean"]
+    except evidence.EvidenceError:
+        after_clean = False
+    evidence.finalize(eng_dir, run_id, runner_exit=rc, tree_clean_after=after_clean)
+
+    verdict = _gate_eval(eng_dir, n, run_id)
+    if verdict["decision"] == "GO":
+        evidence.publish(evidence.open_run(eng_dir, n, run_id))
     s = spec.stage_by_order(n)
     record = {
         "stage": n,
@@ -138,6 +193,8 @@ def cmd_gate(args) -> None:
     if run_id:
         evidence.refresh(eng_dir, run_id)
     verdict = _gate_eval(eng_dir, n, run_id)
+    if verdict["decision"] == "GO" and run_id:
+        evidence.publish(evidence.open_run(eng_dir, n, run_id))
     record = {
         "stage": n,
         "stage_name": s["stage"],
@@ -162,6 +219,21 @@ def cmd_gate(args) -> None:
     print(ledger.render_table(led))
     if record["decision"] != "GO":
         raise SystemExit(1)
+
+
+def cmd_import_legacy(args) -> None:
+    eng_dir = eng_mod.path(args.engagement)
+    stages = [args.stage] if args.stage is not None else [s["order"] for s in spec.stages()]
+    for n in stages:
+        try:
+            meta = evidence.import_legacy(eng_dir, n)
+        except evidence.EvidenceError as exc:
+            die(f"import-legacy stage {n} failed: {exc}")
+        verdict = _gate_eval(eng_dir, n, meta["run_id"])
+        print(f"stage {n:02d} ({meta['run_id']}): {verdict['decision']} "
+              f"(failures={len(verdict.get('failures', []))}, dry_run={len(verdict.get('dry_run', []))})")
+        for fail_msg in verdict.get("failures", [])[:5]:
+            print(f"  - {fail_msg}")
 
 
 def cmd_status(args) -> None:
@@ -360,6 +432,12 @@ def main(argv=None) -> None:
     sp.add_argument("--engagement", required=True)
     sp.add_argument("--commit", default=None)
     sp.set_defaults(fn=cmd_repin)
+
+    sp = sub.add_parser("import-legacy",
+                        help="import legacy artifacts/ into a DRY_RUN sealed run for parser checks")
+    sp.add_argument("--engagement", required=True)
+    sp.add_argument("--stage", type=int, default=None, choices=range(1, 15))
+    sp.set_defaults(fn=cmd_import_legacy)
 
     sp = sub.add_parser("fleet", help="all engagements + rollups (--json)")
     sp.add_argument("--json", action="store_true")

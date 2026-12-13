@@ -1,100 +1,77 @@
 #!/usr/bin/env bash
-# Stage 3: spec linting & static analysis (PR tier)
-# Gate: zero unsuppressed static warnings; 100% of suppression entries
-#       cryptographically signed and structurally valid.
-set -uo pipefail
-umask 0000  # container-created evidence stays host-manageable (runners execute as root)
-ENG="${ENGAGEMENT_DIR:-/engagement}"
-TARGET="$ENG/target"; ART="$ENG/artifacts"
-mkdir -p "$ART"
-stage_fail=0
-note() { echo "[stage-03] $*"; }
-fail() { echo "[stage-03] FAIL: $*" | tee "$ART/stage-03-failures.txt" >&2; exit 1; }
+# Stage 3: spec linting and static analysis (PR tier)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
+hacvsp_init 03
 
-cd "$TARGET" || { fail "target/ missing"; exit 1; }
+cd "$TARGET" || fail "target/ missing"
 
 note "tool versions"
 slither --version 2>/dev/null | head -1 || fail "slither unavailable"
 solhint --version 2>/dev/null || fail "solhint unavailable"
 scribble --version 2>/dev/null || fail "scribble unavailable"
 
-# --- Scribble: parse & validate inline specification annotations
-note "scribble annotation instrumentation (spec parsing)"
-mkdir -p /tmp/scribble-out
+# --- Scribble: parse inline specification annotations when present
+ANNOTATIONS=$(grep -c "/// #if" -r src 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
+note "scribble annotation directives in src/: ${ANNOTATIONS}"
 SOL_FILES="$(find src -name '*.sol' 2>/dev/null | tr '\n' ' ')"
 REMAPS="$(grep -vE '^\s*(#|$)' remappings.txt 2>/dev/null | tr '\n' ';' | sed 's/;$//')"
 SCRIBBLE_REMAP_FLAG=()
 [ -n "$REMAPS" ] && SCRIBBLE_REMAP_FLAG=(--path-remapping "$REMAPS")
-if [ -z "$SOL_FILES" ]; then
-  note "no .sol sources under src/ (recorded: not a gate failure)"
-elif scribble $SOL_FILES --output-mode flat --output /tmp/scribble-out/instrumented.sol \
-    --instrumentation-metadata-file /tmp/scribble-out/metadata.json \
-    "${SCRIBBLE_REMAP_FLAG[@]}" \
-    > "$ART/scribble-output.txt" 2>&1; then
-  note "scribble annotations parsed OK"
+if [ "$ANNOTATIONS" -gt 0 ] && [ -n "$SOL_FILES" ]; then
+  SCRIB_TMP="$(mktemp -d /tmp/scribble-out.XXXXXX)"
+  run_tool scribble scribble $SOL_FILES --output-mode flat \
+    --output "$SCRIB_TMP/instrumented.sol" \
+    --instrumentation-metadata-file "$SCRIB_TMP/metadata.json" \
+    "${SCRIBBLE_REMAP_FLAG[@]}" > "$ART/scribble-output.txt" 2>&1 \
+    || { rm -rf "$SCRIB_TMP"; fail "scribble failed to parse annotations: see scribble-output.txt"; }
+  rm -rf "$SCRIB_TMP"
 else
-  rc=$?
-  if grep -q "Found 0 annotations" "$ART/scribble-output.txt" 2>/dev/null; then
-    note "scribble parsed sources: 0 annotations (0.7.10 flat-output crash bug bypassed)"
-  elif grep -qi "no annotations" "$ART/scribble-output.txt" 2>/dev/null; then
-    note "no scribble annotations found (recorded: not a gate failure)"
-  else
-    fail "scribble failed to parse annotations (rc=$rc): see artifacts/scribble-output.txt"
-  fi
+  printf '0 annotations in src/\n' > "$ART/scribble-output.txt"
 fi
-ANNOTATIONS=$(grep -c "/// #if" -r src 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
-note "annotation directives found in src/: ${ANNOTATIONS}"
 
-# --- Slither (JSON + SARIF + triage checklist)
+# --- Slither (JSON + SARIF + checklist).
+# Pass an explicit empty config file so a checkout slither.config.json cannot
+# exclude detectors, and pass --show-ignored-findings so inline comments cannot
+# silence detectors. Slither 0.11.6 exits 255 whenever any detector fires; the
+# Stage 3 gate reads slither-report.json directly and applies ratified suppressions.
 note "slither analysis"
-slither . \
-  --json "$ART/slither-report.json" \
-  --sarif "$ART/slither-report.sarif" \
-  --checklist > "$ART/slither-checklist.md" 2> "$ART/slither-stderr.txt" \
-  || note "slither exited non-zero (findings present or config error: aggregator will judge)"
+SLITHER_CFG="$(mktemp /tmp/slither-empty-cfg.XXXXXX.json)"
+printf '{}\n' > "$SLITHER_CFG"
+run_tool_tolerate slither "findings judged by stage 3 gate" \
+  bash -c 'slither . --config-file "$1" --show-ignored-findings --json "$2" --sarif "$3" --checklist > "$4" 2> "$5"' \
+  _ "$SLITHER_CFG" "$ART/slither-report.json" "$ART/slither-report.sarif" "$ART/slither-checklist.md" "$ART/slither-stderr.txt" \
+  || note "slither exited non-zero (findings present or error: gate evaluates slither-report.json)"
+rm -f "$SLITHER_CFG"
+[ -s "$ART/slither-report.json" ] || fail "slither wrote no slither-report.json: see slither-stderr.txt"
 
-# --- Solhint (JSON), with the pipeline's rule set: its 18 security rules, as
-#     errors. Nothing in the checkout decides what runs:
-#       --config       replaces the checkout's own .solhint.json
-#       --ignore-path  replaces its .solhintignore. That file takes sources out
-#                      of the run, and the report does not say so.
-#       --disc         turns off solhint's check for a newer version of itself,
-#                      so the stage asks nothing of the npm registry.
-#     A comment in a source switches rules off too (solhint-disable and its
-#     forms), and no flag turns that off. So solhint lints a copy.
-#     solhint_copy.py copies the .sol files under src/ to scratch, makes those
-#     comments inert in the copies, on the same lines, and writes where they
-#     are in the checkout. The checkout is read and never written.
-#     solhint exits 0 with warnings and 255 when no file matched, so the report
-#     is checked here and counted by the aggregator.
+# --- Solhint (JSON) on a copy of src/ with solhint-disable/enable comments made inert
 note "solhint analysis"
 SOLHINT_COPY="$(mktemp -d /tmp/solhint-src.XXXXXX)" \
   || fail "no scratch directory for the solhint copy"
-python3 /pipeline/stages/03-static-analysis/solhint_copy.py src "$SOLHINT_COPY/src" \
-  "$ART/solhint-directives.json" \
-  || fail "could not prepare the sources under src/ for solhint. No .sol file there, or one that could not be read or copied"
-(
-  cd "$SOLHINT_COPY" && solhint 'src/**/*.sol' --config /pipeline/stages/03-static-analysis/solhint.json \
-    --ignore-path /dev/null --disc --formatter json
-) > "$ART/solhint-report.json" 2> "$ART/solhint-stderr.txt"
-rc=$?
+run_tool solhint-copy python3 "$PIPELINE/stages/03-static-analysis/solhint_copy.py" \
+  src "$SOLHINT_COPY/src" "$ART/solhint-directives.json" \
+  || { rm -rf "$SOLHINT_COPY"; fail "could not prepare src/ copy for solhint"; }
+run_tool_tolerate solhint "findings judged by stage 3 gate" \
+  bash -c 'cd "$1" && solhint "src/**/*.sol" --config "$2" --ignore-path /dev/null --disc --formatter json > "$3" 2> "$4"' \
+  _ "$SOLHINT_COPY" "$PIPELINE/stages/03-static-analysis/solhint.json" "$ART/solhint-report.json" "$ART/solhint-stderr.txt" \
+  || note "solhint exited non-zero (findings judged by stage 3 gate)"
 rm -rf "$SOLHINT_COPY"
-[ -s "$ART/solhint-report.json" ] \
-  || fail "solhint wrote no report (exit $rc). A config error, or a source it could not read: see artifacts/solhint-stderr.txt"
-python3 -c "import json,sys; sys.exit(0 if isinstance(json.load(open(sys.argv[1])), list) else 1)" \
-  "$ART/solhint-report.json" || fail "artifacts/solhint-report.json is not a JSON list"
-note "solhint exit $rc (1 when it found something; the aggregator judges)"
+[ -s "$ART/solhint-report.json" ] || fail "solhint wrote no report: see solhint-stderr.txt"
 
-# --- Normalize + suppression governance
-note "SARIF aggregation + suppression gating"
-python3 /pipeline/tools/sarif-aggregator/sarif_aggregator.py \
-  --slither-json "$ART/slither-report.json" \
-  --solhint-json "$ART/solhint-report.json" \
-  --suppressions .security-suppressions.json \
-  --out "$ART/static-analysis-summary.json" \
-  || fail "sarif aggregator failed"
+# --- Aggregator summary for UI inbox (informational; gate reads primary reports directly)
+SUPP_ARG=()
+if [ -f "$ENG/governance/suppressions.json" ]; then
+  SUPP_ARG=(--suppressions "$ENG/governance/suppressions.json")
+elif [ -f "$TARGET/.security-suppressions.json" ]; then
+  SUPP_ARG=(--suppressions "$TARGET/.security-suppressions.json")
+fi
+run_tool_tolerate sarif-aggregator "summary is informational; gate reads primary reports" \
+  python3 "$PIPELINE/tools/sarif-aggregator/sarif_aggregator.py" \
+    --slither-json "$ART/slither-report.json" \
+    --solhint-json "$ART/solhint-report.json" \
+    "${SUPP_ARG[@]}" \
+    --out "$ART/static-analysis-summary.json" \
+  || note "sarif-aggregator exited non-zero (recorded)"
 
-note "summary:"
-python3 -c "import json;d=json.load(open('$ART/static-analysis-summary.json'));print(json.dumps({k:d[k] for k in ('totals','invalid_suppressions') if k in d},indent=2))" 2>/dev/null || true
-
-exit $stage_fail
+note "stage 3 run artifacts written to $ART"
+exit 0

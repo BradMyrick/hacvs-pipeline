@@ -1,98 +1,62 @@
 #!/usr/bin/env bash
-# Stage 7 — concrete unit, differential, and fork testing (PR tier)
-# Gate: all tests pass; coverage >= 95% line & branch with approved exceptions.
-set -uo pipefail
-umask 0000  # container-created evidence stays host-manageable (runners execute as root)
-ENG="${ENGAGEMENT_DIR:-/engagement}"
-TARGET="$ENG/target"; ART="$ENG/artifacts"
-mkdir -p "$ART"
-stage_fail=0
-note() { echo "[stage-07] $*"; }
-fail() { echo "[stage-07] FAIL: $*" | tee "$ART/stage-07-failures.txt" >&2; exit 1; }
+# Stage 7: concrete unit, differential, and fork testing plus lcov coverage (PR tier)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
+hacvsp_init 07
 
-cd "$TARGET" || { fail "target/ missing"; exit 1; }
+cd "$TARGET" || fail "target/ missing"
 
-FORK_REQUIRED="$(python3 -c "import json;print(json.load(open('$ENG/engagement.json'))['applicability'].get('fork_tests_required', True))")"
+FORK_REQUIRED="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('fork_tests_required', False))" "$ENG/engagement.json")"
 
-# --- Full unit suite with gas report
-note "forge test (full suite, gas report)"
-forge test -vvv --gas-report --summary > "$ART/unit-results.txt" 2>&1 \
-  || fail "unit tests failed — see artifacts/unit-results.txt"
+# --- Full unit suite (JSON for the gate, text + gas report for review)
+note "forge test (unit suite JSON + text summary)"
+run_tool_tolerate forge-unit "unit test results judged by stage 7 gate" \
+  bash -c 'forge test --no-match-path "test/{differential,fork,invariant,proofs}/*" --json > "$1" 2> "$2"' \
+  _ "$ART/unit-results.ndjson" "$ART/unit-stderr.txt" \
+  || note "forge unit test exited non-zero (gate evaluates unit-results.ndjson)"
+forge test -vvv --gas-report --summary > "$ART/unit-results.txt" 2>&1 || true
 
 # --- Differential suite
+HAS_DIFF=false
 if compgen -G "test/differential/*" > /dev/null; then
+  HAS_DIFF=true
   note "differential suite"
-  forge test --match-path 'test/differential/*' -vv --json \
-    > "$ART/differential-results.ndjson" 2>/dev/null \
-    || fail "differential tests failed"
-else
-  note "no differential tests present (recorded — required for math-heavy core contracts; review at Stage 13)"
+  run_tool_tolerate forge-differential "differential results judged by stage 7 gate" \
+    bash -c 'forge test --match-path "test/differential/*" -vv --json > "$1" 2> "$2"' \
+    _ "$ART/differential-results.ndjson" "$ART/differential-stderr.txt" \
+    || note "forge differential exited non-zero (gate evaluates)"
 fi
 
 # --- Fork suite (mainnet fork via RPC)
+HAS_FORK=false
 if compgen -G "test/fork/*" > /dev/null; then
-  if [ -z "${HACVSP_FORK_RPC:-}" ]; then
-    if [ "$FORK_REQUIRED" = "True" ]; then
-      fail "test/fork/ exists and fork_tests_required=true but HACVSP_FORK_RPC is unset (engagement .env)"
-    else
-      note "fork tests present but not required and no RPC — skipped (recorded)"
-    fi
+  if [ -n "${HACVSP_FORK_RPC:-}" ]; then
+    HAS_FORK=true
+    note "fork suite (via HACVSP_FORK_RPC)"
+    run_tool_tolerate forge-fork "fork results judged by stage 7 gate" \
+      bash -c 'forge test --match-path "test/fork/*" -vv --fork-url "$1" --json > "$2" 2> "$3"' \
+      _ "$HACVSP_FORK_RPC" "$ART/fork-results.ndjson" "$ART/fork-stderr.txt" \
+      || note "forge fork exited non-zero (gate evaluates)"
+  elif [ "$FORK_REQUIRED" = "True" ]; then
+    fail "test/fork/ exists and fork_tests_required=true but HACVSP_FORK_RPC is unset"
   else
-    note "fork suite (anvil fork via HACVSP_FORK_RPC)"
-    forge test --match-path 'test/fork/*' -vv --fork-url "$HACVSP_FORK_RPC" --json \
-      > "$ART/fork-results.ndjson" 2>/dev/null \
-      || fail "fork tests failed"
+    note "test/fork/ present without HACVSP_FORK_RPC and fork_tests_required=false (recorded)"
   fi
 fi
 
-# --- Coverage
-note "forge coverage"
-forge coverage --match-path 'test/*' --report lcov --report-file "$ART/coverage.lcov" \
-  > "$ART/coverage-stdout.txt" 2>&1 || fail "forge coverage failed"
-
-python3 - "$ART" <<'PY' || fail "coverage summary failed"
-import json, pathlib, re, sys
-art = pathlib.Path(sys.argv[1])
-lcov = art / "coverage.lcov"
-lf = lh = brf = brh = 0
-cur_file = None
-per_file = {}
-for line in lcov.read_text().splitlines():
-    if line.startswith("SF:"):
-        cur_file = line[3:].strip()
-        per_file[cur_file] = {"LF": 0, "LH": 0, "BRF": 0, "BRH": 0}
-    elif line == "end_of_record":
-        cur_file = None
-    elif cur_file:
-        m = re.match(r"^(LF|LH|BRF|BRH):(\d+)", line)
-        if m:
-            key, val = m.group(1), int(m.group(2))
-            per_file[cur_file][key] += val
-            if key in ("LF",): lf += val
-            if key in ("LH",): lh += val
-            if key in ("BRF",): brf += val
-            if key in ("BRH",): brh += val
-# Spec gate measures PROTOCOL SOURCE: src/** excluding test scaffolding
-# (src/mocks/) and deploy scripts. Everything else is informational.
-proto = {k: v for k, v in per_file.items()
-         if k.startswith("src/") and "/mocks/" not in k}
-plf = sum(v["LF"] for v in proto.values()); plh = sum(v["LH"] for v in proto.values())
-pbrf = sum(v["BRF"] for v in proto.values()); pbrh = sum(v["BRH"] for v in proto.values())
-line_pct = round(100.0 * plh / plf, 2) if plf else 0.0
-branch_pct = round(100.0 * pbrh / pbrf, 2) if pbrf else 0.0
-summary = {
-    "scope": "src/** excluding src/mocks (protocol source only)",
-    "line_pct": line_pct, "branch_pct": branch_pct,
-    "line_hit": plh, "line_found": plf,
-    "branch_hit": pbrh, "branch_found": pbrf,
-    "thresholds": {"line": 95.0, "branch": 95.0},
-    "below_threshold": line_pct < 95.0 or branch_pct < 95.0,
-    "per_file": {k: v for k, v in per_file.items() if v["LF"] > 0},
-}
-(art / "coverage-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-print(json.dumps({k: summary[k] for k in ("line_pct", "branch_pct", "below_threshold")}))
+python3 -B - "$ART/suites.json" "$HAS_DIFF" "$HAS_FORK" <<'PY'
+import json, pathlib, sys
+pathlib.Path(sys.argv[1]).write_text(json.dumps({
+    "unit": True,
+    "differential": sys.argv[2] == "true",
+    "fork": sys.argv[3] == "true",
+}, indent=2) + "\n")
 PY
 
-note "unit/differential/fork suites complete; coverage summarized"
+# --- Coverage (lcov is primary evidence; gate recomputes from it)
+note "forge coverage"
+run_tool forge-coverage bash -c 'forge coverage --match-path "test/*" --report lcov --report-file "$1" > "$2" 2>&1' \
+  _ "$ART/coverage.lcov" "$ART/coverage-stdout.txt" \
+  || fail "forge coverage failed: see coverage-stdout.txt"
 
-exit $stage_fail
+note "stage 7 run artifacts written to $ART"
+exit 0

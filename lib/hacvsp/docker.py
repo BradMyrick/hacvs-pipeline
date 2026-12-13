@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import sig, spec
+from . import evidence, sig, spec
 
 REPO_ROOT = spec.REPO_ROOT
 PINS_ENV = REPO_ROOT / "docker" / "pins.env"
@@ -36,11 +36,19 @@ def _compose_base(eng_dir: Path) -> list[str]:
     ]
 
 
-def run_stage(eng_dir: Path, n: int, detach: bool = False) -> int:
-    """Run stage n inside its pinned container. Returns exit code."""
+def run_stage(eng_dir: Path, n: int, run_id: str, detach: bool = False) -> tuple[int, str | None]:
+    """Run stage n inside its pinned container for `run_id`.
+
+    Returns (exit_code, container_id). Detached runs omit `--rm` so Docker retains
+    the container's exit status for `evidence.refresh()` and store container_id in
+    RUN.json immediately on launch."""
     eng_dir = eng_dir.resolve()
     env = dict(os.environ)
     env["ENGAGEMENT_DIR"] = str(eng_dir)
+    env["HACVSP_RUN_ID"] = run_id
+    env["HACVSP_RUN_DIR"] = f"/engagement/artifacts/runs/{run_id}"
+    if n == 12:
+        env.setdefault("KPROFILE_TELEMETRY_DISABLED", "true")
 
     if n == 12:
         # Kontrol runs as the image's uid 1010, so widen permissions on the
@@ -61,28 +69,40 @@ def run_stage(eng_dir: Path, n: int, detach: bool = False) -> int:
         print("    (stage 12: engagement workspace permissions widened for uid 1010)")
 
     cmd = _compose_base(eng_dir)
-    if "HACVSP_INV_RUNS" in env:
-        pass  # forwarded automatically via compose interpolation
-    cmd += ["run", "--rm"]
     if detach:
-        cmd += ["-d"]
-    cmd += [f"stage-{n:02d}"]
+        cmd += ["run", "-d", f"stage-{n:02d}"]
+    else:
+        cmd += ["run", "--rm", f"stage-{n:02d}"]
 
     log_dir = eng_dir / "logs"
     log_dir.mkdir(exist_ok=True)
     log_path = log_dir / f"stage-{n:02d}.log"
 
-    print(f"==> docker compose run stage-{n:02d} (engagement: {eng_dir.name})")
+    print(f"==> docker compose run stage-{n:02d} (engagement: {eng_dir.name}, run: {run_id})")
     print(f"    log: {log_path}")
+    if detach:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True)
+        with open(log_path, "ab") as logf:
+            logf.write((proc.stdout + proc.stderr).encode())
+        cid = None
+        if proc.returncode == 0:
+            lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+            cid = lines[-1] if lines else None
+            if cid:
+                evidence.record_container(eng_dir, run_id, cid)
+            print(f"    (detached container {cid or '?'}; inspect with: "
+                  f"hacvsp gate {n} --engagement {eng_dir.name} --run {run_id})")
+        else:
+            print(f"!! stage-{n:02d} detached launch FAILED (exit {proc.returncode}): "
+                  f"see {log_path}", file=sys.stderr)
+        return proc.returncode, cid
+
     with open(log_path, "ab") as logf:
         proc = subprocess.run(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT)
-    if detach:
-        print("    (detached; inspect with: hacvsp logs "
-              f"{n} --engagement {eng_dir.name})")
-    elif proc.returncode != 0:
+    if proc.returncode != 0:
         print(f"!! stage-{n:02d} runner FAILED (exit {proc.returncode}): "
               f"see {log_path}", file=sys.stderr)
-    return proc.returncode
+    return proc.returncode, None
 
 
 def follow_logs(eng_dir: Path, n: int) -> int:

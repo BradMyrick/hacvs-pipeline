@@ -1,89 +1,60 @@
 #!/usr/bin/env bash
-# Stage 12 — EVM-level theorem proving via Kontrol/KEVM (RELEASE tier, long-running)
-# Gate: zero failed proofs; coverage-enforced non-vacuity.
-# NOTE: runs in the pinned kontrol image (docker/compose.yaml service stage-12).
-set -uo pipefail
-umask 0000  # container-created evidence stays host-manageable (runners execute as root)
-ENG="${ENGAGEMENT_DIR:-/engagement}"
-TARGET="$ENG/target"; ART="$ENG/artifacts"
-mkdir -p "$ART"
-stage_fail=0
-note() { echo "[stage-12] $*"; }
-fail() { echo "[stage-12] FAIL: $*" | tee "$ART/stage-12-failures.txt" >&2; exit 1; }
+# Stage 12: EVM-level theorem proving via Kontrol/KEVM (RELEASE tier, long-running)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
+hacvsp_init 12
 
-cd "$TARGET" || { fail "target/ missing"; exit 1; }
+# Q16 (confirmed 2026-12-13): disable Kontrol anonymous usage telemetry.
+export KPROFILE_TELEMETRY_DISABLED=true
 
-MATCH="$(python3 -c "import json;print(json.load(open('$ENG/engagement.json'))['applicability'].get('kontrol_match','Proof*'))")"
-COV_MIN="$(python3 -c "import json;print(json.load(open('$ENG/engagement.json'))['applicability'].get('kontrol_coverage_min_pct',90))")"
-note "proof match: ${MATCH} | coverage floor: ${COV_MIN}%"
+cd "$TARGET" || fail "target/ missing"
+command -v kontrol >/dev/null 2>&1 || fail "kontrol binary not on PATH (must run in stage-12/kontrol image)"
 
-command -v kontrol >/dev/null 2>&1 || { fail "kontrol binary not on PATH (must run in stage-12/kontrol image)"; exit 1; }
+MATCH="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('kontrol_match', 'test_Proof*'))" "$ENG/engagement.json")"
+note "proof match: ${MATCH}"
 
-note "kontrol build (KEVM kompilation — first run is slow; cache volume persists it)"
-kontrol build > "$ART/kontrol-build.log" 2>&1 \
-  || fail "kontrol build failed — see artifacts/kontrol-build.log"
+TMP_OUT="$(mktemp -d /tmp/hacvsp-s12.XXXXXX)" || fail "could not create scratch build dir"
+run_tool forge-build forge build --build-info --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
+  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+mkdir -p "$ART/out/build-info"
+cp "$TMP_OUT"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
+  || { rm -rf "$TMP_OUT"; fail "no build-info JSON produced"; }
+rm -rf "$TMP_OUT"
 
-# prove each test individually — Kontrol truncates multi-test log names with
-# "…" which breaks name extraction; individual runs give unambiguous results.
-: > "$ART/kontrol-prove.log"
-IFS='|' read -r -a MATCHES <<< "$MATCH"
-for m in "${MATCHES[@]}"; do
-  m="$(echo "$m" | xargs)"
-  [ -n "$m" ] || continue
-  note "kontrol prove: $m"
-  echo "=== $m ===" >> "$ART/kontrol-prove.log"
-  timeout "${KONTROL_TIMEOUT:-1200}" kontrol prove --match-test "$m" --workers 1 \
-    >> "$ART/kontrol-prove.log" 2>&1 \
-    || note "kontrol prove exited non-zero for $m (parsed below)"
-done
+note "kontrol build"
+run_tool "kontrol build" bash -c 'kontrol build > "$1" 2>&1' _ "$ART/kontrol-build.log" \
+  || fail "kontrol build failed: see kontrol-build.log"
 
-# kontrol 1.0.255 has no view-coverage subcommand; capture proof inventory via
-# `kontrol list` instead — non-vacuity is carried by review/KONTROL_VACUITY.md
-note "kontrol list (proof inventory; no view-coverage in 1.0.255)"
-kontrol list > "$ART/kontrol-list.txt" 2>&1 || note "kontrol list unavailable (recorded)"
+note "kontrol prove ($MATCH)"
+run_tool "kontrol prove" bash -c 'timeout "$1" kontrol prove --match-test "$2" --workers 1 > "$3" 2> "$4"' \
+  _ "${KONTROL_TIMEOUT:-1200}" "$MATCH" "$ART/kontrol-prove.log" "$ART/kontrol-prove.err" \
+  || note "kontrol prove exited non-zero (gate evaluates kontrol-prove.log and kontrol-list.txt)"
 
-python3 - "$ART" "$COV_MIN" <<'PY' || fail "kontrol results parsing found failures"
-import json, pathlib, re, sys
-art, cov_min = pathlib.Path(sys.argv[1]), float(sys.argv[2])
-prove_log = (art / "kontrol-prove.log").read_text()
-proof_names = re.findall(r"(Proof\w*)", prove_log)
+note "kontrol list"
+run_tool "kontrol list" bash -c 'kontrol list > "$1" 2>&1' _ "$ART/kontrol-list.txt" \
+  || fail "kontrol list failed"
 
-passed, failed = [], []
-for section in prove_log.split("=== ")[1:]:
-    name = section.split(" ===")[0].strip()
-    body = section.split("===", 1)[1] if "===" in section else section
-    # Kontrol emits explicit end-of-run markers per proof; ANSI-safe text match
-    if "PROOF PASSED" in body and "PROOF FAILED" not in body:
-        passed.append(name)
-    elif "PROOF FAILED" in body:
-        failed.append(name)
-coverage_pct = None  # no CLI coverage metric in kontrol 1.0.255
-proofs = {
-    "passed": sorted(set(passed)),
-    "failed": sorted(set(failed)),
-    "failed_count": len(set(failed)),
-    "total": len(set(passed)) + len(set(failed)),
-    "coverage_pct": coverage_pct,
-    "coverage_min_pct": cov_min,
-    "ok": len(set(failed)) == 0 and len(set(passed)) > 0
-          and (coverage_pct is None or coverage_pct >= cov_min),
-}
-(art / "kontrol-proofs.json").write_text(json.dumps(proofs, indent=2) + "\n")
-(art / "kontrol-coverage.json").write_text(json.dumps({
-    "coverage_pct": coverage_pct, "min_required": cov_min,
-    "note": "kontrol 1.0.255 exposes no CLI coverage metric; non-vacuity is "
-            "enforced via review/KONTROL_VACUITY.md per-rule rationale "
-            "(gate-verified) plus the hevm cross-proof of the same corpus",
-    "proof_inventory": (art / "kontrol-list.txt").read_text()[:4000]
-    if (art / "kontrol-list.txt").exists() else "",
+# Bundle summaries matching SPEC stage 12 artifacts_output (Stage 12 gate reads
+# kontrol-list.txt and kontrol-prove.log directly).
+PYTHONPATH="$PIPELINE/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -B - "$ART" <<'PY'
+import json, pathlib, sys
+from hacvsp import kontrol
+art = pathlib.Path(sys.argv[1])
+list_text = (art / "kontrol-list.txt").read_text() if (art / "kontrol-list.txt").is_file() else ""
+try:
+    records = kontrol.parse_list(list_text, "kontrol-list.txt")
+except Exception:
+    records = []
+passed = sorted(r["name"] for r in records if r.get("status") == "PASSED")
+failed = sorted(r["name"] for r in records if r.get("status") == "FAILED")
+(art / "kontrol-proofs.json").write_text(json.dumps({
+    "passed": passed, "failed": failed, "failed_count": len(failed),
+    "total": len(records), "ok": len(failed) == 0 and len(passed) > 0,
 }, indent=2) + "\n")
-print(json.dumps({k: proofs[k] for k in ("total", "failed_count", "coverage_pct", "ok")}))
-sys.exit(0 if proofs["ok"] else 1)
+(art / "kontrol-coverage.json").write_text(json.dumps({
+    "note": "kontrol 1.0.255 exposes no coverage metric; non-vacuity is documented in review/KONTROL_VACUITY.md",
+    "proof_inventory": list_text[:4000],
+}, indent=2) + "\n")
 PY
 
-note "non-vacuity: review/KONTROL_VACUITY.md must document rationale per proof"
-if [ ! -f "$ENG/review/KONTROL_VACUITY.md" ]; then
-  fail "review/KONTROL_VACUITY.md missing — each proven rule needs non-vacuity rationale (symbolic inputs genuinely unconstrained, branch coverage non-trivial)"
-fi
-
-exit $stage_fail
+note "stage 12 run artifacts written to $ART"
+exit 0
