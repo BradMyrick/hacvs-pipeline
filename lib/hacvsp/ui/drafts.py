@@ -1,4 +1,4 @@
-"""Stage-13 review doc drafts — generated from real engagement evidence.
+"""Stage-13 review doc drafts: generated from real engagement evidence.
 
 An auditor should never face a blank page: the draft pre-populates every
 mandatory section with what the pipeline already knows (actors from the
@@ -24,12 +24,15 @@ def _art(slug: str, name: str):
 
 
 def _suppressions(slug: str) -> list[dict]:
-    p = spec.REPO_ROOT / "engagements" / slug / "target" / ".security-suppressions.json"
-    if p.exists():
-        try:
-            return json.loads(p.read_text())
-        except Exception:  # noqa: BLE001
-            return []
+    from .. import governance
+    base = spec.REPO_ROOT / "engagements" / slug
+    for rel in (governance.SUPPRESSIONS, governance.LEGACY_SUPPRESSIONS):
+        p = base / rel
+        if p.exists():
+            try:
+                return json.loads(p.read_text())
+            except Exception:  # noqa: BLE001
+                return []
     return []
 
 
@@ -49,14 +52,14 @@ def threat_model_draft(slug: str) -> str:
         for r in priv + pub) or "| _(none extracted)_ | | | | |"
 
     pub_list = "\n".join(
-        f"- [ ] `{r['contract']}.{r['function']}` — PUBLIC by design? annotate expected caller and abuse case"
-        for r in pub) or "- _(no PUBLIC state-changing functions — confirm at review)_"
+        f"- [ ] `{r['contract']}.{r['function']}`: PUBLIC by design? annotate expected caller and abuse case"
+        for r in pub) or "- _(no PUBLIC state-changing functions: confirm at review)_"
 
     untriaged = "\n".join(
-        f"- [ ] `{f.get('engine')}/{f.get('check')}` @ {f.get('file')}:{f.get('lines')} — assess exploitability"
+        f"- [ ] `{f.get('engine')}/{f.get('check')}` @ {f.get('file')}:{f.get('lines')}: assess exploitability"
         for f in _untriaged_statics(slug)) or "- _(inbox empty)_"
 
-    return f"""# THREAT_MODEL.md — {slug}
+    return f"""# THREAT_MODEL.md: {slug}
 
 ## Actor Matrix
 
@@ -88,13 +91,13 @@ _Checklist: enumerate every boundary where control crosses a trust line._
 - [ ] Admin/privilege boundary (owner powers enumerated, timelock status)
 - [ ] Upgrade/deployment boundary (proxy status confirmed, key custody)
 
-<fill: boundary 1 — who holds what, what crosses, what enforces safety>
+<fill: boundary 1: who holds what, what crosses, what enforces safety>
 
-<fill: boundary 2 — ...>
+<fill: boundary 2: ...>
 
 ## Economic Vectors
 
-_Checklist: each value-flow is gamed on paper — describe the attack and the
+_Checklist: each value-flow is gamed on paper: describe the attack and the
 control that blocks it._
 
 - [ ] Custody drain vectors (escrow withdrawal paths reviewed)
@@ -103,18 +106,18 @@ control that blocks it._
 - [ ] Rounding/dust accumulation reviewed
 - [ ] Upgrade/deployment boundary reviewed
 
-<fill: vector — attack description, precondition, control>
+<fill: vector: attack description, precondition, control>
 
 ## MEV Exposure
 
 _Checklist: ordering, backrunning, sandwich surfaces._
 
-- [ ] Executor races (first-mover advantage for tips — priority/censorship risk)
+- [ ] Executor races (first-mover advantage for tips: priority/censorship risk)
 - [ ] Backrunning opportunities (profitable follow-on transactions)
 - [ ] Oracle/state-dependence ordering risks
 - [ ] Cross-domain sequencing (if multi-chain)
 
-<fill: exposure — who can reorder what, and what it costs them>
+<fill: exposure: who can reorder what, and what it costs them>
 """
 
 
@@ -128,10 +131,10 @@ def spec_audit_draft(slug: str) -> str:
     mutation = _art(slug, "mutation-report.json")
     survivors = mutation.get("survivors", []) or []
     surv = "\n".join(
-        f"- [ ] Mutant #{s.get('id')} ({s.get('op')}) — equivalence confirmed or test to add"
+        f"- [ ] Mutant #{s.get('id')} ({s.get('op')}): equivalence confirmed or test to add"
         for s in survivors) or "- _(no surviving mutants)_"
 
-    return f"""# SPEC_AUDIT.md — {slug}
+    return f"""# SPEC_AUDIT.md: {slug}
 
 ## Invariant Completeness
 
@@ -165,9 +168,9 @@ _Checklist: the written intent is the spec; the code is checked against it._
 - [ ] Undocumented behaviors found in code are flagged as findings
 - [ ] Suppression justifications re-checked against stated intent
 
-<fill: concordance note — where code and docs agree>
+<fill: concordance note: where code and docs agree>
 
-<fill: divergence — where they don't, with severity>
+<fill: divergence: where they don't, with severity>
 
 ### Mutation survivors re-confirmed
 
@@ -176,16 +179,17 @@ _Checklist: the written intent is the spec; the code is checked against it._
 
 
 def signoff_draft(slug: str) -> str:
-    from .sign import canonical_entry_digest
+    import hashlib
+    from .. import governance
     supps = _suppressions(slug)
     rat_lines = []
     for e in supps:
-        d = canonical_entry_digest(e)
-        rat_lines.append(f"- [ ] `{d[:12]}` — {e.get('tool')}/{e.get('finding_id')} "
-                         f"@ {e.get('file')}:{e.get('line_range')} — ratified")
+        d = hashlib.sha256(governance.canonical(e)).hexdigest()
+        rat_lines.append(f"- [ ] `{d[:12]}`: {e.get('tool')}/{e.get('finding_id')} "
+                         f"@ {e.get('file')}:{e.get('line_range')} (ratified)")
     rat_block = "\n".join(rat_lines) or "- _(no suppressions)_"
 
-    return f"""# MANUAL_REVIEW_SIGNOFF.md — {slug}
+    return f"""# MANUAL_REVIEW_SIGNOFF.md: {slug}
 
 ## High-Risk Assembly
 

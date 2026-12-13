@@ -1,4 +1,4 @@
-"""hacvsp ui — HTTP server (stdlib ThreadingHTTPServer, localhost-only)."""
+"""hacvsp ui: HTTP server (stdlib ThreadingHTTPServer, localhost-only)."""
 from __future__ import annotations
 
 import json
@@ -121,22 +121,24 @@ class UiHandler(BaseHTTPRequestHandler):
             if parts[2] == "sign-suppression":
                 if f.get("confirm") != slug:
                     return self._redirect(base + "/findings",
-                                          f"sign blocked: confirmation must be the slug '{slug}'")
+                                          f"append blocked: confirmation must be the slug '{slug}'")
                 entry = actions.add_suppression(
                     slug, f, f.get("justification", ""), f.get("reviewer", "?"))
-                return self._redirect(base + "/findings",
-                                      f"SIGNED: {entry['tool']}/{entry['finding_id']} appended")
+                return self._redirect(
+                    base + "/findings",
+                    f"APPENDED to governance/suppressions.json: {entry['tool']}/{entry['finding_id']} "
+                    f"(ratify with hacvsp sign ratifications --engagement {slug})")
 
             if parts[2] == "reject":
                 actions.reject_finding(slug, f.get("id", "?"), f.get("title", "?"),
                                        f.get("note", ""))
-                return self._redirect(base + "/findings", f"rejected → review/FIXTASKS.md")
+                return self._redirect(base + "/findings", f"rejected -> review/FIXTASKS.md")
 
             if parts[2] == "regen-draft" and len(parts) == 4:
                 doc = unquote(parts[3])
                 if f.get("confirm", [""])[0] != slug:
                     return self._redirect(base + f"/review/{doc}",
-                                          f"regenerate blocked: type the slug to confirm")
+                                          "regenerate blocked: type the slug to confirm")
                 actions.regen_draft(slug, doc)
                 return self._redirect(base + f"/review/{doc}",
                                       "draft regenerated from engagement evidence")
@@ -149,31 +151,19 @@ class UiHandler(BaseHTTPRequestHandler):
                 missing = actions.save_workspace(slug, doc, sections)
                 warn = ", ".join(missing)
                 return self._redirect(base + f"/review/{doc}",
-                                      f"saved. ⚠ missing sections: {warn}" if warn else "saved ✓")
+                                      f"saved. missing sections: {warn}" if warn else "saved")
 
-            if parts[2] == "signoff-ui":
-                if f.get("confirm", [""])[0] != slug:
-                    return self._redirect(base + "/ratify",
-                                          f"sign-off blocked: type the slug to confirm")
-                try:
-                    actions.do_signoff_ui(slug, f.get("reviewer", "?"))
-                    return self._redirect(base + "/ratify", "STAGE-13 SIGNED via dashboard")
-                except Exception as exc:
-                    return self._redirect(base + "/ratify", f"sign-off failed: {exc}")
-
-            if parts[2] == "signoff":
-                if f.get("confirm") != slug:
-                    return self._redirect(base + "/ratify",
-                                          f"sign-off blocked: type the slug to confirm")
-                actions.do_signoff(slug, f.get("reviewer", "?"))
-                return self._redirect(base + "/ratify", "STAGE-13 SIGN-OFF RECORDED ✓")
+            if parts[2] in ("signoff-ui", "signoff"):
+                return self._redirect(
+                    base + "/ratify",
+                    f"wallet sign-off runs in a terminal: hacvsp sign signoff --engagement {slug} --wallet ledger")
 
             if parts[2] == "stage" and len(parts) == 5 and parts[4] == "run":
                 n = int(parts[3])
                 actions.run_stage(slug, n, detach=f.get("detach") == "1")
                 return self._redirect(base, f"stage {n} launched (detached={f.get('detach') == '1'})")
 
-        except Exception as exc:  # noqa: BLE001 — fail closed, show why
+        except Exception as exc:  # noqa: BLE001 (fail closed, show why)
             return self._redirect(base, f"action failed: {exc}")
         return self._err(404, "no such action")
 

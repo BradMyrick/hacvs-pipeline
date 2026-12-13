@@ -1,6 +1,6 @@
-"""hacvsp ui — local-first web dashboard (operator cockpit).
+"""hacvsp ui: local-first web dashboard for engagement triage and status.
 
 stdlib-only: ThreadingHTTPServer + server-rendered HTML + one vendored CSS.
-Binds 127.0.0.1 by default. Writes go to the same files the pipeline reads;
-signing shells out to ssh-keygen/cosign on the host — keys never render.
+Binds 127.0.0.1 by default. Signing is a terminal wallet action through
+`hacvsp sign` and `cast`, never through the HTTP server.
 """

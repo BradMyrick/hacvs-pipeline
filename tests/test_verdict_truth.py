@@ -9,7 +9,7 @@ import unittest
 
 import support
 from hacvsp import gatecore
-from test_gates import FIXTURES
+from test_gates import FIXTURES, evaluate_fixture
 
 MIGRATED = sorted(FIXTURES)
 
@@ -74,7 +74,7 @@ class Verdicts(support.FixtureCase):
         fixture = FIXTURES[stage]
         eng, run_id = self.build(stage, fixture["run"], tools=fixture.get("tools"),
                                  params=fixture.get("params"), **fixture.get("eng", {}))
-        return support.evaluate(eng, stage, run_id)
+        return evaluate_fixture(eng, stage, run_id)
 
     def test_no_passing_check_carries_failure_text(self):
         for stage in MIGRATED:

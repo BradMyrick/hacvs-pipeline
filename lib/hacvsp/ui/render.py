@@ -1,4 +1,4 @@
-"""Renderers — server-rendered HTML, classless pico CSS, zero JavaScript."""
+"""Renderers: server-rendered HTML, classless pico CSS, zero JavaScript."""
 from __future__ import annotations
 
 import html as H
@@ -19,7 +19,7 @@ def base(title: str, body: str, refresh: int | None = None) -> bytes:
     return (f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-{meta}<title>{esc(title)} — hacvsp</title>
+{meta}<title>{esc(title)}: hacvsp</title>
 <link rel="stylesheet" href="/static/pico.min.css">
 <style>
  body{{max-width:1180px;margin:1rem auto;padding:0 1rem;font-size:.92rem}}
@@ -56,7 +56,7 @@ def fleet_page(data: list[dict], flash: str = "") -> bytes:
 <h1>Engagements</h1>
 <table><thead><tr><th>engagement</th><th>commit</th><th>PR tier</th>
 <th>release</th><th>stages</th><th>last activity</th><th>live</th></tr></thead>
-<tbody>{rows or '<tr><td colspan="7" class="dim">no engagements — hacvsp audit &lt;repo&gt;</td></tr>'}</tbody></table>
+<tbody>{rows or '<tr><td colspan="7" class="dim">no engagements: hacvsp audit &lt;repo&gt;</td></tr>'}</tbody></table>
 <p class="dim">⬜ pending · ⚡ = log activity in the last 3 minutes (detached runs). Auto-refresh 20s.</p>
 """, refresh=20)
 
@@ -95,7 +95,7 @@ def engagement_page(slug: str, flash: str = "") -> bytes:
 <a href="/e/{slug}/review/MANUAL_REVIEW_SIGNOFF.md">📝 sign-off</a>
 <a href="/e/{slug}/bundle">📦 bundle preview</a>
 </div>
-<h2>Gate ledger — PR {_badge(led['overall']['pr_commit_tier'])} · RELEASE {_badge(led['overall']['release_gate_tier'])}</h2>
+<h2>Gate ledger: PR {_badge(led['overall']['pr_commit_tier'])} · RELEASE {_badge(led['overall']['release_gate_tier'])}</h2>
 <table><thead><tr><th>#</th><th>stage</th><th>tier</th><th>verdict</th><th>failures</th><th></th></tr></thead>
 <tbody>{rows}</tbody></table>
 <p class="dim">Auto-refresh 30s while stages run.</p>
@@ -108,11 +108,11 @@ def stage_page(slug: str, n: int) -> bytes:
     s = spec.stage_by_order(n)
     history = [v for v in led.get("verdicts", []) if v["stage"] == n]
     body = "".join(f"""
-<h2>{esc(v['timestamp'])} — {_badge(v['decision'])}</h2>
+<h2>{esc(v['timestamp'])}: {_badge(v['decision'])}</h2>
 <pre>{esc(__import__('json').dumps({k: v[k] for k in ('failures','evidence','details') if k in v}, indent=1)[:4000])}</pre>"""
                    for v in history[-4:])
     return base(f"{slug} stage {n}", f"""
-<h1>Stage {n} — {esc(s['stage'])}</h1>
+<h1>Stage {n}: {esc(s['stage'])}</h1>
 <p class="dim">{esc(s.get('gate',{}).get('criteria',''))}</p>
 <p><a href="/e/{slug}">← {esc(slug)}</a> · <a href="/pipeline/stages">runbooks are on disk: stages/{n:02d}-*/RUNBOOK.md</a></p>
 {body}""")
@@ -125,22 +125,22 @@ def findings_page(slug: str, items: list[dict], flash: str = "") -> bytes:
         if f.get("suppress_fields"):
             sf = f["suppress_fields"]
             sign_form = f"""
-<details><summary>sign &amp; suppress</summary>
+<details><summary>append suppression</summary>
 <form method="post" action="/e/{slug}/sign-suppression">
 <input type="hidden" name="tool" value="{esc(sf['tool'])}">
 <input type="hidden" name="finding_id" value="{esc(sf['finding_id'])}">
 <input type="hidden" name="file" value="{esc(sf.get('file',''))}">
 <input type="hidden" name="line_range" value="{esc(sf.get('line_range',''))}">
-<input type="text" name="justification" placeholder="justification (expert rationale)" required style="width:100%">
+<input type="text" name="justification" placeholder="justification (auditor rationale)" required style="width:100%">
 <div class="row"><input type="text" name="reviewer" placeholder="reviewer name" required>
 <input type="text" name="confirm" placeholder="type {esc(slug)} to confirm" required></div>
-<button>sign &amp; append</button></form></details>"""
+<button>append to governance</button></form></details>"""
         reject = f"""
 <form method="post" action="/e/{slug}/reject">
 <input type="hidden" name="id" value="{esc(f['id'])}">
 <input type="hidden" name="title" value="{esc(f['title'])}">
 <div class="row"><input type="text" name="note" placeholder="fix note" required>
-<button class="outline">reject → fixtask</button></div></form>"""
+<button class="outline">reject -> fixtask</button></div></form>"""
         rows += f"""<tr>
 <td class="mono dim">{esc(f['id'])}</td><td>{esc(f['kind'])}</td>
 <td class="mono">{esc(f['severity'])}</td><td><strong>{esc(f['title'])}</strong></td>
@@ -149,61 +149,56 @@ def findings_page(slug: str, items: list[dict], flash: str = "") -> bytes:
     flash_html = f'<div class="flash">{esc(flash)}</div>' if flash else ""
     return base(f"{slug} findings", f"""
 {flash_html}
-<h1>📥 Findings inbox — {esc(slug)}</h1>
+<h1>Findings inbox: {esc(slug)}</h1>
 <p class="dim">Unsuppressed statics, mutation survivors, mythril results, gate gaps.
-Signing appends a signed entry to the target's .security-suppressions.json — the exact
-governance the stage gates verify. Mutation survivors and coverage gaps are triaged via
-their exception docs (see <a href="/e/{slug}/ratify">ratification queue</a>).</p>
+Appending writes an entry to governance/suppressions.json (the checkout stays read-only).
+Ratify entries from the terminal with <code>hacvsp sign ratifications --engagement {esc(slug)} --wallet ledger</code>.</p>
 <table><thead><tr><th>id</th><th>kind</th><th>sev</th><th>finding</th><th>where</th><th>detail</th><th>action</th></tr></thead>
-<tbody>{rows or '<tr><td colspan="7">🎉 inbox empty</td></tr>'}</tbody></table>""")
+<tbody>{rows or '<tr><td colspan="7">inbox empty</td></tr>'}</tbody></table>""")
 
 
 def ratify_page(slug: str, p: dict, flash: str = "") -> bytes:
     docs = "".join(
-        f"<li>{'✅' if ok else '⬜'} <a href='/e/{slug}/review/{d}'>{d}</a></li>"
+        f"<li>{'[x]' if ok else '[ ]'} <a href='/e/{slug}/review/{d}'>{d}</a></li>"
         for d, ok in p["review_docs"].items())
     exc = "".join(
-        f"<li>{'✅' if v['signed'] else '⚠️' if v['present'] else '⬜'} {k}"
-        f" — {'signed' if v['signed'] else 'present, unsigned' if v['present'] else 'missing'}</li>"
+        f"<li>{'[x]' if v['signed'] else '[!]' if v['present'] else '[ ]'} {k}"
+        f": {'signed' if v['signed'] else 'present, unsigned' if v['present'] else 'missing'}</li>"
         for k, v in p["exceptions"].items())
     digests = (", ".join(p["unratified_suppression_digests"])
                if p["unratified_suppression_digests"] else "<em>all ratified</em>")
     flash_html = f'<div class="flash {"flash-warn" if "warn" in flash.lower() else ""}">{esc(flash)}</div>' if flash else ""
     signed = p['signoff_signed']
-    ok = "✅"
-    pend = "⬜"
+    ok = "[x]"
+    pend = "[ ]"
     signoff_status = f'{ok} <strong>SIGNED</strong>' if signed else f'{pend} not signed'
     if not signed:
         btn = f"""
 <div style="margin-top:1rem;border:2px solid #1b7f3b;padding:1rem;border-radius:8px;background:#f4fbf6">
-<strong>Sign Stage-13 Sign-Off</strong>
+<strong>Stage-13 Wallet Sign-Off (terminal action)</strong>
 <p class="dim" style="margin:.4rem 0;font-size:.85rem">
-Applies your ssh-ed25519 signature to MANUAL_REVIEW_SIGNOFF.md
-using the host's signing key. This is the final expert action.</p>
-<form method="post" action="/e/{slug}/signoff-ui" class="row">
-<input type="text" name="reviewer" placeholder="your name" required>
-<input type="text" name="confirm" placeholder="type {esc(slug)} to confirm" required>
-<button>Sign & Approve</button>
-</form>
+Sign with a registered wallet in review/REVIEWERS.json via cast 1.9.0:</p>
+<pre>hacvsp sign ratifications --engagement {esc(slug)} --wallet ledger
+hacvsp sign signoff --engagement {esc(slug)} --wallet ledger</pre>
 </div>"""
     else:
         btn = ""
     return base(f"{slug} ratify", f"""
 {flash_html}
-<h1>⚖ Ratification queue — {esc(slug)}</h1>
+<h1>Ratification queue: {esc(slug)}</h1>
 <h2>Stage-13 readiness</h2>
 <ul>
-<li>{ok if p['stages_1_12_go'] else pend} stages 1–12 all GO</li>
+<li>{ok if p['stages_1_12_go'] else pend} stages 1 to 12 all GO</li>
 <li>{ok if p['kontrol_vacuity_doc'] else pend} KONTROL_VACUITY.md present</li>
 <li>{signoff_status}</li>
 </ul>
 {btn}
 <h2>Review documents</h2><ul>{docs}</ul>
-<h2>Exception documents (in target repo)</h2><ul>{exc}</ul>
-<h2>Suppression digests — {p['suppression_count']} total</h2>
+<h2>Exception documents</h2><ul>{exc}</ul>
+<h2>Suppression digests: {p['suppression_count']} total</h2>
 <p class="mono">{digests}</p>
-<p class="dim">Digest prefixes must each appear in MANUAL_REVIEW_SIGNOFF.md — exactly what
-stage 13's runner enforces.</p>""")
+<p class="dim">Ratify governance/suppressions.json and governance/EXCEPTIONS.json with
+<code>hacvsp sign ratifications --engagement {esc(slug)}</code>.</p>""")
 
 
 def review_edit_page(slug: str, doc: str, content: str, warning: str = "") -> bytes:
@@ -219,7 +214,7 @@ def bundle_page(slug: str) -> bytes:
         text = sa.read_text()
         body = f'<pre style="white-space:pre-wrap">{esc(text[:8000])}</pre>'
     else:
-        body = "<p class='dim'>SECURITY_ASSURANCE.md is rendered by stage 14 — not yet present.</p>"
+        body = "<p class='dim'>SECURITY_ASSURANCE.md is rendered by stage 14: not yet present.</p>"
     spec_list = "".join(
         f"<li>{'✅' if (edir / f).exists() else '⬜'} <code>{f}</code></li>"
         for f in ["SECURITY_ASSURANCE.md", "artifacts/sbom.cyclonedx.json",
@@ -228,5 +223,5 @@ def bundle_page(slug: str) -> bytes:
                   "artifacts/mythril-results.json", "artifacts/provenance.intoto.jsonl",
                   "signatures/bundle-attestation.sig"])
     return base(f"{slug} bundle", f"""
-<h1>📦 Published bundle — {esc(slug)}</h1><h2>Spec bundle checklist</h2><ul>{spec_list}</ul>
+<h1>📦 Published bundle: {esc(slug)}</h1><h2>Spec bundle checklist</h2><ul>{spec_list}</ul>
 <h2>SECURITY_ASSURANCE.md</h2>{body}""")

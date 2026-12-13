@@ -11,10 +11,12 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import support
-from hacvsp import gatecore, main as cli
-from support import COMMIT, Engagement, evaluate, failed_ids
+from hacvsp import gatecore, governance, main as cli, sig
+from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
+from test_sig import ANVIL, FakeCast, SIGNATURE, registry_file
 
 ROOT = Path(__file__).resolve().parents[1]
 PY = sys.executable
@@ -87,6 +89,39 @@ def stage12_files() -> dict:
 def stage12_tools(prove_exit: int = 0) -> list[dict]:
     return [dict(FORGE_TOOL, name=name, exit=prove_exit if name == "kontrol prove" else 0)
             for name in ("kontrol build", "kontrol prove", "kontrol list")]
+
+
+THREAT_MODEL_13 = ("# Threat Model\n\n## Actor Matrix\n\nok\n\n## Trust Boundaries\n\nok\n\n"
+                   "## Economic Vectors\n\nok\n\n## MEV Exposure\n\nok\n")
+SPEC_AUDIT_13 = "# Spec Audit\n\n## Invariant Completeness\n\nok\n\n## Whitepaper Concordance\n\nok\n"
+SIGNOFF_DOC_13 = ("# Manual Review Sign-Off\n\n## High-Risk Assembly\n\nok\n\n"
+                  "## Internal Accounting\n\nok\n\n## Suppression Audit\n\nok\n\n## Signature\n\nok\n")
+ACCESS_MATRIX_13 = json.dumps({"rows": [], "summary": {"entry_points": 0}}, indent=2) + "\n"
+
+
+def stage13_eng() -> dict:
+    fields = {
+        "engagement": "demo",
+        "repo": "https://example.invalid/demo",
+        "commit": sig.commit32(COMMIT),
+        "threatModel": sig.digest(THREAT_MODEL_13.encode()),
+        "specAudit": sig.digest(SPEC_AUDIT_13.encode()),
+        "signoffDoc": sig.digest(SIGNOFF_DOC_13.encode()),
+        "suppressionRoot": governance.root_of([]),
+        "exceptionsRoot": governance.root_of([], "exception"),
+        "accessMatrix": sig.digest(ACCESS_MATRIX_13.encode()),
+        "aiwranglerAcks": sig.digest(b""),
+        "toolchain": sig.digest(sig.canonical(TOOLCHAIN)),
+        "issuedAt": 1700000000,
+    }
+    return {
+        "review/THREAT_MODEL.md": THREAT_MODEL_13,
+        "review/SPEC_AUDIT.md": SPEC_AUDIT_13,
+        "review/MANUAL_REVIEW_SIGNOFF.md": SIGNOFF_DOC_13,
+        "artifacts/ACCESS_CONTROL_MATRIX.json": ACCESS_MATRIX_13,
+        "signatures/signoff.eip712.json": sig.typed_data(sig.SIGNOFF, fields),
+        "signatures/signoff.sig": SIGNATURE + "\n",
+    }
 
 
 def fully_covered_lcov() -> str:
@@ -319,6 +354,12 @@ FIXTURES = {
         "parsed": ["out/build-info/probe.json", "kontrol-build.log", "kontrol-prove.log",
                    "kontrol-list.txt"],
     },
+    13: {
+        "run": {},
+        "eng": stage13_eng(),
+        "parsed": [],
+        "needs_cast": True,
+    },
 }
 MIGRATED = sorted(FIXTURES)
 UNMIGRATED = [n for n in range(1, 15) if n not in FIXTURES]
@@ -370,7 +411,24 @@ LEGACY = {
     12: {"kontrol-proofs.json": {"passed": [], "failed": ["Proof*"], "failed_count": 1, "total": 1,
                                  "coverage_pct": None, "coverage_min_pct": 90, "ok": False},
          "kontrol-coverage.json": {"coverage_pct": None, "min_required": 90}},
+    13: {"expert-review-summary.json": {
+             "deliverables": {"THREAT_MODEL.md": True, "SPEC_AUDIT.md": True,
+                              "MANUAL_REVIEW_SIGNOFF.md": True}, "signature_verified": True},
+         "suppression-ratification.json": {"unratified_prefixes": []}},
 }
+
+
+def evaluate_fixture(eng: Engagement, stage: int, run_id: str | None = None):
+    """Evaluate a fixture run, patching review/REVIEWERS.json and cast for stages
+    whose fixture requires an EIP-712 wallet signature."""
+    if FIXTURES.get(stage, {}).get("needs_cast"):
+        with support.tmpdir() as reg_dir:
+            reg = registry_file(reg_dir)
+            cast = FakeCast(out=f"Validation succeeded. Address {ANVIL} signed this message.\n")
+            with mock.patch.object(sig, "REVIEWERS", reg), \
+                    mock.patch.object(sig.subprocess, "run", cast):
+                return evaluate(eng, stage, run_id)
+    return evaluate(eng, stage, run_id)
 
 
 class GateFixtures(support.FixtureCase):
@@ -384,7 +442,7 @@ class GateFixtures(support.FixtureCase):
         for stage in MIGRATED:
             with self.subTest(stage=stage):
                 eng, run_id = self.engagement(stage)
-                verdict = evaluate(eng, stage, run_id)
+                verdict = evaluate_fixture(eng, stage, run_id)
                 self.assertEqual(verdict.decision(), "GO", verdict.failures)
                 self.assertEqual(verdict.run_id, run_id)
 
@@ -475,16 +533,14 @@ class GateFixtures(support.FixtureCase):
                 self.assertIn(f"stage.{stage:02d}.evaluator", failed_ids(verdict))
 
     def test_the_cli_sends_a_stage_without_an_evaluator_to_its_old_gate(self):
-        """Transitional. Stage 13 is the last to move, so this holds until the
+        """Transitional. Stage 14 is the last to move, so this holds until the
         legacy dispatch goes with it."""
-        if gatecore.has_evaluator(13):
-            self.skipTest("Stage 13 has an evaluator")
+        if gatecore.has_evaluator(14):
+            self.skipTest("Stage 14 has an evaluator")
         eng = Engagement(self.root / "old-gate")
-        eng.write("artifacts/expert-review-summary.json", {
-            "deliverables": {"THREAT_MODEL.md": True, "SPEC_AUDIT.md": True,
-                             "MANUAL_REVIEW_SIGNOFF.md": True}, "signature_verified": True})
-        eng.write("artifacts/suppression-ratification.json", {"unratified_prefixes": []})
-        self.assertEqual(cli._gate_eval(eng.dir, 13)["decision"], "GO")
+        out = cli._gate_eval(eng.dir, 14)
+        self.assertEqual(out["decision"], "NO_GO")
+        self.assertTrue(any("bundle-manifest.json" in f for f in out["failures"]), out["failures"])
 
     def test_every_migrated_stage_has_one_gate(self):
         """A stage with an evaluator must not keep a second, older gate on disk.
