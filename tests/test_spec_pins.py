@@ -2,7 +2,11 @@
 version bump edits both (docs/OPERATIONS.md, Maintenance), and the owner ruled on
 2026-12-14 that the compiler is whatever docker/pins.env names and everything else
 follows it. make verify holds the two together."""
+import json
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import support  # puts lib/ on sys.path
@@ -64,6 +68,60 @@ class VersionsFollowThePins(unittest.TestCase):
         self.assertFalse(spec.names_version("0.8.38", "0.8.3"))
         self.assertFalse(spec.names_version("0.8.38", "0.8.380"))
         self.assertFalse(spec.names_version("v1.9.0", "1.9"))
+
+
+class InstalledGateVersion(unittest.TestCase):
+    """SPEC names the AiWrangler gate's version, and make verify holds it to the installed
+    package. On 2026-12-14 SPEC said 0.1.5 with 0.1.6 installed, and nothing compared them.
+    The gate has no --version command, so the installed package's manifest is what is read."""
+
+    def install(self, version: str) -> str:
+        """A package tree as npm lays it down under a prefix. The path of its command."""
+        root = Path(tempfile.mkdtemp()) / "lib" / "node_modules" / "@kodr" / "aiwrangler"
+        (root / "dist").mkdir(parents=True)
+        (root / "package.json").write_text(json.dumps({"name": "@kodr/aiwrangler", "version": version}))
+        exe = root / "dist" / "cli.js"
+        exe.write_text("")
+        self.addCleanup(shutil.rmtree, root.parents[2], ignore_errors=True)
+        return str(exe)
+
+    def failures(self, exe) -> list[str]:
+        with mock.patch.object(spec.shutil, "which", return_value=exe):
+            return [f for f in spec.verify_concordance() if "aiwrangler" in f.lower()]
+
+    def said(self) -> str:
+        return spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["aiwrangler_mcp"]["version"]
+
+    def test_spec_names_the_installed_version(self):
+        real = spec.shutil.which("aiwrangler")
+        installed = spec.aiwrangler_installed_version()
+        self.assertIsNotNone(installed, "the gate is not installed here, so this checkout cannot check SPEC")
+        self.assertEqual(self.said(), installed)
+        self.assertEqual(self.failures(real), [])
+
+    def test_spec_names_the_gates_version_once(self):
+        """Stage 4's software entry used to repeat it, a second copy inside SPEC."""
+        installed = spec.aiwrangler_installed_version()
+        self.assertIsNotNone(installed)
+        self.assertEqual(json.dumps(spec.load_spec()).count(installed), 1)
+
+    def test_another_installed_version_fails_verify_and_names_both(self):
+        found = self.failures(self.install("0.0.1"))
+        self.assertEqual(found, [f"pinned_tool_versions.aiwrangler_mcp.version says {self.said()!r}, and "
+                                 f"the installed @kodr/aiwrangler is '0.0.1'"])
+
+    def test_no_installed_gate_fails_verify(self):
+        found = self.failures(None)
+        self.assertEqual(found, [f"no installed @kodr/aiwrangler can be found (no `aiwrangler` on the PATH "
+                                 f"that leads to its package.json), so SPEC's aiwrangler_mcp {self.said()!r} "
+                                 f"cannot be checked"])
+
+    def test_a_command_that_leads_to_no_manifest_of_the_package_is_not_an_installation(self):
+        exe = Path(tempfile.mkdtemp()) / "aiwrangler"
+        exe.write_text("")
+        self.addCleanup(shutil.rmtree, exe.parent, ignore_errors=True)
+        with mock.patch.object(spec.shutil, "which", return_value=str(exe)):
+            self.assertIsNone(spec.aiwrangler_installed_version())
 
 
 if __name__ == "__main__":

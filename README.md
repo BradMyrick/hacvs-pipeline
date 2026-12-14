@@ -5,7 +5,7 @@
 HACVSP runs 14 stages over an EVM repository at one pinned commit and produces
 evidence a client can check. A stage is GO only when its gate, reading the
 artifacts of one complete run, says so. Stage 13 is the auditor's own threat
-model and sign-off. **AiWrangler** (0.1.5) is the agent's check gate: it reads
+model and sign-off. **AiWrangler** (0.1.6) is the agent's check gate: it reads
 the plan before code is written and the diff before work is called done, and
 it records the owner's acknowledgement when a check asks for human review.
 
@@ -39,7 +39,9 @@ is. The tools image builds on a rootful or a rootless daemon. Solhint's
 packages are locked in `docker/solhint/`. The pinned solc is in the tools image
 where Mythril and forge look for a compiler (`/root/.solcx` and `/root/.svm`),
 and the build stops unless each finds it there. SPEC's `pinned_tool_versions` names the
-same versions, and `make verify` fails when the two disagree.
+same versions, and `make verify` fails when the two disagree. The one tool outside the
+images is AiWrangler: SPEC names its version, and `make verify` reads the installed
+package's manifest and fails when the two differ.
 
 ## Signatures
 

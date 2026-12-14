@@ -52,7 +52,7 @@
       "syft": "1.57.0",
       "trivy": "0.76.2",
       "aiwrangler_mcp": {
-        "version": "0.1.5",
+        "version": "0.1.6",
         "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol. It is the agent's check gate: it reads the plan before code is written and the diff before work is declared done, and it records the owner's acknowledgement when a check asks for human review."
       },
       "hevm": "0.58.0"
@@ -203,7 +203,7 @@
       "software": [
         {
           "name": "AiWrangler MCP",
-          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP",
+          "runtime": "MCP server (@kodr/aiwrangler, at the version toolchain_environment.pinned_tool_versions names), driven by the pipeline agent over MCP",
           "purpose": "The agent's check gate while it works on this stage's findings: it reviews the triage text against the corpus before the work is declared done, and it records the owner's acknowledgement when a check asks for human review."
         },
         {

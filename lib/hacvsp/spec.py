@@ -6,7 +6,9 @@ SPEC.json and fails closed if the implementation drifts from the spec.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -109,6 +111,34 @@ def stage_slug(n: int) -> str:
     return d.name
 
 
+AIWRANGLER_PACKAGE = "@kodr/aiwrangler"
+
+
+def aiwrangler_installed_version() -> str | None:
+    """The version of the installed AiWrangler package, read from its manifest. None
+    when no `aiwrangler` command is on the PATH, or no manifest up its tree names the
+    package.
+
+    The gate has no --version command (0.1.6), and the pipeline runs none of it: the
+    agent does, over MCP. What is installed is what the agent gets, so that is what
+    is read."""
+    exe = shutil.which("aiwrangler")
+    if not exe:
+        return None
+    folder = Path(os.path.realpath(exe)).parent
+    for at in (folder, *folder.parents):
+        manifest = at / "package.json"
+        if not manifest.is_file():
+            continue
+        try:
+            named = json.loads(manifest.read_text())
+        except ValueError:
+            continue
+        if named.get("name") == AIWRANGLER_PACKAGE:
+            return str(named.get("version") or "") or None
+    return None
+
+
 def names_version(named: str, value: str) -> bool:
     """Whether SPEC's text for a tool names the version the pins give it, as a whole
     version: 0.8.38 names 0.8.38 and v0.8.38, and does not name 0.8.3."""
@@ -186,6 +216,16 @@ def verify_concordance() -> list[str]:
 
     if "aiwrangler_mcp" not in pinned:
         failures.append("SPEC.json must list aiwrangler_mcp (MCP server, not CLI)")
+    gate = pinned.get("aiwrangler_mcp")
+    named = gate.get("version") if isinstance(gate, dict) else None
+    installed = aiwrangler_installed_version()
+    if installed is None:
+        failures.append(f"no installed {AIWRANGLER_PACKAGE} can be found (no `aiwrangler` on the "
+                        f"PATH that leads to its package.json), so SPEC's aiwrangler_mcp "
+                        f"{named!r} cannot be checked")
+    elif installed != named:
+        failures.append(f"pinned_tool_versions.aiwrangler_mcp.version says {named!r}, and the "
+                        f"installed {AIWRANGLER_PACKAGE} is {installed!r}")
 
     # Build-args concordance: every Dockerfile ARG must be fed by compose.
     for dockerfile, service in (
