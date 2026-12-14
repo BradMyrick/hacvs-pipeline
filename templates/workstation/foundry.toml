@@ -1,5 +1,7 @@
-# HACVSP Workstation — SPEC v0.1.0 locked compiler settings
-# Stage 2 asserts these values; do not drift without a spec change.
+# HACVSP Workstation: the compiler settings the scaffold builds with.
+# They are the repository's own. The pipeline's Stage 2 records them from the
+# build and keeps them in its verdict. solc_version names a compiler the
+# pipeline's tools image carries; Stage 2 refuses any other.
 [profile.default]
 src = "src"
 out = "out"
@@ -14,8 +16,9 @@ fs_permissions = [{ access = "read", path = "./" }]
 fuzz = { runs = 256 }
 invariant = { runs = 256, depth = 500, fail_on_revert = false }
 
-# Stage 11 — solc SMTChecker lives in its own profile (FOUNDRY_PROFILE=smt)
-# so ordinary builds — local, CI, Kontrol — never run SMT.
+# An opt-in profile for solc's model checker, for local runs. The pipeline's
+# Stage 11 runs the checker itself, one protocol source at a time, and builds
+# with the default profile.
 [profile.smt.model_checker]
 engine = "all"
 targets = ["assert", "underflow", "overflow", "divByZero", "balance"]
@@ -28,4 +31,4 @@ timeout = 120000
 fuzz = { runs = 5000 }
 invariant = { runs = 1000, depth = 100, fail_on_revert = false }
 
-# See docs/OPERATIONS.md — RPC and secrets live in per-engagement .env (0600).
+# RPC URLs and secrets live in the engagement's .env (0600). See docs/OPERATIONS.md.

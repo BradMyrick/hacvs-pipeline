@@ -92,7 +92,7 @@
       "order": 2,
       "stage": "deterministic_build_and_bytecode_size_validation",
       "cadence": "pr_commit_tier",
-      "objective": "Produce byte-for-byte reproducible build artifacts, lock compiler flags, and validate EVM runtime bytecode and initcode boundaries.",
+      "objective": "Produce the build twice and require byte-for-byte identical artifacts, refuse any compiler docker/pins.env does not name, record the compiler settings from the sealed build-info, and validate EVM runtime bytecode and initcode boundaries.",
       "software": [
         {
           "name": "Foundry",
@@ -100,26 +100,28 @@
             "forge build",
             "forge --build-info"
           ],
-          "version_constraint": "pinned in foundry.toml and docker/pins.env"
+          "version_constraint": "pinned in docker/pins.env (FOUNDRY_VERSION)"
         },
         {
           "name": "solc",
-          "version_constraint": "0.8.38 exact pragma lock"
+          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSION); the gate reads it from the sealed build-info and refuses any other"
         },
         {
           "name": "Docker",
           "components": [
             "buildx"
           ],
-          "version_constraint": "Hermetic container runtime (digest-pinned)"
+          "version_constraint": "container runtime whose tools image is digest-pinned in docker/pins.env; hacvsp doctor verifies the digest before a stage runs"
         }
       ],
       "requirements": {
-        "compiler_settings": {
-          "via_ir": true,
-          "optimizer_runs": 200,
-          "metadata_hash": "ipfs"
-        },
+        "compiler_settings_recorded": [
+          "via_ir",
+          "optimizer_runs",
+          "metadata_hash",
+          "evm_version"
+        ],
+        "compiler_settings_policy": "Read from the sealed build-info, which is the compiler's own record of what it was given. Every sealed file must record them and they must agree, and the verdict keeps them. The repository's own settings stand.",
         "limits": {
           "max_runtime_bytecode_size_bytes": 24576,
           "max_initcode_size_bytes": 49152,
@@ -137,7 +139,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Bytecode matches bit-for-bit in clean hermetic container; zero contracts violate EIP-170 or EIP-3860 size boundaries."
+        "criteria": "Two builds of the run's copy match byte for byte; no contract under the source directories is over the EIP-170 runtime limit or the EIP-3860 initcode limit; every sealed build-info file records the same compiler settings and names a compiler docker/pins.env names."
       }
     },
     {
