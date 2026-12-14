@@ -44,8 +44,9 @@ Until then the stage is NO_GO.
   selected functions. Any other exit, a traceback on its stderr, a tolerated call and a killed
   call are errored or timed out. `kontrol build` must have exited 0 and printed its success
   line.
-- The compiler every sealed build-info records is put in the verdict. One other than the pin is a
-  warning (plan D20). forge in the Kontrol image picks a
+- The compiler every sealed build-info records is put in the verdict, and one other than the
+  pin fails the gate (`build.compiler`; plan D58, since Stage 2 records the compiler of the
+  build). forge in the Kontrol image picks a
   compiler by itself where `foundry.toml` names none, and on 2026-12-11 it picked 0.8.33 and
   downloaded it, where the pin is 0.8.38.
 - Non-vacuity: `review/KONTROL_VACUITY.md` has to exist and to name every proof that passed.

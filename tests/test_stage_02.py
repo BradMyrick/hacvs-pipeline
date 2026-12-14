@@ -42,6 +42,66 @@ def sizes(*contracts):
     return {"contracts": list(contracts)}
 
 
+class Compiler(support.FixtureCase):
+    """The compiler of the build, read from the sealed build-info. forge 1.9.0 builds
+    with whatever foundry.toml names and fetches a compiler the tools image lacks
+    (captured 2026-12-14): solc_version = "0.8.37" was built by 0.8.37 with nothing
+    printed, and a pragma only 0.8.29 satisfies was built by 0.8.29 after "installing
+    solc version "0.8.29"". Both sealed a build-info naming the other compiler, and
+    this gate passed them."""
+
+    def files(self, **replace):
+        files = copy.deepcopy(FIXTURES[STAGE]["run"])
+        files.update(replace)
+        return files
+
+    def verdict(self, files):
+        eng, run_id = self.build(STAGE, files)
+        return evaluate(eng, STAGE, run_id)
+
+    def check(self, verdict, check_id: str):
+        """The one check named `check_id`, which must be there and must have failed."""
+        found = [c for c in verdict.checks if c.id == check_id]
+        self.assertEqual(len(found), 1, [c.id for c in verdict.checks if not c.ok])
+        return found[0]
+
+    @staticmethod
+    def built_by(version: str) -> str:
+        """The real build-info of the fixture, with solcVersion replaced."""
+        text = forge_text("build-info.json")
+        assert '"solcVersion":"0.8.38"' in text
+        return text.replace('"solcVersion":"0.8.38"', f'"solcVersion":"{version}"')
+
+    def test_the_pinned_compiler_passes_and_is_kept_in_the_verdict(self):
+        verdict = self.verdict(self.files())
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+
+    def test_a_compiler_the_image_does_not_carry_is_no_go_and_named(self):
+        for version in ("0.8.37", "0.8.29"):
+            with self.subTest(version=version):
+                verdict = self.verdict(self.files(**{"out/build-info/abc.json": self.built_by(version)}))
+                self.assertEqual(verdict.decision(), "NO_GO")
+                failed = [c for c in verdict.checks if c.id == "build.compiler"]
+                self.assertEqual([(c.ok, c.detail) for c in failed],
+                                 [(False, f"compiled with solc {version}; the tools image carries 0.8.38")])
+                self.assertEqual(verdict.details["compiler"], {"used": [version], "carried": ["0.8.38"]})
+
+    def test_a_build_info_that_records_no_compiler_is_no_go(self):
+        built = forge_text("build-info.json").replace('"solcVersion":"0.8.38"', '"solcRemoved":"0.8.38"')
+        self.assertNotEqual(built, forge_text("build-info.json"))
+        verdict = self.verdict(self.files(**{"out/build-info/abc.json": built}))
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("does not record solcVersion", self.check(verdict, "build.compiler").detail)
+
+    def test_two_build_infos_by_different_compilers_are_refused_naming_both(self):
+        files = self.files(**{"out/build-info/def.json": self.built_by("0.8.37")})
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, "build.compiler").detail,
+                         "compiled with solc 0.8.37, 0.8.38; the tools image carries 0.8.38")
+
+
 class Stage2(support.FixtureCase):
     def files(self, *contracts, exact=False, **replace):
         """The good fixture with bytecode-sizes.json replaced. The three on-chain

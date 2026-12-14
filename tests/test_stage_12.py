@@ -395,16 +395,20 @@ class Stage12(support.FixtureCase):
         tools = [t for t in stage12_tools() if t["name"] != "kontrol prove"]
         self.assertIn("prove.ran", failed_ids(self.verdict(tools=tools)))
 
-    def test_a_second_compiler_is_recorded_and_reported(self):
+    def test_a_second_compiler_is_no_go_and_named(self):
         """forge in the Kontrol image picked 0.8.33 where foundry.toml named no compiler.
-        Plan D20: record what was compiled, and report the deviation."""
+        What was compiled is kept in the details (D20). The gate fails on it: plan D58
+        has Stage 12 block once Stage 2 records the compiler of the build, which it
+        does since D63. Until then this was a warning beside a GO."""
         built = forge_text("build-info-proofs-holds.json").replace('"solcVersion":"0.8.38"',
                                                                    '"solcVersion":"0.8.33"')
         self.assertNotEqual(built, forge_text("build-info-proofs-holds.json"))
         verdict = self.verdict({"out/build-info/probe.json": built})
-        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.decision(), "NO_GO")
         self.assertEqual(verdict.details["compiler"], {"used": ["0.8.33"], "pinned": "0.8.38"})
-        self.assertIn("compiled with solc 0.8.33; the pin is 0.8.38", verdict.warnings[0])
+        failed = self.check(verdict, "build.compiler")
+        self.assertEqual((failed.ok, failed.detail),
+                         (False, "Stage 12 compiled with solc 0.8.33; the pin is 0.8.38"))
 
     def test_the_pinned_compiler_is_recorded_and_raises_no_warning(self):
         verdict = self.verdict()
