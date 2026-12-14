@@ -6,13 +6,15 @@ invocation that produced it, and a run with nothing in it is never a pass."""
 import json
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import support
-from hacvsp import governance, hevm, mythril, smtchecker
+from hacvsp import governance, hevm, mythril, sig, smtchecker
 from hacvsp.evidence import EvidenceError
 from hacvsp.gates import stage_11 as gate
 from support import evaluate, failed_ids
 from test_gates import forge_text, stage11_files, stage11_tools
+from test_sig import ANVIL, SIGNATURE, FakeCast, registry_file
 
 STAGE = 11
 ROOT = Path(__file__).resolve().parents[1]
@@ -541,6 +543,70 @@ class Stage11(support.FixtureCase):
         files = self.probes(**mythril_files(MYTH, mythril_text("clean-probe.json")))
         verdict = self.verdict(files, tools=[tool(f"mythril {MYTH}", tolerated=True, reason="x")])
         self.assertIn(f"mythril:{MYTH}.exit", failed_ids(verdict))
+
+    def test_only_the_exit_myth_gives_with_an_issue_is_a_tolerated_run(self):
+        """Any other tolerated run did not finish, whatever its words."""
+        issue_report = mythril_text("probe.json")
+        for label, record, report in (
+                ("exit 1, the words, no issue in the report",
+                 tool(f"mythril {MYTH}", exit=1, tolerated=True, reason=gate.MYTHRIL_ISSUES_EXIT),
+                 "clean-probe.json"),
+                ("exit 0 with the words",
+                 tool(f"mythril {MYTH}", exit=0, tolerated=True, reason=gate.MYTHRIL_ISSUES_EXIT), "probe.json"),
+                ("exit 1 with other words", tool(f"mythril {MYTH}", exit=1, tolerated=True, reason="x"), "probe.json"),
+                ("exit 2 with the words",
+                 tool(f"mythril {MYTH}", exit=2, tolerated=True, reason=gate.MYTHRIL_ISSUES_EXIT), "probe.json"),
+                ("the words, a report myth could not make",
+                 tool(f"mythril {MYTH}", exit=1, tolerated=True, reason=gate.MYTHRIL_ISSUES_EXIT), "parse-error.json")):
+            with self.subTest(run=label):
+                files = self.probes(**mythril_files(MYTH, mythril_text(report)))
+                verdict = self.verdict(files, tools=[record])
+                self.assertIn(f"mythril:{MYTH}.exit", failed_ids(verdict))
+                self.assertIn("myth was tolerated", self.check(verdict, f"mythril:{MYTH}.exit").detail)
+
+    def ratified(self, files, tools, entry):
+        """The verdict over a run whose one suppression a registered auditor ratified."""
+        self._n += 1
+        eng = support.Engagement(self.root / f"case-{self._n}")
+        eng.write(governance.SUPPRESSIONS, [entry])
+        fields = {"engagement": "demo", "repo": "https://example.invalid/demo",
+                  "commit": sig.commit32(support.COMMIT),
+                  "suppressionRoot": governance.root_of([entry]),
+                  "exceptionsRoot": governance.root_of([], "exception")}
+        eng.write("signatures/ratifications.eip712.json",
+                  sig.typed_data(sig.RATIFICATION, {**fields, "issuedAt": 1700000000}))
+        eng.write("signatures/ratifications.sig", SIGNATURE + "\n")
+        run_id = eng.run(STAGE, files, tools=tools)
+        cast = FakeCast(out=f"Validation succeeded. Address {ANVIL} signed this message.\n")
+        with support.tmpdir() as reg_dir, \
+                mock.patch.object(governance.sig, "REVIEWERS", registry_file(reg_dir)), \
+                mock.patch.object(governance.sig.subprocess, "run", cast):
+            return evaluate(eng, STAGE, run_id)
+
+    def test_a_ratified_suppression_takes_a_run_with_a_mythril_issue_to_go(self):
+        """myth exits 1 when its report holds an issue. On 2026-12-14 the first
+        end-to-end run recorded that exit as a failed tool, so the run check failed
+        it before any suppression was read: Stage 11 could not pass on a report
+        with an issue in it."""
+        report = json.loads(mythril_text("probe.json"))
+        report["issues"] = report["issues"][:1]
+        issue = mythril.parse_report(json.dumps(report))["issues"][0]
+        entry = {"tool": gate.MYTHRIL_TOOL, "finding_id": issue["id"], "file": issue["file"],
+                 "line_range": str(issue["line"]), "justification": "bounded by the caller's check",
+                 "reviewer": "anvil0", "commit": support.COMMIT}
+        files = clean_run()
+        files[f"mythril/{CLEAN}.json"] = json.dumps(report)
+        tolerated = tool(f"mythril {CLEAN}", exit=1, tolerated=True, reason=gate.MYTHRIL_ISSUES_EXIT)
+        tools = [tolerated if t["name"] == f"mythril {CLEAN}" else dict(t) for t in CLEAN_TOOLS]
+        verdict = self.ratified(files, tools, entry)
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["mythril"]["unsuppressed"], 0)
+        # The same run with the exit recorded as a failed tool is still NO_GO.
+        failed = dict(tolerated, tolerated=False, reason="")
+        tools = [failed if t["name"] == f"mythril {CLEAN}" else dict(t) for t in CLEAN_TOOLS]
+        verdict = self.ratified(files, tools, entry)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn(f"tool:mythril {CLEAN}", failed_ids(verdict))
 
     def test_a_file_mythril_could_not_analyze_passes_only_through_a_ratified_exception(self):
         entry = {"tool": "mythril", "finding_id": "analysis-error", "file": MYTH, "kind": "analysis",

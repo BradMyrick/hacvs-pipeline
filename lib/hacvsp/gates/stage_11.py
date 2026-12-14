@@ -85,6 +85,11 @@ HEVM_REPORT, HEVM_COMMAND = "hevm-report.txt", "hevm-command.json"
 HEVM_ASKED = ["hevm", "test", "--prefix", solast.PROOF_PREFIX]
 SOLVER = "z3"
 SMT_TOOL, MYTHRIL_TOOL = "solc-smtchecker", "mythril"
+# myth exits 1 when its report holds an issue and 0 when it holds none. That exit
+# is the finding and not a failed run, so the runner records it as tolerated with
+# these words, and only an exit of 1 with these words and a report that holds an
+# issue is accepted here. Any other tolerated run did not finish.
+MYTHRIL_ISSUES_EXIT = "myth exited 1 because its report holds an issue"
 # The one thing an exception of kind `analysis` names: a file Mythril could not analyze.
 ANALYSIS_ERROR = "analysis-error"
 KIND = "analysis"
@@ -360,9 +365,9 @@ def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: boo
         if not (c.artifact(report_path) and c.artifact(command_path)):
             continue
         record = c.parse(f"{id}.ran", lambda file=file: run.tool(f"mythril {file}"))
-        # The exit code is read before the report: a run killed by its clock wrote none.
-        if record is None or _tolerated(c, "myth", id, record):
+        if record is None:
             continue
+        # The exit code is read before the report: a run killed by its clock wrote none.
         if record.get("exit") in KILLED:
             unfinished.append(f"{file}: myth was killed with exit {record.get('exit')}")
             continue
@@ -371,6 +376,12 @@ def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: boo
         if command is None or report is None:
             continue
         code = record.get("exit")
+        if record.get("tolerated") is True and not (
+                code == 1 and record.get("reason") == MYTHRIL_ISSUES_EXIT and report["issues"]):
+            c.add(f"{id}.exit", False,
+                  f"myth was tolerated ({record.get('reason')}); an invocation that did not "
+                  f"finish is not evidence for this stage")
+            continue
         wrong = _command_wrongly(command, file, execution, solver, strategy, compiler)
         c.add(f"{id}.asked", not wrong, "; ".join(wrong))
         if code not in (0, 1):

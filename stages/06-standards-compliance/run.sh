@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage 6: standards compliance and conformance suite (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 06
+hacvsp_init 06 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 ERCS="$(python3 -B -c "import json,sys; print('\n'.join((json.load(open(sys.argv[1])).get('applicability') or {}).get('erc_standards', [])))" "$ENG/engagement.json")"
 note "applicable standards: ${ERCS:-NONE DECLARED}"

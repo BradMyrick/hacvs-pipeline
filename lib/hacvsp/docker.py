@@ -36,12 +36,57 @@ def _compose_base(eng_dir: Path) -> list[str]:
     ]
 
 
+def _writable_for_kontrol(*dirs: Path) -> None:
+    """Kontrol runs as the image's uid 1010. Only the run's own directory and its work
+    copy are made writable for that uid, and nothing else in the engagement."""
+    import stat
+    for top in dirs:
+        for p in [top, *top.rglob("*")]:
+            extra = stat.S_IROTH | stat.S_IWOTH
+            if p.is_dir():
+                extra |= stat.S_IXOTH
+            try:
+                p.chmod(p.stat().st_mode | extra)
+            except OSError:
+                pass
+
+
+def project_dir(eng_dir: Path, run_id: str) -> Path:
+    """What to mount as `/work` for `run_id`: inside the run's copy, the directory
+    that was the engagement's target. Raises EvidenceError when the run records
+    no copy, or the recorded directory is not there."""
+    try:
+        work = evidence.load_meta(eng_dir, run_id).get("work")
+    except evidence.EvidenceError:
+        work = None
+    target_dir = evidence.work_target_dir(work)
+    if target_dir is None:
+        raise evidence.EvidenceError(
+            f"run {run_id} records no work copy to run stage in (lib/hacvsp/workcopy.py)")
+    project = eng_dir / evidence.WORK_REL / run_id / target_dir
+    if not project.is_dir():
+        raise evidence.EvidenceError(f"the work copy of run {run_id} has no directory {target_dir!r}")
+    return project
+
+
 def run_stage(eng_dir: Path, n: int, run_id: str, detach: bool = False) -> tuple[int, str | None]:
     """Run stage n inside its pinned container for `run_id`.
 
     Returns (exit_code, container_id). Detached runs omit `--rm` so Docker retains
     the container's exit status for `evidence.refresh()` and store container_id in
-    RUN.json immediately on launch."""
+    RUN.json immediately on launch.
+
+    What the container can write is decided here and nowhere in the runner. The
+    engagement is mounted read-only with the run's own directory mounted read-write
+    inside it. Stages 1 to 12 also get the run's disposable copy of the checkout
+    as `/work`, read-write, and the checkout itself as `/target`, read-only
+    (lib/hacvsp/workcopy.py). `/work` is the directory the copy holds where
+    `/target` sat: the copy's root, or the one an engagement made with `--subdir`
+    names. A stage that runs tools is not launched without a recorded copy. Such a
+    stage also gets `work/scratch/<run_id>/` as `/scratch`, read-write, for what it
+    keeps and no tool may see: the tools compile the copy, and nothing else.
+    Stage 14 assembles the bundle at the engagement root, so it gets the
+    engagement read-write, with the client's clone read-only inside."""
     eng_dir = eng_dir.resolve()
     env = dict(os.environ)
     env["ENGAGEMENT_DIR"] = str(eng_dir)
@@ -50,29 +95,35 @@ def run_stage(eng_dir: Path, n: int, run_id: str, detach: bool = False) -> tuple
     if n == 12:
         env.setdefault("KPROFILE_TELEMETRY_DISABLED", "true")
 
+    run_dir = eng_dir / evidence.ARTIFACTS_REL / "runs" / run_id
+    work = eng_dir / evidence.WORK_REL / run_id
+    checkout = (eng_dir / "target").resolve()
+    if n == 14:
+        # Stage 14 assembles the bundle at the engagement root, so it writes the
+        # engagement. The client's clone inside it stays read-only.
+        clone = eng_dir / "repo" if (eng_dir / "repo").is_dir() else checkout
+        volumes = [f"{eng_dir}:/engagement", f"{clone}:/engagement/{clone.relative_to(eng_dir)}:ro"]
+    else:
+        # Everything of the engagement is read-only except the run's own directory.
+        volumes = [f"{eng_dir}:/engagement:ro", f"{run_dir}:/engagement/artifacts/runs/{run_id}"]
+    if n in evidence.WORK_STAGES:
+        # The disposable copy of the checkout, read-write, and the checkout itself,
+        # read-only (lib/hacvsp/workcopy.py). /work is the directory target/ named.
+        project = project_dir(eng_dir, run_id)
+        env["HACVSP_WORK_DIR"] = "/work"
+        env["HACVSP_SCRATCH_DIR"] = "/scratch"
+        scratch = eng_dir / evidence.SCRATCH_REL / run_id
+        scratch.mkdir(parents=True, exist_ok=True)
+        volumes += [f"{project}:/work", f"{checkout}:/target:ro", f"{scratch}:/scratch"]
     if n == 12:
-        # Kontrol runs as the image's uid 1010, so widen permissions on the
-        # pipeline-owned engagement workspace so it can write evidence.
-        import stat
-        for p in eng_dir.rglob("*"):
-            try:
-                if p.is_dir():
-                    p.chmod(p.stat().st_mode | stat.S_IROTH | stat.S_IWOTH | stat.S_IXOTH)
-                else:
-                    p.chmod(p.stat().st_mode | stat.S_IROTH | stat.S_IWOTH)
-            except OSError:
-                pass
-        try:
-            eng_dir.chmod(eng_dir.stat().st_mode | stat.S_IROTH | stat.S_IWOTH | stat.S_IXOTH)
-        except OSError:
-            pass
-        print("    (stage 12: engagement workspace permissions widened for uid 1010)")
+        _writable_for_kontrol(run_dir, work)
 
     cmd = _compose_base(eng_dir)
-    if detach:
-        cmd += ["run", "-d", f"stage-{n:02d}"]
-    else:
-        cmd += ["run", "--rm", f"stage-{n:02d}"]
+    cmd += ["run"]
+    cmd += ["-d"] if detach else ["--rm"]
+    for volume in volumes:
+        cmd += ["--volume", volume]
+    cmd += [f"stage-{n:02d}"]
 
     log_dir = eng_dir / "logs"
     log_dir.mkdir(exist_ok=True)

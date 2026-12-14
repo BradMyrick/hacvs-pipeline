@@ -68,7 +68,7 @@ another version.
 | `stages/01..14/` | RUNBOOK + runner + gate evaluator per stage |
 | `tools/` | sarif-aggregator · event-audit · access-matrix · layout-diff · attest (stdlib Python, unit-tested) |
 | `templates/workstation/` | Pipeline-compliant Foundry scaffold (`hacvsp init`) |
-| `engagements/` | Per-audit workspaces (ledger, artifacts, review, bundle) |
+| `engagements/` | Per-audit workspaces (ledger, artifacts, work copies, review, bundle) |
 | `skills/` + `commands/` + `install/` | OpenCode integration (`/audit`, `/hacvsp-*`) |
 | `docs/` | OPERATIONS · INTERACTION_POINTS · SECRETS · DASHBOARD |
 
@@ -93,3 +93,12 @@ Missing, stale or unparseable evidence is NO_GO. So is an unfrozen pin, or an
 image whose digest differs from `docker/pins.env`. An audit is bounded by the
 completeness of its specification and by the auditor's review: the bundle
 records what each tool checked, and at which commit.
+
+Stages 1 to 12 run their tools in a copy of the pinned commit that the CLI
+makes under `engagements/<slug>/work/<run_id>/`, and the client's checkout is
+mounted read-only. The gate of each of those stages refuses a run that records
+no such copy (`run.work`), and every gate compares the checkout before and
+after the run, ignored files included (`run.tree_clean_after`). The tests that
+hold these checks to the code are `tests/test_workcopy.py`, `WorkCopy` in
+`tests/test_integrity.py`, and `DockerRunStage` and `AllRunnersContract` in
+`tests/test_runner_lib.py`.

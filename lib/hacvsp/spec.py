@@ -83,7 +83,6 @@ TOOL_PIN_VARS = {
     "mythril": ["MYTHRIL_VERSION"],
     "hevm": ["HEVM_VERSION", "HEVM_SHA256"],
     "kontrol": ["BASE_KONTROL_TAG", "BASE_KONTROL_DIGEST"],
-    "scribble": ["SCRIBBLE_VERSION"],
     "gambit": ["GAMBIT_VERSION"],
     "cosign": ["COSIGN_VERSION", "COSIGN_SHA256"],
     "syft": ["SYFT_VERSION", "SYFT_SHA256"],

@@ -4,10 +4,15 @@ Every count comes from the tool's own report. The runner records what it found
 (manifests.json) and exits; this gate applies the rules. A finding is waived only
 by a suppression the auditor ratified for this commit, and only when that
 suppression names the tool, the finding and the file.
+
+Trivy's report is read in the shape trivy writes (tests/fixtures/trivy-0.76.2):
+`Results` is there with findings and absent without, so the report is known by
+its other keys and by the trivy version that wrote it, which must be the pin.
 """
 from __future__ import annotations
 
 from .. import evidence as ev
+from .. import spec
 from .. import governance
 from ..gatecore import Collector
 
@@ -33,6 +38,17 @@ def _submodules(c: Collector, run: ev.Run, m: dict) -> None:
 
     if not c.check("manifests.submodules", recorded):
         return
+    work = run.meta.get("work")
+    listed = work.get("submodules") if isinstance(work, dict) else None
+    if isinstance(listed, list):
+        # The CLI asked git the same question for the run's copy
+        # (lib/hacvsp/workcopy.py), and its record names every submodule under the
+        # project directory. The count the runner wrote is held against that record.
+        paths = [str(s.get("path")) for s in listed if isinstance(s, dict)]
+        top = [p for p in paths if not any(p != q and p.startswith(q + "/") for q in paths)]
+        c.add("submodules.counted", count == len(top),
+              f"manifests.json counts {count} submodule(s); the run's copy record lists "
+              f"{len(top)} under the project directory: {top[:5]}")
     if count == 0:
         c.add("submodules.pinned", True, passed="no git submodules are declared")
         return
@@ -59,12 +75,40 @@ def _lockfiles(c: Collector, m: dict) -> None:
     c.note("lockfiles", found)
 
 
+def trivy_results(data, pinned: str) -> list[dict]:
+    """The `Results` of a trivy report, after checking that it is one.
+
+    trivy 0.76.2 leaves `Results` out when it found nothing, so an absent key is
+    no results and not a broken report (tests/fixtures/trivy-0.76.2). What makes
+    an object a report is what trivy always writes: SchemaVersion 2, an
+    ArtifactType, and its own version, which has to be the pinned one. An empty
+    object, or a report by another trivy, is refused.
+    """
+    if not isinstance(data, dict):
+        raise ev.EvidenceError("trivy-results.json is not a JSON object")
+    if data.get("SchemaVersion") != 2:
+        raise ev.EvidenceError(
+            f"trivy-results.json has SchemaVersion {data.get('SchemaVersion')!r}, not 2")
+    if not isinstance(data.get("ArtifactType"), str) or not data["ArtifactType"].strip():
+        raise ev.EvidenceError("trivy-results.json names no ArtifactType")
+    trivy = data.get("Trivy")
+    version = trivy.get("Version") if isinstance(trivy, dict) else None
+    if version != pinned:
+        raise ev.EvidenceError(
+            f"trivy-results.json was written by trivy {version!r}, and the pin is {pinned!r}")
+    if "Results" not in data:
+        return []
+    results = data["Results"]
+    if not isinstance(results, list) or any(not isinstance(r, dict) for r in results):
+        raise ev.EvidenceError("trivy-results.json: Results is not a list of objects")
+    return results
+
+
 def _trivy(c: Collector, run: ev.Run, waived) -> None:
     def unreviewed():
-        results = run.json("trivy-results.json").get("Results")
-        if not isinstance(results, list):
-            raise ev.EvidenceError("trivy-results.json has no Results list")
-        seen, bad = 0, {}
+        pinned = spec.load_pins().get("TRIVY_VERSION")
+        results = trivy_results(run.json("trivy-results.json"), pinned)
+        seen, bad, open_ = 0, {}, []
         for result in results:
             for vuln in (result.get("Vulnerabilities") or []):
                 seen += 1
@@ -73,12 +117,14 @@ def _trivy(c: Collector, run: ev.Run, waived) -> None:
                         "trivy", str(vuln.get("VulnerabilityID")),
                         package=str(vuln.get("PkgName") or "")):
                     bad[severity] = bad.get(severity, 0) + 1
-        return seen, bad
+                    open_.append(f"{vuln.get('VulnerabilityID')} ({vuln.get('PkgName')}, {severity})")
+        return seen, bad, open_
 
     def check():
-        seen, bad = unreviewed()
+        seen, bad, open_ = unreviewed()
         found = f"unreviewed CVEs: {bad} of {seen} reported by trivy"
-        return not bad, found, found
+        # A failure names the advisories, so nobody has to open the report to act.
+        return not bad, found + ": " + "; ".join(open_[:5]), found
 
     c.check("cve.unreviewed", check)
 

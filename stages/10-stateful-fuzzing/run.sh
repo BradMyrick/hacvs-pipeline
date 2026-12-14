@@ -1,22 +1,19 @@
 #!/usr/bin/env bash
 # Stage 10: property-based testing and stateful fuzzing (RELEASE tier, long-running)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 10
+hacvsp_init 10 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 ENGINES="$(python3 -B -c "import json,sys; print(' '.join((json.load(open(sys.argv[1])).get('applicability') or {}).get('fuzz_engines', ['forge'])))" "$ENG/engagement.json")"
 INV_RUNS="${HACVSP_INV_RUNS:-100000}"
 INV_DEPTH="${HACVSP_INV_DEPTH:-500}"
 note "engines: ${ENGINES} | invariant runs=${INV_RUNS} depth=${INV_DEPTH}"
 
-TMP_OUT="$(mktemp -d /tmp/hacvsp-s10.XXXXXX)" || fail "could not create scratch build dir"
-run_tool forge-build forge build --build-info --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
-  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+run_tool forge-build forge build --build-info --force || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
-cp "$TMP_OUT"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
-  || { rm -rf "$TMP_OUT"; fail "no build-info JSON produced"; }
-rm -rf "$TMP_OUT"
+cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
+  || fail "no build-info JSON produced"
 
 if [[ " $ENGINES " == *" forge "* ]]; then
   note "forge invariant engine"
@@ -43,7 +40,7 @@ if [[ " $ENGINES " == *" medusa "* ]]; then
   [ -f "$MED_SRC" ] || MED_SRC="$PIPELINE/templates/workstation/fuzz/medusa.json"
   # Medusa resolves platformConfig.target relative to the config file's directory,
   # so write the absolute target path into the sealed medusa-config.json.
-  python3 -B - "$MED_SRC" "$ART/medusa-config.json" "$(readlink -f "$TARGET")" <<'PY' || fail "could not prepare medusa-config.json"
+  python3 -B - "$MED_SRC" "$ART/medusa-config.json" "$WORK" <<'PY' || fail "could not prepare medusa-config.json"
 import json, pathlib, sys
 cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
 comp = cfg.setdefault("compilation", {})

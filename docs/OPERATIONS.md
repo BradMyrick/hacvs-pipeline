@@ -58,6 +58,18 @@ hacvsp stage 14 --engagement <slug>               # evidence bundle; its manifes
 
 The `/audit` command automates this conversationally.
 
+### Where a stage runs
+
+Before a stage that runs tools (1 to 12) starts, the CLI copies the pinned
+commit into `engagements/<slug>/work/<run_id>/` and runs the stage in that
+copy. The clone under `target/` is mounted read-only, and the CLI compares it
+before and after the run: a run after which it differs is NO_GO. Each run
+keeps its own copy, with what the stage kept beside it under
+`work/scratch/<run_id>/`. When the CLI stops with `the client checkout is not
+clean`, `git -C engagements/<slug>/target status` names what changed in the
+clone. For a repository whose project is one directory of it, `hacvsp audit
+--subdir <directory>` makes that directory the one the stages run in.
+
 ### Signing
 
 Signing is the auditor's act, on the auditor's device or with the auditor's keystore.
@@ -100,10 +112,12 @@ Requirements on the server: docker, git, python3. Nothing else.
 - Verdicts are append-only; the latest per stage is authoritative.
 - `hacvsp gate N` re-evaluates without re-running tools (after fixes).
 - `hacvsp stage N --force` bypasses ordering and is recorded in the verdict.
+- Each run keeps its own copy of the pinned commit under `work/<run_id>/`. A
+  copy the CLI could not complete stays as `work/<run_id>.incomplete-<time>/`.
 
 ## 6. Publishing the audit
 
-The engagement directory minus `target/` and `.env` is the public audit repo:
+The engagement directory minus `target/`, `repo/`, `work/` and `.env` is the public audit repo:
 `AUDIT_REPORT.md`, `artifacts/`, `signatures/`, `review/`, ledger,
 logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json`; the auditor
 signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
@@ -143,10 +157,24 @@ works. HACVSP mitigates both sides in `docker/compose.yaml`:
 The cleaner global fix (all containers, no per-project config) is
 `/etc/docker/daemon.json`: `{"dns": ["1.1.1.1", "9.9.9.9"]}` + daemon restart.
 
-**`Permission denied` on `/engagement/artifacts/...` in the first step of a
-stage**, on a rootless Docker. The daemon runs as a user of its own, which can
-read a `775` directory and not write it. `chmod -R a+rwX engagements/<slug>`,
-then run again. The CLI does this itself before stage 12.
+**`Permission denied` in the first step of every stage, or in Stage 14 on
+`/engagement/AUDIT_REPORT.md`**, on a host where Docker's containers run as
+another uid than the CLI. `stat -c %u engagements/<slug>/artifacts/runs/*/*`
+prints the owner of what the runs wrote: on such a host it is another uid than
+`id -u`. Such a container can write only into a world-writable directory, and
+two settings give it those:
+1. Start the CLI from a shell with `umask 0` (`umask 0` in the profile of the
+   user that runs it). Each run's directory, its copy of the checkout and its
+   scratch directory are made under the shell's umask.
+2. Once, after `hacvsp audit`: `chmod a+rwX engagements/<slug>
+   engagements/<slug>/artifacts`. The engagement is copied from
+   `engagements/_template/` and keeps that directory's modes, and Stage 14
+   writes `AUDIT_REPORT.md` and the bundle manifest there.
+
+A `chmod` run after a stage reaches the directories that stage made: the next
+run makes its own, under the umask. Before stage 12 the CLI widens the
+permissions of the run directory and of the copy itself, because Kontrol runs
+as the image's uid 1010.
 
 **`resolve <path> lstat ... docker/docker: no such file`**: compose invoked
 without `--project-directory` (paths resolve against the compose file's own

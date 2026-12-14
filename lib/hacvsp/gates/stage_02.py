@@ -4,15 +4,36 @@ The runner measures; this gate decides. Sizes are taken from the per-contract
 list and checked here against EIP-170 and EIP-3860. Only contracts under the
 source directories can violate: test and mock artifacts are never deployed.
 
+Which contracts those are is decided here, not read from the runner. forge 1.9.0
+names an artifact `out/Counter.sol/Counter.json` by the file's name alone, so an
+artifact does not say which directory it came from, and on 2026-12-14 the first
+end-to-end run marked every contract as not on-chain. The runner now records each
+contract's source path, the sealed build-info is keyed by source path, and the
+two have to agree: an entry for a contract the build-info does not hold, or one
+whose on-chain flag disagrees with where its source lies, fails the gate.
+
 The compiler settings are read from the sealed build-info, which is the
 compiler's own record of what it was given (input.settings). Every sealed file
 must record them and they must agree. compiler-settings.json, which the runner
 writes, is not trusted: when it is sealed, it must say the same.
+
+The compiler is read from the same files, as `solcVersion`, and it must be one
+the tools image carries. forge builds with whatever foundry.toml names, and
+fetches a compiler the image lacks over the network, with no check against the
+pin. On 2026-12-14 a repository with `solc_version = "0.8.37"` was built by
+0.8.37 with nothing printed, and one with no `solc_version` and a pragma only
+0.8.29 satisfies was built by 0.8.29 after "installing solc version "0.8.29"".
+Both sealed a build-info naming the other compiler, and this gate passed them.
 """
 from __future__ import annotations
 
+import json
+
+from .. import engagement as eng_mod
 from .. import evidence as ev
 from .. import solast
+# Stage 7's rule for which files are the protocol's own, used as it stands.
+from .stage_07 import DEFAULT_SOURCE_DIRS, _protocol
 from ..gatecore import Collector
 
 REQUIRED = ("bytecode-sizes.json", "builds.json", "reproducibility.diff",
@@ -27,19 +48,61 @@ SETTINGS = (("optimizer", ("optimizer", "enabled")), ("runs", ("optimizer", "run
             ("evm_version", ("evmVersion",)))
 
 
-def _sizes(run: ev.Run):
+def intake_dirs(c: Collector, run: ev.Run) -> tuple | None:
+    """The source directories the intake names, or the default. None when the intake
+    names none that can be used (a failing check is added then)."""
+    applicability = eng_mod.load_meta(run.eng).get("applicability") or {}
+    declared = applicability.get("source_dirs")
+    if declared is not None and not c.is_list("intake.source_dirs", declared):
+        return None
+    dirs = tuple(str(d).strip("/") for d in declared) if declared else DEFAULT_SOURCE_DIRS
+    if not dirs or not all(dirs):
+        c.add("intake.source_dirs", False, "source_dirs is empty")
+        return None
+    return dirs
+
+
+def _held(build: list) -> set[tuple[str, str]]:
+    """Every (source path, contract) the sealed build-info holds."""
+    held = set()
+    for name, data in build:
+        contracts = (data.get("output") or {}).get("contracts")
+        if not isinstance(contracts, dict):
+            raise ev.EvidenceError(f"{name}: output.contracts is missing, so no artifact can be placed")
+        for source, named in contracts.items():
+            if not isinstance(named, dict):
+                raise ev.EvidenceError(f"{name}: output.contracts[{source!r}] is not an object")
+            held.update((source, contract) for contract in named)
+    return held
+
+
+def _sizes(run: ev.Run, held: set, source_dirs: tuple):
     contracts = run.json("bytecode-sizes.json").get("contracts")
     if not isinstance(contracts, list) or not contracts:
         raise ev.EvidenceError("bytecode-sizes.json lists no contract")
     on_chain = 0
     bad = {}
+    placed = set()
     for entry in contracts:
         if not isinstance(entry, dict):
             raise ev.EvidenceError("a contract entry is not an object")
         runtime, initcode = entry.get("runtime_bytes"), entry.get("initcode_bytes")
         if not _count(runtime) or not _count(initcode):
             raise ev.EvidenceError(f"{entry.get('artifact')}: runtime or initcode size is missing")
-        if entry.get("on_chain") is not True:
+        name, source = entry.get("name"), entry.get("source")
+        if not isinstance(name, str) or not name.strip() or not isinstance(source, str) or not source.strip():
+            raise ev.EvidenceError(f"bytecode-sizes.json: an entry names no contract or no source: "
+                                   f"{json.dumps(entry, sort_keys=True)[:160]}")
+        if (source, name) not in held:
+            raise ev.EvidenceError(f"bytecode-sizes.json lists {name} at {source}, and the sealed "
+                                   f"build-info holds no such contract")
+        placed.add((source, name))
+        on = _protocol(source, source_dirs)
+        if entry.get("on_chain") is not on:
+            raise ev.EvidenceError(
+                f"bytecode-sizes.json marks {name} ({source}) on_chain={entry.get('on_chain')!r}, "
+                f"and its source says {on!r} under {', '.join(source_dirs)}, mocks left out")
+        if not on:
             continue
         on_chain += 1
         faults = []
@@ -49,6 +112,15 @@ def _sizes(run: ev.Run):
             faults.append(f"EIP-3860 ({initcode} > {INITCODE_LIMIT} bytes)")
         if faults:
             bad[entry.get("artifact")] = faults
+    # Every contract the sealed build-info holds under the source directories has an
+    # entry. A list that leaves one out would leave its size unchecked. (When no entry
+    # is on-chain at all, the caller says so, which covers this too.)
+    if on_chain:
+        missing = sorted(f"{name} ({source})" for source, name in held
+                         if _protocol(source, source_dirs) and (source, name) not in placed)
+        if missing:
+            raise ev.EvidenceError(f"bytecode-sizes.json has no entry for {len(missing)} contract(s) "
+                                   f"under the source directories: " + "; ".join(missing[:5]))
     return on_chain, bad
 
 
@@ -111,13 +183,50 @@ def _settings(c: Collector, run: ev.Run, build: list) -> None:
           "does: " + "; ".join(wrong[:3]))
 
 
+def _compiler(c: Collector, build: list) -> None:
+    """The compiler of the build, from every sealed build-info file. It must be one
+    the tools image carries: docker/pins.env names it, the run's toolchain records
+    it, and the shared checks bind the two. What was compiled is kept in the
+    verdict, as the owner ruled for compiler settings (D20)."""
+
+    def versions():
+        found = []
+        for name, data in build:
+            version = data.get("solcVersion")
+            if not isinstance(version, str) or not version.strip():
+                raise ev.EvidenceError(f"{name}: build-info does not record solcVersion")
+            found.append(version.strip())
+        return sorted(set(found))
+
+    used = c.parse("build.compiler", versions)
+    if used is None:
+        return
+    carried = [v for v in (ev.toolchain()["solc"],) if v]
+    c.note("compiler", {"used": used, "carried": carried})
+    c.add("build.compiler", all(v in carried for v in used),
+          f"compiled with solc {', '.join(used)}; the tools image carries "
+          f"{', '.join(carried) if carried else 'no pinned compiler'}")
+
+
 def evaluate(c: Collector, run: ev.Run) -> None:
     for rel in REQUIRED:
         c.artifact(rel)
     build = c.parse("build.info", lambda: solast.load_build_info_files(run))
+    source_dirs = intake_dirs(c, run)
+
+    def counted():
+        """(on-chain count, contracts over a limit), with every entry placed by the
+        sealed build-info."""
+        if build is None:
+            raise ev.EvidenceError("the sealed build-info cannot be read (see the build.info "
+                                   "check), so no contract can be placed under the source directories")
+        if source_dirs is None:
+            raise ev.EvidenceError("the intake names no usable source directories (see the "
+                                   "intake.source_dirs check), so no contract can be placed under them")
+        return _sizes(run, _held(build), source_dirs)
 
     def size_limits():
-        on_chain, bad = _sizes(run)
+        on_chain, bad = counted()
         if not on_chain:
             raise ev.EvidenceError("no contract under the source directories was compiled")
         return not bad, (f"{len(bad)} contract(s) over the size limits: "
@@ -125,7 +234,7 @@ def evaluate(c: Collector, run: ev.Run) -> None:
 
     c.check("bytecode.size_limits", size_limits)
     try:
-        on_chain, _ = _sizes(run)
+        on_chain, _ = counted()
         c.note("contracts", len(run.json("bytecode-sizes.json")["contracts"]))
         c.note("on_chain_contracts", on_chain)
     except ev.EvidenceError:
@@ -167,3 +276,4 @@ def evaluate(c: Collector, run: ev.Run) -> None:
 
     if build is not None:
         _settings(c, run, build)
+        _compiler(c, build)

@@ -13,7 +13,8 @@ from unittest import mock
 import support
 from hacvsp import governance, pipetools, sig, signing, spec
 from support import COMMIT, evaluate, failed_ids
-from test_gates import FIXTURES as GATE_FIXTURES, slither_finding, slither_report, solhint_directives
+from test_gates import (FIXTURES as GATE_FIXTURES, scribble_annotations, slither_finding,
+                        slither_report, solhint_directives)
 from test_sig import ANVIL, FakeCast, SIGNATURE, registry_file
 from test_signing import FORWARD, REAL_CAST
 
@@ -27,6 +28,10 @@ COPY_PATH = ROOT / "stages" / "03-static-analysis" / "solhint_copy.py"
 _spec = importlib.util.spec_from_file_location("solhint_copy", COPY_PATH)
 copy = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(copy)
+NOTES_PATH = ROOT / "stages" / "03-static-analysis" / "annotations.py"
+_spec = importlib.util.spec_from_file_location("annotations", NOTES_PATH)
+notes = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(notes)
 
 
 def security_rules() -> dict:
@@ -154,6 +159,64 @@ class Stage3Evaluator(support.FixtureCase):
     def test_pinned_slither_version_matches_fixture(self):
         self.assertEqual((SLITHER / "version.txt").read_text().strip(),
                          spec.load_pins()["SLITHER_VERSION"])
+
+    def test_the_annotations_record_is_required(self):
+        files = self.base_files()
+        del files["scribble-annotations.json"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("artifact:scribble-annotations.json", failed_ids(verdict))
+
+    def test_an_annotations_record_that_is_not_what_the_helper_writes_is_no_go(self):
+        one = {"file": "src/Counter.sol", "line": 23, "text": "/// #if_succeeds number != newNumber;"}
+        other = dict(one, line=40)
+        for label, written, check, why in (
+                ("a list, not an object", [], "annotations.shape", "expected a JSON object"),
+                ("another directory", dict(scribble_annotations(), source_dir="contracts"),
+                 "annotations.recorded", "it reads 'contracts', not 'src'"),
+                ("no list of lines", {"source_dir": "src", "annotations": 0, "files": []},
+                 "annotations.recorded", "found and files are not lists"),
+                ("a count above the list", dict(scribble_annotations([one]), annotations=2),
+                 "annotations.count", "annotations says 2, and the list holds 1 line(s)"),
+                ("a count below the list", dict(scribble_annotations([one]), annotations=0),
+                 "annotations.count", "annotations says 0, and the list holds 1 line(s)"),
+                ("a line that is no annotation", scribble_annotations([dict(one, text="function setNumber() {}")]),
+                 "annotations.recorded", "is not a line holding #if_succeeds"),
+                ("a line outside src/", scribble_annotations([dict(one, file="lib/Dep.sol")]),
+                 "annotations.recorded", "is not a line holding #if_succeeds"),
+                ("a line with no number", scribble_annotations([dict(one, line="23")]),
+                 "annotations.recorded", "is not a line holding #if_succeeds"),
+                ("the same line twice", scribble_annotations([one, dict(one)]),
+                 "annotations.recorded", "src/Counter.sol:23 is listed twice"),
+                ("a file the lines are not in", dict(scribble_annotations([one]), files=["src/Other.sol"]),
+                 "annotations.recorded", "files does not name each file the entries are in"),
+        ):
+            with self.subTest(record=label):
+                verdict = self.verdict({**self.base_files(), "scribble-annotations.json": written})
+                self.assertEqual(verdict.decision(), "NO_GO")
+                self.assertIn(check, failed_ids(verdict))
+                self.assertIn(why, " | ".join(c.detail for c in verdict.checks if not c.ok))
+
+    def test_annotations_are_kept_and_named_for_the_auditor_and_do_not_fail_the_stage(self):
+        """Scribble is retired (D62): an annotation is a property the client wrote that
+        nothing in the pipeline ran. The stage passes on its engines' evidence, and the
+        verdict says what went unrun."""
+        first = {"file": "src/Counter.sol", "line": 23, "text": "/// #if_succeeds number != newNumber;"}
+        second = {"file": "src/Counter.sol", "line": 40, "text": "/// #if_succeeds number < 100;"}
+        third = {"file": "src/Pool.sol", "line": 9, "text": "/// #if_succeeds true;"}
+        verdict = self.verdict({**self.base_files(), "scribble-annotations.json": scribble_annotations([first, second, third])})
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["scribble_annotations"],
+                         {"annotations": 3, "files": ["src/Counter.sol", "src/Pool.sol"]})
+        self.assertEqual(verdict.warnings, [
+            "annotations.unchecked: 3 #if_succeeds annotation(s) in 2 file(s) went unrun: the pipeline "
+            "checks properties as test_Proof* tests (src/Counter.sol:23, src/Counter.sol:40, src/Pool.sol:9)"])
+
+    def test_no_annotation_raises_no_warning_and_is_recorded_as_none(self):
+        verdict = self.verdict()
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["scribble_annotations"], {"annotations": 0, "files": []})
+        self.assertNotIn("annotations.unchecked", {c.id for c in verdict.checks})
 
     def test_real_slither_findings_capture_is_no_go_and_ignores_lying_summary(self):
         files = self.base_files()
@@ -353,6 +416,83 @@ class Stage3Evaluator(support.FixtureCase):
                 v = evaluate(eng, STAGE, run_id)
         self.assertEqual(v.decision(), "NO_GO")
         self.assertIn("static.unsuppressed", failed_ids(v))
+
+
+class ScribbleAnnotations(unittest.TestCase):
+    """stages/03-static-analysis/annotations.py: the lines under src/ that hold `#if_succeeds`.
+    Scribble is retired from Stage 3 (plan D62); the auditor gets this list instead."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def write(self, rel: str, text: str) -> None:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_each_line_under_src_that_holds_the_directive_is_listed_by_file_and_line(self):
+        self.write("src/Counter.sol", "contract Counter {\n    uint256 public number;\n"
+                   "    /// #if_succeeds number != newNumber;\n"
+                   "    function setNumber(uint256 newNumber) external { number = newNumber; }\n"
+                   '    /// #if_succeeds {:msg "grows"} number > 0;\n    function grow() external {}\n}\n')
+        self.write("src/Deep/Pool.sol", "contract Pool {\n    //#if_succeeds true;\n}\n")
+        self.write("lib/Dep.sol", "/// #if_succeeds true;\n")
+        self.write("test/Counter.t.sol", "/// #if_succeeds true;\n")
+        found = notes.annotations(self.root, "src")
+        self.assertEqual([(a["file"], a["line"]) for a in found],
+                         [("src/Counter.sol", 3), ("src/Counter.sol", 5), ("src/Deep/Pool.sol", 2)])
+        self.assertEqual(found[0]["text"], "/// #if_succeeds number != newNumber;")
+        written = notes.record(self.root, "src")
+        self.assertEqual(written, {
+            "source_dir": "src", "annotations": 3,
+            "files": ["src/Counter.sol", "src/Deep/Pool.sol"], "found": found})
+
+    def test_a_tree_with_no_annotation_says_so(self):
+        self.write("src/Counter.sol", "contract Counter {}\n")
+        self.assertEqual(notes.record(self.root, "src"),
+                         {"source_dir": "src", "annotations": 0, "files": [], "found": []})
+        # And so does one with no src/ at all: the count is of what is there.
+        bare = self.root / "bare"
+        bare.mkdir()
+        self.assertEqual(notes.record(bare, "src"),
+                         {"source_dir": "src", "annotations": 0, "files": [], "found": []})
+
+    def test_main_writes_the_record_the_gate_reads(self):
+        self.write("src/Counter.sol", "/// #if_succeeds true;\n")
+        out = self.root / "out" / "scribble-annotations.json"
+        self.assertEqual(notes.main([str(self.root), "src/", str(out)]), 0)
+        self.assertEqual(json.loads(out.read_text()), notes.record(self.root, "src"))
+        self.assertEqual(notes.main([str(self.root)]), 2)
+
+
+class ScribbleRetired(unittest.TestCase):
+    """Plan D62 (owner, 2026-12-14): Scribble leaves Stage 3 and SPEC's pinned tools. The
+    pin stays in docker/pins.env: the tools image is still built with it."""
+
+    def test_spec_names_no_scribble_and_the_pin_map_follows(self):
+        pinned = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]
+        self.assertNotIn("scribble", pinned)
+        self.assertNotIn("scribble", spec.TOOL_PIN_VARS)
+        names = [s["name"] for s in spec.load_spec()["stages"][2]["software"]]
+        self.assertEqual(names, ["Slither", "Solhint", "SARIF Aggregator"])
+
+    def test_the_pin_stays_as_the_record_of_what_the_image_holds(self):
+        self.assertEqual(spec.load_pins()["SCRIBBLE_VERSION"], "0.7.10")
+        dockerfile = (ROOT / "docker" / "hacvsp-tools.Dockerfile").read_text()
+        self.assertIn('npm install -g "eth-scribble@${SCRIBBLE_VERSION}"', dockerfile)
+        compose = (ROOT / "docker" / "compose.yaml").read_text()
+        self.assertIn("SCRIBBLE_VERSION: ${SCRIBBLE_VERSION}", compose)
+
+    def test_the_runner_runs_no_scribble_and_records_the_annotations(self):
+        runner = (ROOT / "stages" / "03-static-analysis" / "run.sh").read_text()
+        self.assertNotIn("scribble --version", runner)
+        self.assertNotIn("run_tool scribble ", runner)
+        self.assertIn('run_tool scribble-annotations python3 -B "$PIPELINE/stages/03-static-analysis/annotations.py"', runner)
+        self.assertIn('"$ART/scribble-annotations.json"', runner)
 
 
 @unittest.skipUnless(REAL_CAST, "cast is not on the PATH: the real cast is in the tools image, or Foundry 1.9.0 on the host")

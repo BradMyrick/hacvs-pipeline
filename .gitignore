@@ -15,7 +15,8 @@ engagements/*
 out/
 cache/
 build/
-engagements/*/artifacts/mutation-workspace/
+# Each run's copy of the client's sources, and what a stage kept beside it.
+engagements/*/work/
 
 # Python
 __pycache__/

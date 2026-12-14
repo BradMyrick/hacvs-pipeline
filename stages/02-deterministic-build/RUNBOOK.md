@@ -1,25 +1,50 @@
-# Stage 2 Runbook — Deterministic Build & Bytecode Size Validation
+# Stage 2 Runbook: Deterministic Build and Bytecode Size Validation
 
 **Cadence:** PR tier · **Gate:** GO/NO-GO
-**Spec criteria:** _Bytecode matches bit-for-byte in clean hermetic container; zero contracts violate EIP-170 or EIP-3860 size boundaries._
+**Spec criteria:** _Bytecode matches bit-for-bit in clean hermetic container; zero contracts violate EIP-170 or EIP-3860 size boundaries._
 
 ## Objective
-Produce byte-for-byte reproducible build artifacts, lock compiler flags, and validate EVM runtime bytecode and initcode boundaries.
+Produce byte-for-byte reproducible build artifacts and validate EVM runtime bytecode and initcode boundaries.
 
-## Spec-locked compiler settings
-`via_ir = true` · `optimizer_runs = 200` · `bytecode_hash = "ipfs"` — asserted from the target's `foundry.toml` before any build.
+## The compiler
+The build is made by the compiler the repository names, in `solc_version` of `foundry.toml`
+or through the pragmas. The gate refuses one the tools image does not carry
+(`build.compiler`): `docker/pins.env` names that compiler in `SOLC_VERSION`, and the
+verdict keeps the one the sealed build-info records.
+
+forge builds with whatever the repository names and fetches a compiler the image lacks
+over the network. Captured 2026-12-14: with `solc_version = "0.8.37"` it fetched that
+release and printed nothing; with no `solc_version` and a pragma only 0.8.29 satisfies, it
+printed `installing solc version "0.8.29"`. Both sealed a build-info naming the other
+compiler. With the network taken away the build fails instead. A repository passes this
+check by naming a carried compiler, or by pragmas that one satisfies.
+
+## Compiler settings
+`via_ir`, optimizer runs, `bytecode_hash` and `evm_version` are read from the sealed
+build-info, which is the compiler's own record of what it was given. The gate checks that
+every sealed file records them and that they agree, and keeps them in the verdict. The
+repository's settings are its own: the owner ruled on 2026-12-09 to record what was
+compiled.
 
 ## What the runner does
-1. Asserts compiler settings match SPEC (`via_ir`, optimizer runs 200, ipfs metadata hash).
-2. Builds twice into separate out dirs (`out-a`, `out-b`) — nothing is ever deleted.
-3. `diff -r out-a out-b` → `artifacts/reproducibility.diff` (must be empty).
-4. Extracts runtime/initcode sizes for every artifact → `artifacts/bytecode-sizes.json`, flags EIP-170 (>24576B runtime) and EIP-3860 (>49152B initcode) violations.
-5. Emits canonical AST (`artifacts/canonical-ast.json`, paths relativized) — consumed by Stages 4 and 8.
-6. Emits `artifacts/reproducible-manifest.sha256` over all build outputs.
+1. Builds the run's copy of the pinned commit twice, into two directories of the
+   container's own temporary space.
+2. `diff -r` of the two → `artifacts/reproducibility.diff`.
+3. `measure_build.py` records, with each contract's source path: sizes →
+   `artifacts/bytecode-sizes.json`; what each build produced → `artifacts/builds.json`; the
+   canonical AST with relativized paths → `artifacts/canonical-ast.json`, which Stages 4
+   and 8 read; the settings → `artifacts/compiler-settings.json`; and seals
+   `out/build-info/*.json`.
+4. Emits `artifacts/reproducible-manifest.sha256` over the files of the first build.
 
 ## Gate evaluation
-`gate.py` requires: empty reproducibility diff, zero size violations, non-empty canonical AST, manifest present.
+`gate.py` requires: two builds with the same files and contracts, an empty reproducibility
+diff, no contract under the source directories over EIP-170 (24576 bytes of runtime code)
+or EIP-3860 (49152 bytes of initcode), a non-empty canonical AST, the manifest, compiler
+settings that every sealed build-info records and agrees on, and a carried compiler in
+every sealed build-info.
 
 ## Operator notes
+- When `build.compiler` fails it names the compiler: the repository asks for one the
+  tools image does not carry. Name a carried one in `solc_version`.
 - Non-reproducible builds are usually un-pinned metadata (timestamps, paths) or non-deterministic `block.timestamp`-style constants; both are findings, not noise.
-- The two-out-dir approach avoids deleting any previous build outputs (deletion policy).

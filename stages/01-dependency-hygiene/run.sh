@@ -1,31 +1,32 @@
 #!/usr/bin/env bash
 # Stage 1: dependency hygiene and supply-chain verification (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 01
+hacvsp_init 01 copy
 
-cd "$TARGET" || fail "target/ missing"
+# Tools scan the copy. The one git command reads the checkout itself, which
+# knows its submodules; the copy has no .git.
+cd "$WORK" || fail "work copy missing"
 
 note "tool versions"
 syft version 2>/dev/null | head -2 || fail "syft unavailable"
 trivy --version 2>/dev/null | head -1 || fail "trivy unavailable"
 
-# --- Submodule status (always written; empty when .gitmodules is absent)
-SUBMODULE_COUNT=0
-if [ -f .gitmodules ]; then
-  note "recording git submodule status"
-  run_tool git-submodule git submodule status > "$ART/submodule-status.txt" \
-    || fail "git submodule status failed"
-  SUBMODULE_COUNT="$(grep -c '[^[:space:]]' "$ART/submodule-status.txt" || true)"
-else
-  note "no .gitmodules (no submodules)"
-  : > "$ART/submodule-status.txt"
-fi
+# --- Submodule status (always written). Git is asked from the project directory and
+# lists the submodules under it. A look for .gitmodules in the project directory
+# found none in a repository whose project is one directory of it, where the file is
+# at the root, and Stage 1 then passed a project that depends on a submodule
+# (captured 2026-12-14). The checkout is read-only, so git takes no optional lock.
+note "recording git submodule status"
+run_tool git-submodule env GIT_OPTIONAL_LOCKS=0 git -C "$TARGET" submodule status \
+  > "$ART/submodule-status.txt" || fail "git submodule status failed"
+SUBMODULE_COUNT="$(grep -c '[^[:space:]]' "$ART/submodule-status.txt" || true)"
+[ "$SUBMODULE_COUNT" -gt 0 ] || note "git lists no submodule under the project directory"
 
 # --- SBOM generation (CycloneDX + SPDX)
 note "generating CycloneDX and SPDX SBOMs"
-run_tool syft-cyclonedx syft scan "dir:$TARGET" -o "cyclonedx-json=$ART/sbom.cyclonedx.json" \
+run_tool syft-cyclonedx syft scan "dir:$WORK" -o "cyclonedx-json=$ART/sbom.cyclonedx.json" \
   || fail "syft cyclonedx scan failed"
-run_tool syft-spdx syft scan "dir:$TARGET" -o "spdx-json=$ART/sbom.spdx.json" \
+run_tool syft-spdx syft scan "dir:$WORK" -o "spdx-json=$ART/sbom.spdx.json" \
   || fail "syft spdx scan failed"
 
 # --- Vulnerability scan of the SBOM
@@ -37,13 +38,13 @@ run_tool trivy trivy sbom --scanners vuln --format json --output "$ART/trivy-res
 if [ -f package.json ]; then
   note "npm audit"
   run_tool_tolerate npm-audit "advisories judged by stage 1 gate" \
-    bash -c 'cd "$1" && npm audit --json > "$2" 2>/dev/null' _ "$TARGET" "$ART/npm-audit.json" \
+    bash -c 'cd "$1" && npm audit --json > "$2" 2>/dev/null' _ "$WORK" "$ART/npm-audit.json" \
     || note "npm audit exited non-zero (recorded in npm-audit.json)"
 fi
 if [ -f Cargo.toml ] && command -v cargo-audit >/dev/null 2>&1; then
   note "cargo audit"
   run_tool_tolerate cargo-audit "advisories judged by stage 1 gate" \
-    bash -c 'cd "$1" && cargo audit --json > "$2" 2>/dev/null' _ "$TARGET" "$ART/cargo-audit.json" \
+    bash -c 'cd "$1" && cargo audit --json > "$2" 2>/dev/null' _ "$WORK" "$ART/cargo-audit.json" \
     || note "cargo audit exited non-zero (recorded in cargo-audit.json)"
 fi
 
@@ -58,7 +59,7 @@ note "generating dependency checksums"
 } | sort -k2 > "$ART/dependency-checksums.sha256" || fail "checksum generation failed"
 
 # --- Manifests facts for the Stage 1 gate
-python3 -B - "$TARGET" "$ART/manifests.json" "$SUBMODULE_COUNT" <<'PY' || fail "could not write manifests.json"
+python3 -B - "$WORK" "$ART/manifests.json" "$SUBMODULE_COUNT" <<'PY' || fail "could not write manifests.json"
 import json, pathlib, sys
 target, out, submodules = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3])
 pkg = target / "package.json"

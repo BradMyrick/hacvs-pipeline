@@ -32,7 +32,7 @@ import sys
 from pathlib import Path
 
 from . import __version__, brand, docker, engagement as eng_mod, evidence, gatecore, ledger, sig, spec
-from . import signing
+from . import signing, workcopy
 
 
 def die(msg: str, code: int = 1) -> None:
@@ -137,10 +137,26 @@ def cmd_stage(args) -> None:
         params=_stage_params(n),
         allow=allow,
         detach=args.detach,
+        ignored_before=evidence.ignored_digest(before["ignored"]) if "ignored" in before else None,
     )
     run_id = meta["run_id"]
 
-    rc, _ = docker.run_stage(eng_dir, n, run_id=run_id, detach=args.detach)
+    if n in evidence.WORK_STAGES:
+        # The stage runs in a copy of the pinned commit. The checkout is read-only.
+        try:
+            work = workcopy.materialize(eng_dir, run_id, before["commit"])
+        except evidence.EvidenceError as exc:
+            evidence.finalize(eng_dir, run_id, runner_exit=None, tree_clean_after=None)
+            die(f"stage {n} did not start: {exc}")
+        evidence.record_work(eng_dir, run_id, work)
+        at = f", its directory {work['target_dir']}" if work.get("target_dir") else ""
+        print(f"    work copy: {work['path']}{at}, {work['files']} file(s), by {work['method']}")
+
+    try:
+        rc, _ = docker.run_stage(eng_dir, n, run_id=run_id, detach=args.detach)
+    except evidence.EvidenceError as exc:
+        evidence.finalize(eng_dir, run_id, runner_exit=None, tree_clean_after=None)
+        die(f"stage {n} did not start: {exc}")
     if args.detach:
         if rc != 0:
             evidence.finalize(eng_dir, run_id, runner_exit=rc, tree_clean_after=None)
@@ -150,10 +166,11 @@ def cmd_stage(args) -> None:
         return
 
     try:
-        after_clean = evidence.target_state(eng_dir)["clean"]
+        after = evidence.target_state(eng_dir)
     except evidence.EvidenceError:
-        after_clean = False
-    evidence.finalize(eng_dir, run_id, runner_exit=rc, tree_clean_after=after_clean)
+        after = None
+    changes = evidence.checkout_changes(before, after)
+    evidence.finalize(eng_dir, run_id, runner_exit=rc, tree_clean_after=not changes, changes=changes)
 
     verdict = _gate_eval(eng_dir, n, run_id)
     if verdict["decision"] == "GO":

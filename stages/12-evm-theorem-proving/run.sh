@@ -1,24 +1,21 @@
 #!/usr/bin/env bash
 # Stage 12: EVM-level theorem proving via Kontrol/KEVM (RELEASE tier, long-running)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 12
+hacvsp_init 12 copy
 
 # Q16 (confirmed 2026-12-13): disable Kontrol anonymous usage telemetry.
 export KPROFILE_TELEMETRY_DISABLED=true
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 command -v kontrol >/dev/null 2>&1 || fail "kontrol binary not on PATH (must run in stage-12/kontrol image)"
 
 MATCH="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('kontrol_match', 'test_Proof*'))" "$ENG/engagement.json")"
 note "proof match: ${MATCH}"
 
-TMP_OUT="$(mktemp -d /tmp/hacvsp-s12.XXXXXX)" || fail "could not create scratch build dir"
-run_tool forge-build forge build --build-info --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
-  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+run_tool forge-build forge build --build-info --force || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
-cp "$TMP_OUT"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
-  || { rm -rf "$TMP_OUT"; fail "no build-info JSON produced"; }
-rm -rf "$TMP_OUT"
+cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
+  || fail "no build-info JSON produced"
 
 note "kontrol build"
 run_tool "kontrol build" bash -c 'kontrol build > "$1" 2>&1' _ "$ART/kontrol-build.log" \

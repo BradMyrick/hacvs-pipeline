@@ -96,8 +96,11 @@ def _build(c: Collector, run: ev.Run) -> None:
 
 
 def _compiler(c: Collector, files: list) -> None:
-    """The compiler every sealed build-info records, for the details. One other than the
-    pin is a warning: plan D20 records what was compiled and reports the deviation."""
+    """The compiler every sealed build-info records. One other than the pin fails the
+    gate: plan D58 has Stage 12 block on it once Stage 2 records the compiler of the
+    build, which Stage 2 does since D63. forge 1.5.1 in the Kontrol image picked
+    0.8.33 and downloaded it where foundry.toml named no compiler. The compiler
+    stays in the details, as D20 ruled."""
 
     def versions():
         found = []
@@ -115,8 +118,7 @@ def _compiler(c: Collector, files: list) -> None:
     c.note("compiler", {"used": used, "pinned": pinned})
     if used != [pinned]:
         c.add("build.compiler", False,
-              f"Stage 12 compiled with solc {', '.join(used)}; the pin is {pinned}",
-              blocking=False)
+              f"Stage 12 compiled with solc {', '.join(used)}; the pin is {pinned}")
 
 
 def _prove(c: Collector, run: ev.Run) -> tuple:

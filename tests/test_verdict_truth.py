@@ -113,7 +113,7 @@ class Verdicts(support.FixtureCase):
         self.assertEqual(bad["run.completed"], (False, "run status is 'failed'"))
         self.assertEqual(bad["run.tree_clean_after"],
                          (False, "the client checkout was changed by the run, or was not "
-                                 "checked after it"))
+                                 "checked after it: git status is not empty after the run"))
         self.assertEqual(bad["run.tree_clean_before"], (True, ""))
 
     def test_a_tolerated_failure_passes_and_is_still_read(self):
