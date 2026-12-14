@@ -1,0 +1,13 @@
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%proofs%HoldsProbe.test_Proof_setThenRead(uint256)
+Running initialization code for contracts in parallel: 
+['test%proofs%HoldsProbe.init']
+test%proofs%Holds… PASSED: 3 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 re…
+Running setup functions in parallel: 
+
+Running test functions in parallel: 
+test%proofs%HoldsProbe.test_Proof_setThenRead(uint256)
+test%proofs%HoldsProbe.test_Proof_s… PASSED: 3 nodes: 0 pending|1 passed|0 fail…
+✨ PROOF PASSED ✨ test%proofs%HoldsProbe.test_Proof_setThenRead(uint256):0
+⏳ Time: 16s ⏳

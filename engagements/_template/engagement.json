@@ -5,12 +5,13 @@
     "commit": null
   },
   "baseline_commit": null,
-  "spec_version": "v0.1.0",
+  "spec_version": "v0.2.0",
   "applicability": {
     "proxy_architectures": [],
     "erc_standards": [],
     "core_contracts": [],
     "fork_tests_required": true,
+    "differential_tests_required": true,
     "fuzz_engines": ["forge", "echidna", "medusa"],
     "echidna_contract": null,
     "kontrol_match": "Proof*",

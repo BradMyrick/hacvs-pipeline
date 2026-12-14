@@ -1,7 +1,5 @@
 import json
-import os
 import pathlib
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,13 +70,6 @@ class TestActions(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = pathlib.Path(self.tmp.name)
         self.edir = make_engagement(self.root)
-        # temp signing key
-        self.key = pathlib.Path(self.tmp.name) / "k"
-        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "",
-                        "-f", str(self.key)], check=True)
-        self.old_env = os.environ.get("HACVSP_SIGN_KEY")
-        os.environ["HACVSP_SIGN_KEY"] = str(self.key)
-        # point the package at the fixture root
         self._patch(spec, "REPO_ROOT", self.root)
 
     def _patch(self, mod, name, value):
@@ -87,22 +78,21 @@ class TestActions(unittest.TestCase):
         self.addCleanup(setattr, mod, name, old)
 
     def tearDown(self):
-        if self.old_env is None:
-            os.environ.pop("HACVSP_SIGN_KEY", None)
-        else:
-            os.environ["HACVSP_SIGN_KEY"] = self.old_env
         self.tmp.cleanup()
 
-    def test_add_suppression_signs_and_appends(self):
+    def test_add_suppression_writes_to_governance_without_touching_target(self):
         entry = actions.add_suppression(
             "t-eng",
             {"tool": "slither", "finding_id": "reentrancy-no-eth",
              "file": "src/V.sol", "line_range": "10-20"},
             "test justification", "tester")
-        self.assertGreater(len(entry["reviewer_signature"]), 16)
-        entries = json.loads((self.edir / "target" / ".security-suppressions.json").read_text())
+        self.assertEqual(entry["commit"], "a" * 40)
+        self.assertNotIn("reviewer_signature", entry)
+        entries = json.loads((self.edir / "governance" / "suppressions.json").read_text())
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["finding_id"], "reentrancy-no-eth")
+        from hacvsp import governance
+        self.assertFalse((self.edir / governance.LEGACY_SUPPRESSIONS).exists())
         self.assertTrue((self.edir / "activity.log").exists())
 
     def test_save_review_doc_warns_missing_sections(self):
@@ -114,9 +104,10 @@ class TestActions(unittest.TestCase):
             "# TM\n## Actor Matrix\n## Trust Boundaries\n## Economic Vectors\n## MEV Exposure\n")
         self.assertEqual(missing2, [])
 
-    def test_signoff_blocked_on_missing_sections(self):
-        with self.assertRaises((ValueError, FileNotFoundError)):
-            actions.do_signoff("t-eng", "tester")
+    def test_dashboard_ssh_signoff_is_retired(self):
+        for fn in (actions.do_signoff, actions.do_signoff_ui):
+            with self.assertRaisesRegex(RuntimeError, "hacvsp sign signoff"):
+                fn("t-eng", "tester")
 
 
 class TestServer(unittest.TestCase):

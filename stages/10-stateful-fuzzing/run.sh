@@ -1,106 +1,60 @@
 #!/usr/bin/env bash
-# Stage 10 — property-based testing & stateful fuzzing (RELEASE tier, long-running)
-# Gate: zero invariant violations across all active engines at target runs/depth.
-set -uo pipefail
-umask 0000  # container-created evidence stays host-manageable (runners execute as root)
-ENG="${ENGAGEMENT_DIR:-/engagement}"
-TARGET="$ENG/target"; ART="$ENG/artifacts"
-mkdir -p "$ART"
-stage_fail=0
-note() { echo "[stage-10] $*"; }
-fail() { echo "[stage-10] FAIL: $*" | tee "$ART/stage-10-failures.txt" >&2; exit 1; }
+# Stage 10: property-based testing and stateful fuzzing (RELEASE tier, long-running)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
+hacvsp_init 10
 
-cd "$TARGET" || { fail "target/ missing"; exit 1; }
+cd "$TARGET" || fail "target/ missing"
 
-ENGINES="$(python3 -c "import json;print(' '.join(json.load(open('$ENG/engagement.json'))['applicability'].get('fuzz_engines',['forge','echidna','medusa'])))")"
+ENGINES="$(python3 -B -c "import json,sys; print(' '.join((json.load(open(sys.argv[1])).get('applicability') or {}).get('fuzz_engines', ['forge'])))" "$ENG/engagement.json")"
 INV_RUNS="${HACVSP_INV_RUNS:-100000}"
 INV_DEPTH="${HACVSP_INV_DEPTH:-500}"
 note "engines: ${ENGINES} | invariant runs=${INV_RUNS} depth=${INV_DEPTH}"
 
-if [[ "$ENGINES" == *forge* ]]; then
+TMP_OUT="$(mktemp -d /tmp/hacvsp-s10.XXXXXX)" || fail "could not create scratch build dir"
+run_tool forge-build forge build --build-info --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
+  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+mkdir -p "$ART/out/build-info"
+cp "$TMP_OUT"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
+  || { rm -rf "$TMP_OUT"; fail "no build-info JSON produced"; }
+rm -rf "$TMP_OUT"
+
+if [[ " $ENGINES " == *" forge "* ]]; then
   note "forge invariant engine"
-  forge test --match-contract Invariant \
-    --fuzz-runs "$INV_RUNS" --invariant-depth "$INV_DEPTH" \
-    --json > "$ART/invariant-results.ndjson" 2> "$ART/invariant-stderr.txt" \
-    || fail "forge invariant run failed (violations or crash — see invariant-results.ndjson)"
-else
-  note "forge invariants NOT in declared engine set (recorded)"
+  run_tool forge bash -c 'forge test --match-contract Invariant --fuzz-runs "$1" --invariant-depth "$2" --json > "$3" 2> "$4"' \
+    _ "$INV_RUNS" "$INV_DEPTH" "$ART/invariant-results.ndjson" "$ART/invariant-stderr.txt" \
+    || note "forge invariant run exited non-zero (gate evaluates invariant-results.ndjson)"
 fi
 
-if [[ "$ENGINES" == *echidna* ]]; then
+if [[ " $ENGINES " == *" echidna "* ]]; then
   note "echidna engine"
-  ECH_TARGET="$(python3 -c "import json;print(json.load(open('$ENG/engagement.json'))['applicability'].get('echidna_contract',''))")"
+  ECH_TARGET="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('echidna_contract', ''))" "$ENG/engagement.json")"
   ECH_CFG="fuzz/echidna.yaml"
-  [ -f "$ECH_CFG" ] || { 
-    note "no fuzz/echidna.yaml in target — using scaffold default"
-    ECH_CFG="/pipeline/templates/workstation/fuzz/echidna.yaml"
-  }
-  if [ -n "$ECH_TARGET" ]; then
-    echidna . --contract "$ECH_TARGET" --config "$ECH_CFG" --format json \
-      > "$ART/echidna-results.json" 2> "$ART/echidna-stderr.txt" \
-      || fail "echidna run failed — see echidna-results.json"
-  else
-    note "no echidna_contract declared in engagement.json — engine skipped (recorded)"
-  fi
+  [ -f "$ECH_CFG" ] || ECH_CFG="$PIPELINE/templates/workstation/fuzz/echidna.yaml"
+  cp "$ECH_CFG" "$ART/echidna-config.yaml"
+  [ -n "$ECH_TARGET" ] || fail "echidna declared in fuzz_engines without applicability.echidna_contract"
+  run_tool echidna bash -c 'echidna . --contract "$1" --config "$2" --format json > "$3" 2> "$4"' \
+    _ "$ECH_TARGET" "$ART/echidna-config.yaml" "$ART/echidna-report.txt" "$ART/echidna-stderr.txt" \
+    || note "echidna exited non-zero (gate evaluates echidna-report.txt)"
 fi
 
-if [[ "$ENGINES" == *medusa* ]]; then
+if [[ " $ENGINES " == *" medusa "* ]]; then
   note "medusa engine"
-  MED_CFG="fuzz/medusa.json"
-  [ -f "$MED_CFG" ] || {
-    note "no fuzz/medusa.json in target — using scaffold default"
-    MED_CFG="/pipeline/templates/workstation/fuzz/medusa.json"
-  }
-  medusa fuzz --config "$MED_CFG" > "$ART/medusa-results.json" 2> "$ART/medusa-stderr.txt" \
-    || fail "medusa run failed — see medusa-stderr.txt"
+  MED_SRC="fuzz/medusa.json"
+  [ -f "$MED_SRC" ] || MED_SRC="$PIPELINE/templates/workstation/fuzz/medusa.json"
+  # Medusa resolves platformConfig.target relative to the config file's directory,
+  # so write the absolute target path into the sealed medusa-config.json.
+  python3 -B - "$MED_SRC" "$ART/medusa-config.json" "$(readlink -f "$TARGET")" <<'PY' || fail "could not prepare medusa-config.json"
+import json, pathlib, sys
+cfg = json.loads(pathlib.Path(sys.argv[1]).read_text())
+comp = cfg.setdefault("compilation", {})
+pconf = comp.setdefault("platformConfig", {})
+pconf["target"] = sys.argv[3]
+pathlib.Path(sys.argv[2]).write_text(json.dumps(cfg, indent=2) + "\n")
+PY
+  run_tool medusa bash -c 'medusa fuzz --config "$1" > "$2" 2> "$3"' \
+    _ "$ART/medusa-config.json" "$ART/medusa-report.txt" "$ART/medusa-stderr.txt" \
+    || note "medusa exited non-zero (gate evaluates medusa-report.txt)"
 fi
 
-# Consolidate
-python3 - "$ART" "$ENGINES" <<'PY' || fail "fuzz consolidation failed"
-import json, pathlib, sys
-art, engines = pathlib.Path(sys.argv[1]), sys.argv[2].split()
-summary = {"engines": {}, "violations": []}
-# forge invariants
-if "forge" in engines:
-    last = None
-    for line in (art / "invariant-results.ndjson").read_text().splitlines():
-        try: last = json.loads(line)
-        except Exception: continue
-    if last is None:
-        summary["engines"]["forge"] = {"present": False}
-    else:
-        failed = [t for t in (last.get("test_results") or []) if t.get("status") != "Success"]
-        summary["engines"]["forge"] = {"present": True, "failed": len(failed)}
-        summary["violations"] += [f"forge:{t.get('contract')}::{t.get('test')}" for t in failed]
-# echidna
-if "echidna" in engines:
-    f = art / "echidna-results.json"
-    if f.exists() and f.stat().st_size:
-        try:
-            data = json.loads(f.read_text())
-            bad = [t for t in (data.get("tests") or [])
-                   if t.get("status") not in ("passing", "fuzzing", "passed", None)]
-            summary["engines"]["echidna"] = {"present": True, "failed": len(bad)}
-            summary["violations"] += [f"echidna:{t.get('name')}" for t in bad]
-        except Exception as exc:
-            summary["engines"]["echidna"] = {"present": True, "parse_error": str(exc)}
-            summary["violations"].append("echidna:results-unparseable")
-    else:
-        summary["engines"]["echidna"] = {"present": False}
-# medusa
-if "medusa" in engines:
-    f = art / "medusa-results.json"
-    raw = f.read_text() if f.exists() and f.stat().st_size else ""
-    present = bool(raw)
-    failed_flags = [s for s in ("\"FAILED\"", "falsified", "FAILED_ON_CALL", "ARITHMETIC_UNDERFLOW")
-                    if s in raw]
-    summary["engines"]["medusa"] = {"present": present,
-                                    "failure_signals": failed_flags}
-    if failed_flags:
-        summary["violations"] += [f"medusa:{s}" for s in failed_flags]
-(art / "fuzzing-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
-print(json.dumps(summary, indent=2))
-sys.exit(1 if summary["violations"] else 0)
-PY
-
-exit $stage_fail
+note "stage 10 run artifacts written to $ART"
+exit 0

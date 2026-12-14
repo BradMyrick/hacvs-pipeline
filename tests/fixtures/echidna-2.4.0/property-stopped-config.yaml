@@ -1,0 +1,12 @@
+# HACVSP echidna config (Stage 10)
+coverage: true
+testMode: property
+testLimit: 100000000
+shrinkLimit: 5000
+seqLen: 100
+timeout: 6
+deployer: "0x30000"
+sender: ["0x10000", "0x20000", "0x30000"]
+# OPERATOR: set the fuzzing target contract:
+# testMode: property   (for echidna-style property functions)
+# contractAddr: "TestContract"

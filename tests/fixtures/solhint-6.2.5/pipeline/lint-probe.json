@@ -1,0 +1,1 @@
+[{"line":20,"column":9,"severity":"Error","message":"Check result of \"send\" call","ruleId":"check-send-result","fix":null,"filePath":"src/LintProbe.sol"},{"line":24,"column":17,"severity":"Error","message":"Avoid to use tx.origin","ruleId":"avoid-tx-origin","fix":null,"filePath":"src/LintProbe.sol"},{"conclusion":"2 problem/s (2 error/s)"}]

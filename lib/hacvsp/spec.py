@@ -12,6 +12,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SPEC_PATH = REPO_ROOT / "SPEC.json"
 STAGES_DIR = REPO_ROOT / "stages"
+GATES_DIR = REPO_ROOT / "lib" / "hacvsp" / "gates"
 
 _CACHE: dict | None = None
 
@@ -71,9 +72,12 @@ def derive_gates() -> list[dict]:
 # Map: spec pinned tool name -> pins.env variable that must be frozen.
 TOOL_PIN_VARS = {
     "solc": ["SOLC_VERSION", "SOLC_SHA256"],
+    "z3": ["Z3_VERSION", "Z3_SHA256"],
     "foundry": ["FOUNDRY_VERSION"],
     "slither": ["SLITHER_VERSION"],
-    "aderyn": ["ADERYN_VERSION"],
+    "crytic_compile": ["CRYTIC_COMPILE_VERSION"],
+    "node": ["NODE_VERSION", "NODE_SHA256"],
+    "solhint": ["SOLHINT_VERSION"],
     "echidna": ["ECHIDNA_VERSION", "ECHIDNA_SHA256"],
     "medusa": ["MEDUSA_VERSION", "MEDUSA_SHA256"],
     "mythril": ["MYTHRIL_VERSION"],
@@ -84,7 +88,7 @@ TOOL_PIN_VARS = {
     "cosign": ["COSIGN_VERSION", "COSIGN_SHA256"],
     "syft": ["SYFT_VERSION", "SYFT_SHA256"],
     "trivy": ["TRIVY_VERSION", "TRIVY_SHA256"],
-    # aiwrangler_mcp runs as an MCP server driven by the agent — no docker pin.
+    # aiwrangler_mcp runs as an MCP server driven by the agent, so it has no docker pin.
 }
 
 
@@ -131,7 +135,9 @@ def verify_concordance() -> list[str]:
             failures.append(f"stage {n}: no stage-{n:02d} service in docker/compose.yaml")
         gate_src = (d / "gate.py").read_text() if (d / "gate.py").exists() else ""
         run_src = (d / "run.sh").read_text() if (d / "run.sh").exists() else ""
-        sources = gate_src + "\n" + run_src
+        module = GATES_DIR / f"stage_{n:02d}.py"
+        module_src = module.read_text() if module.is_file() else ""
+        sources = gate_src + "\n" + run_src + "\n" + module_src
         for art in spec_artifacts(s):
             if "*" in art:
                 # glob artifacts are produced by the runner; concordance means
@@ -177,16 +183,16 @@ def verify_concordance() -> list[str]:
         for arg in args:
             # Arg must be passed with a pins.env-interpolated value. Most args
             # self-reference (${ARG}); *_BASE args compose image@digest from
-            # several pins — so require the key plus any ${VAR} interpolation.
+            # several pins, so require the key plus any ${VAR} interpolation.
             m = _re.search(rf"^\s+{arg}: (\S+)$", compose_src, _re.M)
             if not m or "${" not in m.group(1):
                 failures.append(
                     f"{service} build does not pass ARG {arg} "
-                    f"(defined in {dockerfile}) — pin would silently default"
+                    f"(defined in {dockerfile}); the pin would silently default"
                 )
 
     return failures
 
 
 def SPEC_VERSION_MARKER() -> str:
-    return "v0.1.0"
+    return "v0.2.0"

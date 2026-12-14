@@ -1,0 +1,1 @@
+No files to lint! check glob arguments "src/DoesNotExist.sol" and ignore files.

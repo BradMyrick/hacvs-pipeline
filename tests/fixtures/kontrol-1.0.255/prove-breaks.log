@@ -1,0 +1,35 @@
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!
+Selected functions: test%proofs%BreaksProbe.test_Proof_staysBelow100(uint256)
+Running initialization code for contracts in parallel: 
+['test%proofs%BreaksProbe.init']
+test%proofs%Breaks… PASSED: 3 nodes: 0 pending|1 passed|0 failing|0 vacuous|0 r…
+Running setup functions in parallel: 
+
+Running test functions in parallel: 
+test%proofs%BreaksProbe.test_Proof_staysBelow100(uint256)
+test%proofs%BreaksProbe.test_Proof_st… FAILED: 7 nodes: 0 pending|1 passed|1 fa…
+❌ PROOF FAILED ❌ test%proofs%BreaksProbe.test_Proof_staysBelow100(uint256):0
+⏳ Time: 35s ⏳
+1 Failure nodes. (0 pending and 1 failing)
+
+Failing nodes:
+
+  Node id: 6
+  Status Code:
+    EVMC_REVERT
+  Output:
+    assertion failed `String2Bytes ( ": " +String Int2String ( value ) +String " >= " +String "100" )`
+  Path condition:
+    { true == 100 <=Int value }
+  Model:
+    value = 100
+    block.number = 16777217
+    block.timestamp = 1073741825
+    block.prevrandao = 0
+
+Join the Runtime Verification communities for support:
+    telegram: https://t.me/rv_kontrol
+    discord:  https://discord.gg/CurfmXNtbN
+
+Access documentation for Kontrol at https://docs.runtimeverification.com/kontrol

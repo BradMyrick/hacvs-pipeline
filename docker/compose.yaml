@@ -18,6 +18,14 @@ x-stage-common: &stage-common
     - ./:/pipeline:ro
     - hacvsp-foundry:/root/.foundry
     - hacvsp-cargo:/root/.cargo
+  environment:
+    - HACVSP_RUN_ID
+    - HACVSP_RUN_DIR
+    - HACVSP_MUTATION_LIMIT
+    - HACVSP_INV_RUNS
+    - HACVSP_INV_DEPTH
+    - HACVSP_FORK_RPC
+    - KPROFILE_TELEMETRY_DISABLED
   env_file:
     - path: ${ENGAGEMENT_DIR:-./engagements/_template}/.env
       required: false
@@ -36,11 +44,15 @@ services:
         SOLC_VERSION: ${SOLC_VERSION}
         SOLC_COMMIT: ${SOLC_COMMIT}
         SOLC_SHA256: ${SOLC_SHA256}
+        Z3_VERSION: ${Z3_VERSION}
+        Z3_SHA256: ${Z3_SHA256}
         FOUNDRY_VERSION: ${FOUNDRY_VERSION}
         FOUNDRYUP_SHA256: ${FOUNDRYUP_SHA256}
         SLITHER_VERSION: ${SLITHER_VERSION}
-        ADERYN_VERSION: ${ADERYN_VERSION}
-        ADERYN_SHA256: ${ADERYN_SHA256}
+        CRYTIC_COMPILE_VERSION: ${CRYTIC_COMPILE_VERSION}
+        NODE_VERSION: ${NODE_VERSION}
+        NODE_SHA256: ${NODE_SHA256}
+        SOLHINT_VERSION: ${SOLHINT_VERSION}
         ECHIDNA_VERSION: ${ECHIDNA_VERSION}
         ECHIDNA_SHA256: ${ECHIDNA_SHA256}
         MEDUSA_VERSION: ${MEDUSA_VERSION}
@@ -96,11 +108,6 @@ services:
   stage-14:
     <<: *stage-common
     command: ["/pipeline/stages/14-attestation/run.sh"]
-    volumes:
-      - ${ENGAGEMENT_DIR:-./engagements/_template}:/engagement
-      - ./:/pipeline:ro
-      - hacvsp-foundry:/root/.foundry
-      - ${HOME}/.ssh:/root/.ssh:ro
 
 volumes:
   hacvsp-foundry:

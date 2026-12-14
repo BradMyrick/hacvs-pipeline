@@ -1,113 +1,95 @@
 #!/usr/bin/env bash
-# Stage 1 — dependency hygiene & supply-chain verification (PR tier)
-# Gate: zero unreviewed CVEs; all submodules pinned to immutable commits.
-set -uo pipefail
-umask 0000  # container-created evidence stays host-manageable (runners execute as root)
-ENG="${ENGAGEMENT_DIR:-/engagement}"
-TARGET="$ENG/target"; ART="$ENG/artifacts"; LOG="$ENG/logs"
-mkdir -p "$ART" "$LOG"
-stage_fail=0
-note() { echo "[stage-01] $*"; }
-fail() { echo "[stage-01] FAIL: $*" | tee "$ART/stage-01-failures.txt" >&2; exit 1; }
+# Stage 1: dependency hygiene and supply-chain verification (PR tier)
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
+hacvsp_init 01
 
-cd "$TARGET" || { fail "target/ missing"; exit 1; }
+cd "$TARGET" || fail "target/ missing"
 
 note "tool versions"
 syft version 2>/dev/null | head -2 || fail "syft unavailable"
 trivy --version 2>/dev/null | head -1 || fail "trivy unavailable"
 
-# --- Submodule pinning: every submodule must be initialized at a recorded commit
-SUBMODULE_ISSUES=0
+# --- Submodule status (always written; empty when .gitmodules is absent)
+SUBMODULE_COUNT=0
 if [ -f .gitmodules ]; then
-  note "checking submodule pins"
-  while IFS= read -r line; do
-    sha="${line:1:40}"
-    marker="${line:0:1}"
-    name="$(echo "$line" | awk '{print $2}')"
-    case "$marker" in
-      "-") fail "submodule NOT INITIALIZED: $name"; SUBMODULE_ISSUES=$((SUBMODULE_ISSUES+1)) ;;
-      "+") fail "submodule CHECKED OUT AT DIFFERENT COMMIT: $name"; SUBMODULE_ISSUES=$((SUBMODULE_ISSUES+1)) ;;
-      "U") fail "submodule MERGE CONFLICT: $name"; SUBMODULE_ISSUES=$((SUBMODULE_ISSUES+1)) ;;
-    esac
-  done < <(git submodule status 2>/dev/null)
-  git submodule status > "$ART/submodule-status.txt" || fail "git submodule status failed"
+  note "recording git submodule status"
+  run_tool git-submodule git submodule status > "$ART/submodule-status.txt" \
+    || fail "git submodule status failed"
+  SUBMODULE_COUNT="$(grep -c '[^[:space:]]' "$ART/submodule-status.txt" || true)"
 else
   note "no .gitmodules (no submodules)"
+  : > "$ART/submodule-status.txt"
 fi
 
 # --- SBOM generation (CycloneDX + SPDX)
-note "generating CycloneDX + SPDX SBOMs"
-syft scan dir:"$TARGET" -o cyclonedx-json="$ART/sbom.cyclonedx.json" \
+note "generating CycloneDX and SPDX SBOMs"
+run_tool syft-cyclonedx syft scan "dir:$TARGET" -o "cyclonedx-json=$ART/sbom.cyclonedx.json" \
   || fail "syft cyclonedx scan failed"
-syft scan dir:"$TARGET" -o spdx-json="$ART/sbom.spdx.json" \
+run_tool syft-spdx syft scan "dir:$TARGET" -o "spdx-json=$ART/sbom.spdx.json" \
   || fail "syft spdx scan failed"
 
 # --- Vulnerability scan of the SBOM
 note "trivy SBOM vulnerability scan"
-trivy sbom --scanners vuln --format json --output "$ART/trivy-results.json" \
+run_tool trivy trivy sbom --scanners vuln --format json --output "$ART/trivy-results.json" \
   "$ART/sbom.cyclonedx.json" || fail "trivy sbom scan failed"
 
-# --- Floating dependency detection (package-lock / Cargo.lock must exist if manifests do)
-FLOATING=0
-[ -f package.json ] && [ ! -f package-lock.json ] && { fail "package.json without package-lock.json (floating deps)"; FLOATING=$((FLOATING+1)); }
-[ -f Cargo.toml ] && [ ! -f Cargo.lock ] && { fail "Cargo.toml without Cargo.lock (floating deps)"; FLOATING=$((FLOATING+1)); }
-
-# --- Ecosystem audits (best effort, recorded)
-if [ -f package-lock.json ]; then
-  (cd "$TARGET" && npm audit --json > "$ART/npm-audit.json" 2>/dev/null) \
-    || note "npm audit unavailable/failed (recorded)"
+# --- Ecosystem audits (advisories judged by the Stage 1 gate)
+if [ -f package.json ]; then
+  note "npm audit"
+  run_tool_tolerate npm-audit "advisories judged by stage 1 gate" \
+    bash -c 'cd "$1" && npm audit --json > "$2" 2>/dev/null' _ "$TARGET" "$ART/npm-audit.json" \
+    || note "npm audit exited non-zero (recorded in npm-audit.json)"
 fi
-if [ -f Cargo.lock ]; then
-  (cargo audit --json > "$ART/cargo-audit.json" 2>/dev/null) \
-    || note "cargo audit unavailable (not in image; recorded)"
+if [ -f Cargo.toml ] && command -v cargo-audit >/dev/null 2>&1; then
+  note "cargo audit"
+  run_tool_tolerate cargo-audit "advisories judged by stage 1 gate" \
+    bash -c 'cd "$1" && cargo audit --json > "$2" 2>/dev/null' _ "$TARGET" "$ART/cargo-audit.json" \
+    || note "cargo audit exited non-zero (recorded in cargo-audit.json)"
 fi
 
-# --- Dependency checksums (libs/, lockfiles, remappings)
+# --- Dependency checksums (lib/, lockfiles, remappings, foundry.toml, .gitmodules)
 note "generating dependency checksums"
 {
   find lib -type f -print0 2>/dev/null | xargs -0 -r sha256sum 2>/dev/null || true
-  for f in package-lock.json Cargo.lock foundry.toml remappings.txt .gitmodules; do
+  for f in package-lock.json npm-shrinkwrap.json yarn.lock pnpm-lock.yaml bun.lock bun.lockb Cargo.lock foundry.toml remappings.txt .gitmodules; do
     if [ -f "$f" ]; then sha256sum "$f"; fi
   done
-  true   # group status must not leak a missing-file test under pipefail
+  true
 } | sort -k2 > "$ART/dependency-checksums.sha256" || fail "checksum generation failed"
 
-# --- Consolidated summary for the gate
-python3 - "$ART" "$SUBMODULE_ISSUES" "$FLOATING" <<'PY'
-import json, sys, pathlib
-art = pathlib.Path(sys.argv[1])
-submodule_issues, floating = int(sys.argv[2]), int(sys.argv[3])
-summary = {"submodule_issues": submodule_issues, "floating_dependencies": floating,
-           "trivy": {"critical": 0, "high": 0, "medium": 0, "total": 0},
-           "suppressed": []}
-supp_path = pathlib.Path("/engagement/target/.security-suppressions.json")
-suppressed_ids = set()
-if supp_path.exists():
-    try:
-        for e in json.loads(supp_path.read_text()):
-            if e.get("tool") == "trivy":
-                suppressed_ids.add(e.get("finding_id"))
-    except Exception:
-        pass
-trivy_f = art / "trivy-results.json"
-if trivy_f.exists():
-    try:
-        data = json.loads(trivy_f.read_text())
-        for res in data.get("Results", []) or []:
-            for v in res.get("Vulnerabilities") or []:
-                if not v:
-                    continue
-                vid = v.get("VulnerabilityID", "?")
-                sev = (v.get("Severity") or "UNKNOWN").upper()
-                summary["trivy"]["total"] += 1
-                if vid in suppressed_ids:
-                    summary["suppressed"].append(vid)
-                    continue
-                if sev in summary["trivy"]:
-                    summary["trivy"][sev] += 1
-    except Exception as exc:
-        summary["trivy_error"] = str(exc)
-(art / "dependency-summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+# --- Manifests facts for the Stage 1 gate
+python3 -B - "$TARGET" "$ART/manifests.json" "$SUBMODULE_COUNT" <<'PY' || fail "could not write manifests.json"
+import json, pathlib, sys
+target, out, submodules = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), int(sys.argv[3])
+pkg = target / "package.json"
+has_npm = pkg.is_file()
+npm_deps = 0
+if has_npm:
+    data = json.loads(pkg.read_text())
+    for key in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
+        section = data.get(key)
+        if isinstance(section, dict):
+            npm_deps += len(section)
+has_cargo = (target / "Cargo.toml").is_file()
+lock_candidates = (
+    "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml",
+    "bun.lock", "bun.lockb", "Cargo.lock", "foundry.toml",
+)
+lockfiles = [name for name in lock_candidates if (target / name).is_file()]
+dep_roots = bool(
+    has_npm or has_cargo or submodules > 0
+    or (target / "lib").is_dir() or (target / "foundry.toml").is_file()
+)
+manifests = {
+    "npm": has_npm,
+    "npm_dependencies": npm_deps,
+    "cargo": has_cargo,
+    "submodules": submodules,
+    "lockfiles": lockfiles,
+    "dependency_roots": dep_roots,
+}
+out.write_text(json.dumps(manifests, indent=2, sort_keys=True) + "\n")
 PY
-note "summary written: artifacts/dependency-summary.json"
-exit $stage_fail
+
+note "stage 1 run artifacts written to $ART"
+exit 0

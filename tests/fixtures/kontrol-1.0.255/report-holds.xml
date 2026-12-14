@@ -1,0 +1,10 @@
+<testsuites tests="3" failures="0" errors="0" time="61.617353200912476" timestamp="2026-12-11 11:04:03.397766">
+	<testsuite name="ProofProbe" tests="3" failures="0" errors="0" time="61.617353200912476" timestamp="2026-12-11 11:04:03.397817">
+		<properties>
+			<property name="Kontrol version" value="1.0.255" />
+		</properties>
+		<testcase name="init" classname="ProofProbe" time="20.25178575515747" file="test/ProofProbe.t.sol" />
+		<testcase name="setUp()" classname="ProofProbe" time="18.65184235572815" file="test/ProofProbe.t.sol" />
+		<testcase name="testProof_setThenRead(uint256)" classname="ProofProbe" time="22.713725090026855" file="test/ProofProbe.t.sol" />
+	</testsuite>
+</testsuites>

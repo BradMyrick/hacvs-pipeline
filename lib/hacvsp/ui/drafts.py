@@ -1,16 +1,15 @@
-"""Stage-13 review doc drafts — generated from real engagement evidence.
+"""Stage-13 review doc drafts: generated from real engagement evidence.
 
-An auditor should never face a blank page: the draft pre-populates every
-mandatory section with what the pipeline already knows (actors from the
-access matrix, invariants from the proof corpus, suppressions awaiting
-ratification), leaving structured room for expert judgment.
+The draft pre-populates each mandatory section with what the pipeline recorded
+(actors from the access matrix, properties from the proof corpus, suppressions
+awaiting ratification), leaving structured room for the auditor's review.
 """
 from __future__ import annotations
 
+import hashlib
 import json
-from pathlib import Path
 
-from .. import spec
+from .. import governance, spec
 
 
 def _art(slug: str, name: str):
@@ -24,12 +23,14 @@ def _art(slug: str, name: str):
 
 
 def _suppressions(slug: str) -> list[dict]:
-    p = spec.REPO_ROOT / "engagements" / slug / "target" / ".security-suppressions.json"
-    if p.exists():
-        try:
-            return json.loads(p.read_text())
-        except Exception:  # noqa: BLE001
-            return []
+    base = spec.REPO_ROOT / "engagements" / slug
+    for rel in (governance.SUPPRESSIONS, governance.LEGACY_SUPPRESSIONS):
+        p = base / rel
+        if p.exists():
+            try:
+                return json.loads(p.read_text())
+            except Exception:  # noqa: BLE001
+                return []
     return []
 
 
@@ -49,14 +50,14 @@ def threat_model_draft(slug: str) -> str:
         for r in priv + pub) or "| _(none extracted)_ | | | | |"
 
     pub_list = "\n".join(
-        f"- [ ] `{r['contract']}.{r['function']}` — PUBLIC by design? annotate expected caller and abuse case"
-        for r in pub) or "- _(no PUBLIC state-changing functions — confirm at review)_"
+        f"- [ ] `{r['contract']}.{r['function']}`: PUBLIC by design? annotate expected caller and abuse case"
+        for r in pub) or "- _(no PUBLIC state-changing functions: confirm at review)_"
 
     untriaged = "\n".join(
-        f"- [ ] `{f.get('engine')}/{f.get('check')}` @ {f.get('file')}:{f.get('lines')} — assess exploitability"
+        f"- [ ] `{f.get('engine')}/{f.get('check')}` @ {f.get('file')}:{f.get('lines')}: assess exploitability"
         for f in _untriaged_statics(slug)) or "- _(inbox empty)_"
 
-    return f"""# THREAT_MODEL.md — {slug}
+    return f"""# THREAT_MODEL.md: {slug}
 
 ## Actor Matrix
 
@@ -83,38 +84,38 @@ assessed; every PUBLIC state-changing function is explicitly confirmed._
 
 _Checklist: enumerate every boundary where control crosses a trust line._
 
-- [ ] Native-asset custody boundary (escrow/prepayment custody mapped)
-- [ ] External-call boundaries (every `.call`/interface target listed)
-- [ ] Admin/privilege boundary (owner powers enumerated, timelock status)
+- [ ] Asset custody boundaries mapped (native token and ERC-20/721/1155 flows)
+- [ ] External-call boundaries (every `.call` and external interface target listed)
+- [ ] Admin/privilege boundary (owner powers enumerated, timelock/multisig status)
 - [ ] Upgrade/deployment boundary (proxy status confirmed, key custody)
 
-<fill: boundary 1 — who holds what, what crosses, what enforces safety>
+<fill: boundary 1: who holds what, what crosses, what enforces the boundary>
 
-<fill: boundary 2 — ...>
+<fill: boundary 2: ...>
 
 ## Economic Vectors
 
-_Checklist: each value-flow is gamed on paper — describe the attack and the
+_Checklist: each value-flow is analyzed on paper: describe the attack and the
 control that blocks it._
 
-- [ ] Custody drain vectors (escrow withdrawal paths reviewed)
-- [ ] Gas/ griefing vectors (costless spam, unbounded work per call)
-- [ ] Tip/reward extraction abuse (keeper economics)
-- [ ] Rounding/dust accumulation reviewed
-- [ ] Upgrade/deployment boundary reviewed
+- [ ] Custody drain vectors (deposit, withdrawal, and settlement paths reviewed)
+- [ ] Gas and griefing vectors (costless spam, unbounded loops, external-call DoS)
+- [ ] Incentive and fee extraction abuse (reward, fee, and liquidation mechanics)
+- [ ] Rounding, precision loss, and dust accumulation reviewed
+- [ ] Upgrade and governance capture scenarios reviewed
 
-<fill: vector — attack description, precondition, control>
+<fill: vector: attack description, precondition, control>
 
 ## MEV Exposure
 
-_Checklist: ordering, backrunning, sandwich surfaces._
+_Checklist: ordering, backrunning, and sandwich surfaces._
 
-- [ ] Executor races (first-mover advantage for tips — priority/censorship risk)
+- [ ] Transaction ordering and front-running risks
 - [ ] Backrunning opportunities (profitable follow-on transactions)
-- [ ] Oracle/state-dependence ordering risks
+- [ ] Oracle and state-dependence ordering risks
 - [ ] Cross-domain sequencing (if multi-chain)
 
-<fill: exposure — who can reorder what, and what it costs them>
+<fill: exposure: who can reorder what, and what it costs them>
 """
 
 
@@ -123,34 +124,31 @@ def spec_audit_draft(slug: str) -> str:
     proofs_dir = spec.REPO_ROOT / "engagements" / slug / "target" / "test" / "proofs"
     proof_names = []
     if proofs_dir.exists():
-        for f in proofs_dir.glob("*.t.sol"):
+        for f in sorted(proofs_dir.glob("*.t.sol")):
             proof_names += re.findall(r"function (test_Proof_\w+)", f.read_text())
     mutation = _art(slug, "mutation-report.json")
     survivors = mutation.get("survivors", []) or []
     surv = "\n".join(
-        f"- [ ] Mutant #{s.get('id')} ({s.get('op')}) — equivalence confirmed or test to add"
+        f"- [ ] Mutant #{s.get('id')} ({s.get('op')}): equivalence confirmed or test to add"
         for s in survivors) or "- _(no surviving mutants)_"
 
-    return f"""# SPEC_AUDIT.md — {slug}
+    return f"""# SPEC_AUDIT.md: {slug}
 
 ## Invariant Completeness
 
 _Checklist: every stated invariant is mapped to the machine evidence that
-enforces it; every gap is a finding, not an omission._
+checks it; every gap is a finding, not an omission._
 
-- [ ] Every business invariant from the whitepaper/product docs is listed below
+- [ ] Every business invariant from the specification/product docs is listed below
 - [ ] Each invariant maps to at least one of: proof corpus, invariant fuzzing,
       unit/differential tests, or a documented residual-risk note
 - [ ] Proof corpus non-vacuity confirmed (see review/KONTROL_VACUITY.md)
 
-| Invariant | Enforced by | Confidence | Gap? |
+| Invariant | Checked by | Confidence | Gap? |
 |---|---|---|---|
-| Escrow exact accounting (deposit/withdraw/register) | hevm proofs + mutation kills | <fill> | |
-| Coverage fail-closed + terms-extend-only | Kontrol + hevm proofs | <fill> | |
-| Access-control matrix enforced | stage-8 wired harness (17 tests) | <fill> | |
-| Reentrancy safety (executeJob/withdraw) | suppression w/ nonReentrant + F-1 defense | <fill> | |
-| Consecutive-revert circuit breaker semantics | test_Kill237 + fuzz | <fill> | |
-| <fill: invariant from whitepaper> | <fill> | | |
+| <fill: accounting/conservation invariant> | <fill: tool or test> | <fill> | |
+| <fill: access-control invariant> | <fill: stage-8 access matrix tests> | <fill> | |
+| <fill: state-transition invariant> | <fill: fuzz / symbolic proof> | <fill> | |
 
 ### Formal proof corpus ({len(proof_names)} properties)
 
@@ -158,16 +156,16 @@ enforces it; every gap is a finding, not an omission._
 
 ## Whitepaper Concordance
 
-_Checklist: the written intent is the spec; the code is checked against it._
+_Checklist: the written intent is the specification; the code is checked against it._
 
-- [ ] Product whitepaper/docs read in full; invariants extracted (list above)
+- [ ] Specification and product docs read in full; invariants extracted above
 - [ ] Each documented flow traced through actual code paths
 - [ ] Undocumented behaviors found in code are flagged as findings
 - [ ] Suppression justifications re-checked against stated intent
 
-<fill: concordance note — where code and docs agree>
+<fill: concordance note: where code and docs agree>
 
-<fill: divergence — where they don't, with severity>
+<fill: divergence: where they differ, with severity>
 
 ### Mutation survivors re-confirmed
 
@@ -176,16 +174,15 @@ _Checklist: the written intent is the spec; the code is checked against it._
 
 
 def signoff_draft(slug: str) -> str:
-    from .sign import canonical_entry_digest
     supps = _suppressions(slug)
     rat_lines = []
     for e in supps:
-        d = canonical_entry_digest(e)
-        rat_lines.append(f"- [ ] `{d[:12]}` — {e.get('tool')}/{e.get('finding_id')} "
-                         f"@ {e.get('file')}:{e.get('line_range')} — ratified")
+        d = hashlib.sha256(governance.canonical(e)).hexdigest()
+        rat_lines.append(f"- [ ] `{d[:12]}`: {e.get('tool')}/{e.get('finding_id')} "
+                         f"@ {e.get('file')}:{e.get('line_range')} (ratified)")
     rat_block = "\n".join(rat_lines) or "- _(no suppressions)_"
 
-    return f"""# MANUAL_REVIEW_SIGNOFF.md — {slug}
+    return f"""# MANUAL_REVIEW_SIGNOFF.md: {slug}
 
 ## High-Risk Assembly
 
@@ -196,16 +193,16 @@ def signoff_draft(slug: str) -> str:
 
 ## Internal Accounting
 
-- [ ] Escrow/prepayment math reviewed line-by-line (worst-case cost, rounding)
+- [ ] Balance, fee, and settlement math reviewed line-by-line (bounds, rounding)
 - [ ] Value-conservation checked across every payout path
-- [ ] Mutation survivors in accounting paths killed or proven equivalent
+- [ ] Mutation survivors in accounting paths killed or confirmed equivalent
 
 <fill: findings or 'clean'>
 
 ## Suppression Audit
 
-_Every suppression digest below must be checked (ratified) before sign-off._
-_The stage-13 gate verifies each 12-hex prefix appears in this file._
+_Ratify governance/suppressions.json and governance/EXCEPTIONS.json with
+`hacvsp sign ratifications --engagement {slug}`._
 
 {rat_block}
 
@@ -215,11 +212,11 @@ _The stage-13 gate verifies each 12-hex prefix appears in this file._
 - [ ] SPEC_AUDIT.md reviewed and complete
 - [ ] All checklist items above either checked or annotated with reason
 
-Reviewer: <fill>
+Auditor: <fill>
 Date: <fill>
-Statement: I certify that I have reviewed the threat model, verified invariant
-completeness against stated business intent, and ratify every suppression
-listed above.
+Statement: I reviewed the threat model, checked invariant completeness against
+stated business intent, and ratify every suppression listed above via wallet
+signature (`hacvsp sign signoff --engagement {slug}`).
 """
 
 

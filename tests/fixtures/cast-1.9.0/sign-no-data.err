@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  --data
+
+Usage: cast wallet sign --data --from-file --private-key <RAW_PRIVATE_KEY> <MESSAGE>
+
+For more information, try '--help'.

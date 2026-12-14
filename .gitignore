@@ -1,4 +1,4 @@
-# Engagement secrets — never commit (0600, names-only logging)
+# Engagement secrets: never commit (0600, names-only logging)
 engagements/*/.env
 *.key
 *.pem
@@ -6,7 +6,7 @@ engagements/*/.env
 # Engagement target repos (fetched reproducibly; URL+commit recorded in engagement.json)
 engagements/*/target
 engagements/*/repo/
-# Real engagements are evidence, not pipeline code — publish each as its own
+# Real engagements are evidence, not pipeline code. Publish each as its own
 # audit repo; only the template ships with the pipeline.
 engagements/*
 !engagements/_template
@@ -25,5 +25,12 @@ __pycache__/
 # OS
 .DS_Store
 
-# quarantined strays — never commit, never delete (deletion policy)
+# quarantined strays: never commit, never delete (deletion policy)
 .trash/
+
+# AiWrangler for this repository: its config, ground-truth corpus and state.
+# Untracked on purpose. The corpus is Kodr's, the ledger holds diffs and
+# acknowledgements, and neither is published with the pipeline.
+/aiwrangler.config.json
+/corpus/
+/.aiwrangler/

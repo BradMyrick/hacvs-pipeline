@@ -1,0 +1,3 @@
+Telemetry: sending anonymous usage data. You can opt out by setting KPROFILE_TELEMETRY_DISABLED=true or by setting consent=false in /home/user/.config/kprofile/config.toml
+🏃 Running Kontrol proofs 🏃 
+ Add `--verbose` to `kontrol prove` for more details!

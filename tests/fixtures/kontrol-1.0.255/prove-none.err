@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/home/user/.local/bin/kontrol", line 8, in <module>
+    sys.exit(main())
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/__main__.py", line 131, in main
+    execute(options)
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/__main__.py", line 204, in exec_prove
+    results = foundry_prove(
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 113, in foundry_prove
+    test_suite = collect_tests(foundry, options.tests, reinit=options.reinit, exact_match=exact_match)
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/prove.py", line 222, in collect_tests
+    matching_tests += [(sig, version) for sig in foundry.matching_sigs(test, exact_match=exact_match)]
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/foundry.py", line 720, in matching_sigs
+    test_sigs = self.matching_tests([test], exact_match=exact_match)
+  File "/home/user/.local/lib/python3.10/site-packages/kontrol/foundry.py", line 714, in matching_tests
+    raise ValueError(f'Test identifiers not found: {set(unfound_tests)}')
+ValueError: Test identifiers not found: {'testProof_nothingMatches'}

@@ -1,0 +1,251 @@
+APRProof: lib%forge-std%src%Vm.eth_getProof(address,bytes32[],uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 3
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 2
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: lib%forge-std%src%VmSafe.eth_getProof(address,bytes32[],uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 3
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 2
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.IS_TEST():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 17s
+Subproofs: 0
+
+APRProof: test%ProofProbe.counter():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 19s
+Subproofs: 0
+
+APRProof: test%ProofProbe.excludeArtifacts():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 17s
+Subproofs: 0
+
+APRProof: test%ProofProbe.excludeContracts():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.excludeSelectors():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 19s
+Subproofs: 0
+
+APRProof: test%ProofProbe.excludeSenders():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 19s
+Subproofs: 0
+
+APRProof: test%ProofProbe.failed():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.setUp():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 4
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 2
+    refuted: 0
+    bounded: 0
+    execution time: 19s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetArtifactSelectors():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 17s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetArtifacts():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 17s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetContracts():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetInterfaces():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetSelectors():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.targetSenders():0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 5
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 18s
+Subproofs: 0
+
+APRProof: test%ProofProbe.testProof_numberStaysBelow100(uint256):0
+    status: ProofStatus.FAILED
+    admitted: False
+    nodes: 11
+    pending: 0
+    failing: 1
+    vacuous: 0
+    stuck: 0
+    terminal: 4
+    refuted: 0
+    bounded: 0
+    execution time: 39s
+Subproofs: 0
+
+APRProof: test%ProofProbe.testProof_setThenRead(uint256):0
+    status: ProofStatus.PASSED
+    admitted: False
+    nodes: 7
+    pending: 0
+    failing: 0
+    vacuous: 0
+    stuck: 0
+    terminal: 3
+    refuted: 0
+    bounded: 0
+    execution time: 24s
+Subproofs: 0

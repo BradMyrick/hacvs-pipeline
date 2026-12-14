@@ -1,0 +1,22 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/timeout/medusa.json[0m[0m
+⇾ Compiling targets with solc
+⇾ Finished compiling targets in 0s
+⇾ artifacts: Medusa is running against a new set of build artifacts
+⇾ Running with a timeout of 6 seconds
+⇾ Setting up test chain
+⇾ Finished setting up test chain
+⇾ Creating corpus...
+⇾ Fuzzing with 4 workers
+⇾ [NOT STARTED] Property Test: EngineProbeSafe.property_totalNeverBelowABalance()
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.balanceOf(address)
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.deposit()
+⇾ [NOT STARTED] Assertion Test: EngineProbeSafe.total()
+⇾ fuzz: elapsed:       0s, calls:          0 (     0/sec), seq/s:      0, branches:      3, corpus:     0, failures: 0/0, gas/s:            0
+⇾ fuzz: elapsed:       3s, calls:     155796 ( 51917/sec), seq/s:   4326, branches:     53, corpus:     3, failures: 0/12982, gas/s:   1957236073
+⇾ Fuzzer stopped, test results follow below ...
+⇾ [PASSED] Assertion Test: EngineProbeSafe.balanceOf(address)
+⇾ [PASSED] Assertion Test: EngineProbeSafe.deposit()
+⇾ [PASSED] Assertion Test: EngineProbeSafe.total()
+⇾ [PASSED] Property Test: EngineProbeSafe.property_totalNeverBelowABalance()
+⇾ Test summary: 4 test(s) passed, 0 test(s) failed
+⇾ lcov report(s) saved to: corpus/coverage/lcov.info

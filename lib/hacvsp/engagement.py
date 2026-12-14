@@ -1,11 +1,11 @@
-"""Engagement workspaces: engagements/<slug>/ — the unit of audit work.
+"""Engagement workspaces: engagements/<slug>/, the unit of audit work.
 
 Layout:
   engagement.json      metadata, target pin, applicability decisions
   intake.md            the expert questionnaire (filled with the client/expert)
   GATE_LEDGER.json     binary verdicts
   .env                 0600 secrets (HACVSP_FORK_RPC, COSIGN_KEY, ...) - never committed
-  target/              the audited repo, cloned at a pinned commit
+  target/              the target repo, cloned at a pinned commit
   artifacts/           stage evidence (spec-named)
   logs/                raw stage execution logs
   review/              stage-13 expert deliverables + suppression ratifications
@@ -136,7 +136,10 @@ def repin(slug: str, commit: str | None = None) -> Path:
         capture_output=True, text=True, check=True,
     ).stdout.strip()
     meta = load_meta(eng)
+    old_commit = (meta.get("target") or {}).get("commit")
     meta["target"]["commit"] = sha
     save_meta(eng, meta)
-    print(f"==> engagement {slug} re-pinned at {sha}")
+    from . import ledger
+    ledger.supersede(eng, old_commit, sha)
+    print(f"==> engagement {slug} re-pinned at {sha} (prior verdicts superseded)")
     return eng

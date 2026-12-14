@@ -1,0 +1,83 @@
+[1m[32m⇾[0m[0m [1mReading the configuration file at: [1mruns/fail/medusa.json[0m[0m
+⇾ Compiling targets with solc
+⇾ Finished compiling targets in 0s
+⇾ artifacts: Medusa is running against a new set of build artifacts
+⇾ Running with a timeout of 60 seconds
+⇾ Setting up test chain
+⇾ Finished setting up test chain
+⇾ Creating corpus...
+⇾ Fuzzing with 4 workers
+⇾ [NOT STARTED] Property Test: EngineProbe.property_flagIsNeverSeven()
+⇾ [NOT STARTED] Property Test: EngineProbe.property_totalNeverBelowABalance()
+⇾ fuzz: elapsed:       0s, calls:          0 (     0/sec), seq/s:      0, branches:      3, corpus:     0, failures: 0/0, gas/s:            0
+⇾ [NOT STARTED] Assertion Test: EngineProbe.balanceOf(address)
+⇾ [NOT STARTED] Assertion Test: EngineProbe.deposit()
+⇾ [NOT STARTED] Assertion Test: EngineProbe.flag()
+⇾ [NOT STARTED] Assertion Test: EngineProbe.setFlag(uint8)
+⇾ [NOT STARTED] Assertion Test: EngineProbe.total()
+⇾ [NOT STARTED] Assertion Test: EngineProbe.trip(uint256)
+⇾ [Worker 3] Shrinking call sequence for Assertion Test: EngineProbe.trip(uint256) with 1 call(s)
+⇾ [Worker 3] Shrinking complete after 1 attempts (limit: 5000)
+⇾ [Worker 2] Shrinking call sequence for Assertion Test: EngineProbe.trip(uint256) with 1 call(s)
+⇾ [Worker 2] Shrinking complete after 1 attempts (limit: 5000)
+⇾ [FAILED] Assertion Test: EngineProbe.trip(uint256)
+Test for method "EngineProbe.trip(uint256)" resulted in an assertion failure after the following call sequence:
+[Call Sequence]
+1) EngineProbe.trip(uint256)(54631762308723880253963121631467832517759109864892739322028497850425487486478) (block=2, time=430330, gas=12500000, gasprice=1, value=0, sender=0x20000)
+[Execution Trace]
+ => [call] EngineProbe.trip(uint256)(54631762308723880253963121631467832517759109864892739322028497850425487486478) (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x20000)
+	 => [panic: assertion failed]
+
+
+⇾ [Worker 1] Shrinking call sequence for Property Test: EngineProbe.property_flagIsNeverSeven() with 10 call(s)
+⇾ [Worker 0] Shrinking call sequence for Property Test: EngineProbe.property_flagIsNeverSeven() with 12 call(s)
+⇾ [Worker 3] Shrinking call sequence for Property Test: EngineProbe.property_flagIsNeverSeven() with 10 call(s)
+⇾ [Worker 3] Shrinking complete after 14 attempts (limit: 5000)
+⇾ [Worker 1] Shrinking complete after 20 attempts (limit: 5000)
+⇾ [FAILED] Property Test: EngineProbe.property_flagIsNeverSeven()
+Test for method "EngineProbe.property_flagIsNeverSeven()" failed after the following call sequence:
+[Call Sequence]
+1) EngineProbe.setFlag(uint8)(7) (block=2, time=2, gas=12500000, gasprice=0, value=0, sender=0x30000)
+[Execution Trace]
+ => [call] EngineProbe.setFlag(uint8)(7) (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x30000)
+	 => [return ()]
+
+[Property Test Execution Trace]
+[Execution Trace]
+ => [call] EngineProbe.property_flagIsNeverSeven()() (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x10000)
+	 => [return (false)]
+
+⇾ [Worker 0] Shrinking complete after 39 attempts (limit: 5000)
+⇾ fuzz: elapsed:       3s, calls:     163458 ( 54484/sec), seq/s:   4540, branches:    102, corpus:     7, failures: 5/13622, gas/s:   1738663124
+⇾ Transaction test limit reached, halting now...
+⇾ Fuzzer stopped, test results follow below ...
+⇾ [PASSED] Assertion Test: EngineProbe.balanceOf(address)
+⇾ [PASSED] Assertion Test: EngineProbe.deposit()
+⇾ [PASSED] Assertion Test: EngineProbe.flag()
+⇾ [PASSED] Assertion Test: EngineProbe.setFlag(uint8)
+⇾ [PASSED] Assertion Test: EngineProbe.total()
+⇾ [PASSED] Property Test: EngineProbe.property_totalNeverBelowABalance()
+⇾ [FAILED] Assertion Test: EngineProbe.trip(uint256)
+Test for method "EngineProbe.trip(uint256)" resulted in an assertion failure after the following call sequence:
+[Call Sequence]
+1) EngineProbe.trip(uint256)(109263524617447760507926243262935665035518219729785478644056995700850974972957) (block=2, time=2, gas=12500000, gasprice=1, value=0, sender=0x20000)
+[Execution Trace]
+ => [call] EngineProbe.trip(uint256)(109263524617447760507926243262935665035518219729785478644056995700850974972957) (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x20000)
+	 => [panic: assertion failed]
+
+
+⇾ [FAILED] Property Test: EngineProbe.property_flagIsNeverSeven()
+Test for method "EngineProbe.property_flagIsNeverSeven()" failed after the following call sequence:
+[Call Sequence]
+1) EngineProbe.setFlag(uint8)(7) (block=2, time=2, gas=12500000, gasprice=0, value=0, sender=0x30000)
+[Execution Trace]
+ => [call] EngineProbe.setFlag(uint8)(7) (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x30000)
+	 => [return ()]
+
+[Property Test Execution Trace]
+[Execution Trace]
+ => [call] EngineProbe.property_flagIsNeverSeven()() (addr=0xA647ff3c36cFab592509E13860ab8c4F28781a66, value=0, sender=0x10000)
+	 => [return (false)]
+
+⇾ Test summary: 6 test(s) passed, 2 test(s) failed
+⇾ lcov report(s) saved to: corpus/coverage/lcov.info

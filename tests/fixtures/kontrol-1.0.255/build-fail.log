@@ -1,0 +1,9 @@
+🔨 Building Kontrol project 🔨 
+ Add `--verbose` to `kontrol build` for more details!
+An error occurred while building your Kontrol project: Couldn't forge build! 
+Error: Compiler run failed:
+Error (2314): Expected identifier but got reserved keyword 'of'
+ --> test/VacuityProbe.t.sol:7:14:
+  |
+7 |     function of(uint256 value) external pure returns (uint256) {
+  |              ^^

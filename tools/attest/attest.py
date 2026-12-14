@@ -1,47 +1,19 @@
 #!/usr/bin/env python3
-"""HACVSP Attestation Engine — assemble, hash, sign, verify the evidence bundle.
+"""HACVSP Attestation Engine: assemble, hash, and verify the evidence bundle.
 
 Subcommands:
-  assemble --engagement DIR   build SECURITY_ASSURANCE.md + bundle manifest +
-                              provenance.intoto.jsonl
-  verify   --engagement DIR   recompute digests and verify the cosign signature
-
-Published bundle (SPEC v0.1.0):
-  SECURITY_ASSURANCE.md, artifacts/sbom.cyclonedx.json,
-  artifacts/ACCESS_CONTROL_MATRIX.json, artifacts/EVENT_EMISSION_AUDIT.json,
-  artifacts/kontrol-proofs.json, artifacts/mutation-report.json,
-  artifacts/mythril-results.json, artifacts/provenance.intoto.jsonl,
-  signatures/bundle-attestation.sig
+  assemble --engagement DIR   render report + bundle-manifest.json + provenance.intoto.jsonl
+  verify   --engagement DIR   recompute digests and check signatures/bundle-attestation.sig
 """
 from __future__ import annotations
 
 import argparse
-import datetime
 import hashlib
 import json
-import subprocess
 import sys
 from pathlib import Path
 
-BUNDLE = [
-    "SECURITY_ASSURANCE.md",
-    "artifacts/sbom.cyclonedx.json",
-    "artifacts/ACCESS_CONTROL_MATRIX.json",
-    "artifacts/EVENT_EMISSION_AUDIT.json",
-    "artifacts/kontrol-proofs.json",
-    "artifacts/mutation-report.json",
-    "artifacts/mythril-results.json",
-    "artifacts/provenance.intoto.jsonl",
-    "signatures/bundle-attestation.sig",
-]
-
-MANDATORY_SECTIONS = [
-    "Executive Summary & Target Commit",
-    "Verification Methodology & Stage-by-Stage Results",
-    "Active Suppressions & Exceptions Inventory",
-    "Coverage Exceptions Audit",
-    "On-Chain Deployment & Bytecode Verification Mapping",
-]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 
 def sha256_file(p: Path) -> str:
@@ -50,47 +22,90 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest()
 
 
-def _latest(ledger: dict, stage: int) -> dict | None:
-    hits = [v for v in ledger.get("verdicts", []) if v["stage"] == stage]
-    return hits[-1] if hits else None
+def _load_json_list(path: Path) -> tuple[list[dict], str | None]:
+    if not path.is_file():
+        return [], None
+    try:
+        data = json.loads(path.read_text())
+    except ValueError as exc:
+        return [], f"{path.name} unparseable: {exc}"
+    if not isinstance(data, list):
+        return [], f"{path.name} is not a JSON array"
+    bad = [i for i, e in enumerate(data) if not isinstance(e, dict)]
+    if bad:
+        return [], f"{path.name} has non-object entry at index {bad[0]}"
+    return data, None
 
 
 def assemble(eng: Path) -> int:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
-    from hacvsp import ledger as L, spec as S  # noqa: E402
+    from hacvsp import governance, ledger as L, signing, spec as S  # noqa: E402
 
     led = L.load(eng)
+    overall, reasons = L.rollup_with_reasons(led)
     meta = json.loads((eng / "engagement.json").read_text())
+    commit = meta["target"]["commit"]
+    report_file, _, required_files = signing.stage14_spec()
 
     # ---- stage-by-stage table
     rows = []
     for s in S.stages():
-        v = _latest(led, s["order"])
+        v = L.latest(led, s["order"])
         rows.append(
             f"| {s['order']} | {s['stage']} | {s['cadence']} | "
             f"{v['decision'] if v else 'PENDING'} | {s.get('gate', {}).get('criteria', '')} |"
         )
 
-    # ---- suppressions inventory
+    # ---- suppressions inventory (governance/ first; both present is an explicit conflict)
     supp_rows = ["| Tool | Rule ID | File:Lines | Justification | Reviewer | Commit |",
                  "|---|---|---|---|---|---|"]
-    supp_path = eng / "target" / ".security-suppressions.json"
-    if supp_path.exists():
-        try:
-            for e in json.loads(supp_path.read_text()):
-                supp_rows.append(
-                    f"| {e.get('tool','?')} | {e.get('finding_id','?')} "
-                    f"| {e.get('file','?')}:{e.get('line_range','?')} "
-                    f"| {str(e.get('justification','?'))[:70]} "
-                    f"| {e.get('reviewer','?')} | {str(e.get('git_commit_hash','?'))[:12]} |"
-                )
-        except Exception as exc:  # noqa: BLE001
-            supp_rows.append(f"| _unparseable: {exc}_ | | | | | |")
+    new_supp = eng / governance.SUPPRESSIONS
+    old_supp = eng / governance.LEGACY_SUPPRESSIONS
+    if new_supp.is_file() and old_supp.is_file():
+        supps, supp_err = [], f"conflict: both {governance.SUPPRESSIONS} and {governance.LEGACY_SUPPRESSIONS} exist"
+    else:
+        supp_path = new_supp if new_supp.is_file() else old_supp
+        supps, supp_err = _load_json_list(supp_path)
+    if supp_err:
+        supp_rows.append(f"| _{supp_err}_ | | | | | |")
+    elif supps:
+        for e in supps:
+            csha = e.get("commit") or e.get("git_commit_hash") or "?"
+            loc = e.get("line_range") or e.get("function") or e.get("package") or "?"
+            supp_rows.append(
+                f"| {e.get('tool', '?')} | {e.get('finding_id', '?')} "
+                f"| {e.get('file', '?')}:{loc} "
+                f"| {str(e.get('justification', '?'))[:70]} "
+                f"| {e.get('reviewer', '?')} | {str(csha)[:12]} |"
+            )
     else:
         supp_rows.append("| _none_ | | | | | |")
 
-    cov_exc = eng / "target" / "COVERAGE_EXCEPTIONS.md"
-    cov_text = cov_exc.read_text()[:2000] if cov_exc.exists() else "_No exceptions._"
+    # ---- coverage and other exceptions inventory
+    exc_path = eng / governance.EXCEPTIONS
+    excs, exc_err = _load_json_list(exc_path)
+    if exc_err:
+        cov_text = f"_governance/EXCEPTIONS.json {exc_err}_"
+    elif excs:
+        exc_lines = ["| Kind | Tool | Finding ID | File | Locator | Justification | Reviewer |",
+                     "|---|---|---|---|---|---|---|"]
+        for e in excs:
+            loc = e.get("function") or e.get("line_range") or e.get("package") or "-"
+            exc_lines.append(
+                f"| {e.get('kind', '?')} | {e.get('tool', '?')} | {e.get('finding_id', '?')} "
+                f"| {e.get('file', '?')} | {loc} "
+                f"| {str(e.get('justification', '?'))[:70]} | {e.get('reviewer', '?')} |"
+            )
+        cov_text = "\n".join(exc_lines)
+    else:
+        cov_exc = eng / "target" / "COVERAGE_EXCEPTIONS.md"
+        cov_text = cov_exc.read_text()[:2000] if cov_exc.exists() else "_No exceptions._"
+
+    # ---- summary counts from ledger and governance (never hard-coded)
+    latest_verdicts = L.latest_map(led)
+    go_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "GO")
+    nogo_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "NO_GO")
+    dry_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "DRY_RUN")
+    pending_count = len(S.stages()) - len(latest_verdicts)
 
     deploys = meta.get("deployment", {}).get("addresses", {})
     if deploys:
@@ -98,55 +113,58 @@ def assemble(eng: Path) -> int:
         for addr, info in deploys.items():
             if isinstance(info, dict):
                 dep_lines.append(
-                    f"- `{addr}` -> `{info.get('name','?')}` on `{info.get('chain','?')}` "
-                    f"(bytecode match: `{info.get('bytecode_match','pending')}`)")
+                    f"- `{addr}` -> `{info.get('name', '?')}` on `{info.get('chain', '?')}` "
+                    f"(bytecode match: `{info.get('bytecode_match', 'pending')}`)")
             else:
                 dep_lines.append(f"- `{addr}` -> `{info}`")
     else:
-        dep_lines = ["_No on-chain deployment recorded. This audit covers the "
+        dep_lines = ["_No on-chain deployment recorded. This audit examines the "
                      "source code at the commit above; deployed bytecode matching "
                      "is pending deployment._"]
 
     reviewer = meta.get("reviewer", {})
-    rev_name = reviewer.get("name", "Principal Security Engineer, Kodr.pro")
-    rev_type = reviewer.get("type", "self-review (developer = auditor)")
+    rev_name = reviewer.get("name", "the auditor")
+    rev_type = reviewer.get("type", "self-review")
     rev_ai = reviewer.get("ai_assistance",
-        "LLM-assisted drafting, triage, and proof development; all findings "
-        "reviewed, ratified, and signed by the named expert")
+                          "OpenCode assisted with drafting and triage; the auditor reviewed "
+                          "findings and signed with a wallet in review/REVIEWERS.json")
 
-    assurance = "\n".join([
-        "# SECURITY_ASSURANCE.md",
+    signed_bundle = (eng / "signatures" / "bundle-attestation.sig").is_file() \
+        and (eng / "signatures" / "bundle-attestation.eip712.json").is_file()
+    sig_status = ("SIGNED (wallet attestation present in signatures/bundle-attestation.*)"
+                  if signed_bundle else "UNSIGNED (draft; run `hacvsp sign bundle` to sign)")
+
+    pr_note = f" ({reasons['pr_commit_tier']})" if "pr_commit_tier" in reasons else ""
+    rel_note = f" ({reasons['release_gate_tier']})" if "release_gate_tier" in reasons else ""
+
+    report_body = "\n".join([
+        f"# {report_file}",
         "",
-        f"_Kodr.pro High-Assurance Contract Verification & Security Pipeline "
-        f"{meta.get('spec_version', 'v0.1.0')} - fail-closed, dual-cadence._",
+        f"_kodr.pro smart contract audit pipeline ({meta.get('spec_version', S.load_spec()['version'])}) "
+        f"| commit `{commit}` | {sig_status}_",
         "",
         "## Executive Summary & Target Commit",
         "",
         f"- Engagement: `{meta.get('name')}`",
-        f"- Target: `{meta['target']['repo']}` @ `{meta['target']['commit']}`",
+        f"- Target: `{meta['target']['repo']}` @ `{commit}`",
         f"- Canonical source: `{meta.get('canonical_source', meta['target']['repo'])}`",
-        f"- Overall: PR tier **{led['overall']['pr_commit_tier']}**, "
-        f"Release tier **{led['overall']['release_gate_tier']}**",
-        f"- Reviewer: **{rev_name}**",
+        f"- Overall: PR tier **{overall['pr_commit_tier']}**{pr_note}, "
+        f"Release tier **{overall['release_gate_tier']}**{rel_note}",
+        f"- Auditor: **{rev_name}**",
         f"- Review type: {rev_type}",
-        f"- AI assistance: {rev_ai}",
+        f"- Tooling and assistance: {rev_ai}",
+        f"- Attestation status: {sig_status}",
         "",
-        "### Finding Dispositions",
+        "### Audit Summary Counts",
         "",
-        "| Disposition | Count | Detail |",
-        "|---|---|---|",
-        "| Confirmed - fixed | 20+ | PausedSet indexed actor, via_ir-safe test "
-        "captures, compiler alignment (0.8.28->0.8.38, via_ir, 200 runs), "
-        "bool initializers, formal proof corpus (14 properties), 13 kill tests |",
-        "| Confirmed - accepted risk (suppressed) | 4 | reentrancy-no-eth, "
-        "divide-before-multiply, eth-send-unchecked, reentrancy-state-change "
-        "(all justified, signed, ratified) |",
-        "| False positive (suppressed) | 3 | uninitialized-local x3 "
-        "(solc AST elides trivial initializers; proven by event-flag tests) |",
-        "| Test gaps closed | 13 | 12 mutant-kill tests + 1 zero-treasury "
-        "constructor guard test |",
-        "| Coverage exceptions | 1 | revert-path instrumentation artifact "
-        "(forge counter rollback) |",
+        "| Metric | Count |",
+        "|---|---|",
+        f"| Stages GO | {go_count} |",
+        f"| Stages NO_GO | {nogo_count} |",
+        f"| Stages DRY_RUN | {dry_count} |",
+        f"| Stages PENDING | {pending_count} |",
+        f"| Governance suppressions | {len(supps)} |",
+        f"| Governance exceptions | {len(excs)} |",
         "",
         "## Verification Methodology & Stage-by-Stage Results",
         "",
@@ -167,52 +185,48 @@ def assemble(eng: Path) -> int:
         *dep_lines,
         "",
     ]) + "\n"
-    (eng / "SECURITY_ASSURANCE.md").write_text(assurance)
+    (eng / report_file).write_text(report_body)
 
-    # ---- SLSA provenance (local predicate; CI GitHub attestation replaces when present)
+    # ---- SLSA provenance statement bound to target commit
     gha = Path("/github/workspace").exists()
-    import hashlib as hl
-    prov_digest = hl.sha256(
-        json.dumps({"eng": meta.get("name"), "commit": meta["target"]["commit"]},
-                   sort_keys=True).encode()).hexdigest()
+    prov_digest = hashlib.sha256(
+        json.dumps({"eng": meta.get("name"), "commit": commit}, sort_keys=True).encode()
+    ).hexdigest()
     prov = {
         "_type": "https://in-toto.io/Statement/v0.1",
         "subject": [{"name": meta.get("name"), "digest": {"sha256": prov_digest}}],
         "predicateType": "https://slsa.dev/provenance/v0.2",
         "predicate": {
-            "builder": {"id": "https://kodr.pro/hacvsp@v0.1.0"},
+            "builder": {"id": f"https://kodr.pro/hacvsp@{meta.get('spec_version', S.load_spec()['version'])}"},
             "buildType": "hacvsp-release-gate",
             "source": meta["target"]["repo"],
-            "parameters": {"commit": meta["target"]["commit"],
-                           "ci_github_attestation": gha},
+            "parameters": {"commit": commit, "ci_github_attestation": gha},
         },
     }
+    (eng / "artifacts").mkdir(parents=True, exist_ok=True)
     with open(eng / "artifacts" / "provenance.intoto.jsonl", "a") as f:
         f.write(json.dumps(prov) + "\n")
 
-    # ---- bundle manifest
+    # ---- bundle manifest (all required SPEC bundle files except the signature itself)
     files = {}
-    for rel in BUNDLE:
-        if rel.endswith("bundle-attestation.sig"):
-            continue
+    for rel in required_files:
         p = eng / rel
-        files[rel] = sha256_file(p) if p.exists() else None
+        files[rel] = sha256_file(p) if p.is_file() else None
     bundle_digest = hashlib.sha256(
         json.dumps(files, sort_keys=True).encode()
     ).hexdigest()
     manifest = {
         "engagement": meta.get("name"),
-        "target_commit": meta["target"]["commit"],
-        "spec_version": meta.get("spec_version"),
+        "target_commit": commit,
+        "spec_version": meta.get("spec_version", S.load_spec()["version"]),
         "files": files,
         "bundle_digest": bundle_digest,
-        "missing": [k for k, v in files.items()
-                    if v is None and not k.endswith("provenance.intoto.jsonl")],
+        "missing": [k for k, v in files.items() if v is None],
     }
     (eng / "artifacts" / "bundle-manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n")
 
-    print(f"[attest] SECURITY_ASSURANCE.md rendered; bundle_digest={bundle_digest[:16]}… "
+    print(f"[attest] {report_file} rendered; bundle_digest={bundle_digest[:16]}... "
           f"missing={manifest['missing'] or 'none'}")
     return 0
 
@@ -232,8 +246,8 @@ def verify(eng: Path) -> int:
         got = sha256_file(p) if p.exists() else None
         if got != want:
             mismatches.append(f"{rel}: digest drift {got} != {want}")
-    sig = eng / "signatures" / "bundle-attestation.sig"
-    if not sig.exists():
+    sig_file = eng / "signatures" / "bundle-attestation.sig"
+    if not sig_file.exists():
         mismatches.append("signatures/bundle-attestation.sig missing")
     print(json.dumps({"ok": not mismatches, "mismatches": mismatches}, indent=2))
     return 0 if not mismatches else 1

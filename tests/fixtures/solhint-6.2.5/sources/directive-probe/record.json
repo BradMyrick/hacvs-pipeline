@@ -1,0 +1,44 @@
+{
+  "source_dir": "src",
+  "files_copied": 1,
+  "files_rewritten": 1,
+  "files": [
+    {
+      "file": "Directives.sol",
+      "sha256": "62cfd0c1d4745079495c08aef66c56a75d6ac6198ec1d6cdd41a0f1eb2d11402",
+      "copy_sha256": "785625d58b570bf60c828639b07d351f551063da8fecb57e9302360a7d100a69"
+    }
+  ],
+  "directives": [
+    {
+      "file": "Directives.sol",
+      "line": 4,
+      "text": "/* solhint-disable not-rely-on-time */"
+    },
+    {
+      "file": "Directives.sol",
+      "line": 10,
+      "text": "        // solhint-disable-next-line avoid-tx-origin"
+    },
+    {
+      "file": "Directives.sol",
+      "line": 15,
+      "text": "        to.send(1 ether); // solhint-disable-line"
+    },
+    {
+      "file": "Directives.sol",
+      "line": 24,
+      "text": "        // solhint-disable-previous-line not-rely-on-time"
+    },
+    {
+      "file": "Directives.sol",
+      "line": 27,
+      "text": "    // solhint-disable avoid-tx-origin"
+    },
+    {
+      "file": "Directives.sol",
+      "line": 31,
+      "text": "    // solhint-enable avoid-tx-origin"
+    }
+  ]
+}

@@ -1,9 +1,13 @@
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
 import event_audit as ea
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_info(ast_sources: dict) -> Path:
@@ -72,6 +76,20 @@ UNSAFE_AST = {
 
 
 class TestEventAudit(unittest.TestCase):
+    def test_a_build_info_that_holds_no_ast_or_is_not_json_is_an_error(self):
+        """The loader used to skip any file it could not read, with no word."""
+        d = build_info(SAFE_AST)
+        stub = ROOT / "tests" / "fixtures" / "forge-1.9.0" / "build-info-stub.json"
+        shutil.copy(stub, d / "stub.json")
+        with self.assertRaises(ValueError) as caught:
+            ea.Audit(d).audit()
+        self.assertIn("stub.json holds no AST", str(caught.exception))
+        (d / "stub.json").unlink()
+        (d / "broken.json").write_text("{not json")
+        with self.assertRaises(ValueError) as caught:
+            ea.Audit(d).audit()
+        self.assertIn("broken.json is not JSON", str(caught.exception))
+
     def test_classify(self):
         self.assertIn("fees", ea.classify("feeBps"))
         self.assertIn("ownership", ea.classify("owner"))

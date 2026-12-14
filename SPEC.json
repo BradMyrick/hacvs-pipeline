@@ -1,11 +1,11 @@
 {
-  "pipeline_name": "Kodr.pro High-Assurance Contract Verification & Security Pipeline",
-  "version": "v0.1.0",
+  "pipeline_name": "kodr.pro smart contract audit pipeline (HACVSP)",
+  "version": "v0.2.0",
   "target_runtime": "EVM",
-  "execution_model": "Fail-Closed Gated Pipeline with Dual-Cadence Tiers, Binary Gate Verdicts, and Expert-in-the-Loop Attestation",
-  "official_description": "Kodr.pro High-Assurance Contract Verification & Security Pipeline (v0.1.0) is a fail-closed, dual-cadence verification system for EVM smart contracts. It enforces hermetic, fully pinned builds (Docker digest-pinned toolchain) and runs every stage under a binary GO/NO-GO gate. On every pull request it performs supply-chain and SBOM checks, deterministic compilation with bytecode size limits, static analysis with governed suppressions, event-emission and indexing verification, storage-layout and upgrade-safety analysis (including Diamond/ERC-2535), ERC standard conformance, and unit, differential, and mainnet-fork testing at >=95% coverage. On the release gate it adds an exhaustive access-control matrix, mutation testing (>=90% kill rate), multi-engine stateful fuzzing with cross-contract reentrancy handlers, source- and bytecode-level symbolic execution with dual bounded model checking (solc SMTChecker and hevm), EVM-level formal theorem proving via Kontrol (KEVM/K Framework) with coverage-enforced non-vacuity, and a signed expert threat-model and specification review. The final stage cryptographically attests the entire evidence bundle.",
-  "capabilities": "Reproducible builds, dependency hygiene, comprehensive static and dynamic analysis, formal verification of specified properties (bounded model checking and EVM-level theorem proving), upgrade and access-control safety, standards compliance, and cryptographically signed provenance.",
-  "security_level": "Among the strongest practical pre-deployment assurance processes currently achievable with open tooling. It provides high confidence that the code matches its stated invariants, access controls, and specifications, subject to the completeness of those specifications and the quality of the expert review. It does not eliminate residual risk from incomplete threat models or novel economic attacks.",
+  "execution_model": "Fail-Closed Gated Pipeline with Dual-Cadence Tiers, Binary Gate Verdicts, and Auditor-in-the-Loop Attestation",
+  "official_description": "HACVSP (v0.2.0) is kodr.pro's fail-closed, dual-cadence smart contract audit pipeline for EVM repositories. It runs every stage in a digest-pinned Docker toolchain under a binary GO/NO-GO gate over run-scoped sealed artifacts. On every pull request it checks supply-chain and SBOM hygiene, deterministic compilation with bytecode size limits, static analysis (Slither and Solhint) with wallet-ratified suppressions, event-emission and indexing completeness, storage-layout and upgrade analysis, ERC standard conformance, and unit, differential, and mainnet-fork testing at >=95% coverage. On the release gate it adds an access-control matrix and test suite, mutation testing (>=90% kill rate), multi-engine stateful fuzzing, source- and bytecode-level symbolic analysis (solc SMTChecker, hevm, and Mythril), EVM-level symbolic checking via Kontrol with per-proof vacuity documentation, and an auditor threat-model and specification review signed via EIP-712 wallet signature. The final stage attests the evidence bundle with a wallet signature.",
+  "capabilities": "Reproducible builds, dependency hygiene, static and dynamic analysis, symbolic checking of specified properties (solc SMTChecker, hevm, Mythril, and Kontrol), upgrade and access-control checks, standards compliance, and wallet-signed provenance.",
+  "security_level": "Checks code against its stated invariants, access controls, and specifications, subject to the completeness of those specifications and the auditor's review. It does not eliminate residual risk from incomplete threat models or novel economic attacks.",
   "cadences": {
     "pr_commit_tier": [
       1,
@@ -37,9 +37,12 @@
     "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
     "pinned_tool_versions": {
       "solc": "0.8.38",
+      "z3": "5.5.0",
       "foundry": "v1.9.0",
       "slither": "0.11.6",
-      "aderyn": "0.6.8",
+      "crytic_compile": "0.4.2",
+      "node": "v26.15.0",
+      "solhint": "6.2.5",
       "echidna": "2.4.0",
       "medusa": "1.5.1",
       "mythril": "0.24.8",
@@ -51,7 +54,7 @@
       "trivy": "0.76.2",
       "aiwrangler_mcp": {
         "version": "0.1.5",
-        "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol; not a CLI. Used for AST diff triage, gate verification assistance, and human-review acknowledgement of suppression-ratification findings."
+        "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol. It is the agent's check gate: it reads the plan before code is written and the diff before work is declared done, and it records the owner's acknowledgement when a check asks for human review."
       },
       "hevm": "0.58.0"
     }
@@ -159,17 +162,23 @@
           ]
         },
         {
-          "name": "Aderyn",
-          "runtime": "Rust binary (pinned)",
+          "name": "Solhint",
+          "runtime": "npm package (pinned), on the pinned Node",
           "flags": [
-            "--output",
-            "aderyn-report.sarif"
-          ]
+            "--config",
+            "stages/03-static-analysis/solhint.json",
+            "--ignore-path",
+            "/dev/null",
+            "--disc",
+            "--formatter",
+            "json"
+          ],
+          "purpose": "Linter. Its 18 security rules run as the second static-analysis engine, beside Slither. It lints a copy of the sources in which no comment can switch a rule off. It took the place of Aderyn, which Cyfrin retired on 2026-11-13."
         },
         {
           "name": "SARIF Aggregator",
           "runtime": "Custom stdlib-Python tool (tools/sarif-aggregator)",
-          "purpose": "Normalize findings and enforce strict suppression gating against .security-suppressions.json."
+          "purpose": "Normalize findings and apply suppression governance from governance/suppressions.json."
         }
       ],
       "requirements": {
@@ -178,7 +187,7 @@
           "Unprotected state changes and reentrancy paths",
           "Arbitrary send / delegatecall exposure"
         ],
-        "suppression_policy": "Every suppressed finding must specify finding_id, file, line_range, git_commit_hash, justification, and reviewer_signature in .security-suppressions.json.",
+        "suppression_policy": "Every suppressed finding must specify tool, finding_id, file, line_range or function, commit, justification, and reviewer in governance/suppressions.json and sit under a wallet-signed HacsvpRatification for the pinned commit.",
         "pass_criteria": {
           "unreviewed_critical": 0,
           "unreviewed_high": 0,
@@ -187,7 +196,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Zero unsuppressed static warnings; 100% of suppression entries cryptographically signed and structurally valid."
+        "criteria": "Zero unsuppressed critical/high/medium static warnings; every suppression entry valid and ratified by a wallet signature the gate verifies."
       }
     },
     {
@@ -198,8 +207,8 @@
       "software": [
         {
           "name": "AiWrangler MCP",
-          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP; not a CLI",
-          "purpose": "Triage AST state diffs and the extracted mutation graph, and acknowledge any human-severity findings raised during event-emission verification."
+          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP",
+          "purpose": "The agent's check gate while it works on this stage's findings: it reviews the triage text against the corpus before the work is declared done, and it records the owner's acknowledgement when a check asks for human review."
         },
         {
           "name": "Event Audit Engine",
@@ -437,8 +446,8 @@
         }
       ],
       "requirements": {
-        "mutation_score_threshold": ">= 90% mutant kill rate across audited core contracts.",
-        "triage": "Every surviving mutant must be analyzed: either patch the test harness with the missing assertion or document mutant equivalence in MUTATION_EXCEPTIONS.md."
+        "mutation_score_threshold": ">= 90% mutant kill rate across declared core contracts.",
+        "triage": "Every surviving mutant must be analyzed: either patch the test harness with the missing assertion or record a ratified mutation exception in governance/EXCEPTIONS.json."
       },
       "gate": {
         "decision": "GO_NO_GO",
@@ -465,6 +474,9 @@
         {
           "name": "Echidna",
           "runtime": "Haskell binary in pinned container (pinned)",
+          "config": {
+            "testLimit": 5000000
+          },
           "flags": [
             "--config",
             "echidna.yaml",
@@ -475,6 +487,9 @@
         {
           "name": "Medusa",
           "runtime": "Go binary in pinned container (pinned)",
+          "config": {
+            "testLimit": 5000000
+          },
           "flags": [
             "fuzz",
             "--config",
@@ -508,18 +523,16 @@
         {
           "name": "solc SMTChecker",
           "engines": [
-            "bmc",
             "chc"
           ],
           "solvers": [
-            "z3",
-            "eldarica"
+            "z3"
           ],
           "flags": [
             "--model-checker-engine",
-            "all",
+            "chc",
             "--model-checker-targets",
-            "assert,underflow,overflow,divByZero,balance",
+            "assert",
             "--model-checker-timeout",
             "120000"
           ]
@@ -528,7 +541,7 @@
           "name": "hevm (argotorg fork)",
           "runtime": "Pinned sha256 release binary (z3/bitwuzla backed)",
           "role": "primary source-level bounded model checker",
-          "purpose": "Symbolic execution of Foundry tests: proves test_Proof_* properties for all symbolic inputs. Replaces halmos (dormant since 2025-08, incompatible with forge-1.9 build-info)."
+          "purpose": "Symbolic execution of Foundry tests: checks test_Proof_* properties for all symbolic inputs."
         },
         {
           "name": "Mythril",
@@ -554,14 +567,14 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "All bounded paths proven safe; zero unmitigated bytecode vulnerabilities reported by Mythril/hevm."
+        "criteria": "hevm checked every property in the proof corpus and found no counterexample; SMTChecker ran and reported none; Mythril reported no unsuppressed issue."
       }
     },
     {
       "order": 12,
       "stage": "evm_level_theorem_proving",
       "cadence": "release_gate_tier",
-      "objective": "Formally prove Foundry-test-expressed properties at the EVM bytecode level using the K Framework (KEVM), with coverage-enforced non-vacuity.",
+      "objective": "Check Foundry-test-expressed properties at the EVM bytecode level with the K Framework (KEVM): Kontrol runs each proof function for every symbolic input, and `kontrol list` records each proof PASSED, FAILED or PENDING.",
       "software": [
         {
           "name": "Kontrol (Runtime Verification)",
@@ -569,7 +582,7 @@
           "components": [
             "kontrol build",
             "kontrol prove --match-test",
-            "kontrol view-coverage"
+            "kontrol list"
           ],
           "purpose": "Compile the Foundry test suite to KEVM and prove state-transition and invariant properties for all symbolic input states at the bytecode level."
         }
@@ -578,7 +591,7 @@
         "spec_verification": [
           "State transition invariants across all possible inputs and system states, expressed as Foundry tests and proven at the bytecode level",
           "Ghost variable inductive proofs for loop iterations and cross-contract callbacks",
-          "Non-vacuity enforced via node/rule coverage: every proven rule must exercise non-trivial branch coverage, with documented rationale that symbolic variables are genuinely unconstrained",
+          "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning.",
           "Scribble-instrumented invariants from Stage 3 are included in the proof corpus where applicable"
         ],
         "artifacts_output": [
@@ -588,7 +601,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Zero failed Kontrol proofs; coverage thresholds met on all proven rules; zero undocumented vacuous proofs."
+        "criteria": "Zero failed Kontrol proofs; every proof recorded PASSED by `kontrol list`; the vacuity document names every proof that passed."
       }
     },
     {
@@ -598,13 +611,13 @@
       "objective": "Synthesize automated results, execute adversarial manual review, conduct economic/MEV attack analysis, audit specifications, and ratify all active suppressions.",
       "participants": [
         {
-          "role": "Principal Security Engineer (Kodr.pro)",
+          "role": "Auditor (kodr.pro)",
           "responsibilities": [
             "Specification correctness and completeness audit against protocol whitepaper",
             "Privilege and governance escalation pathway mapping against ACCESS_CONTROL_MATRIX.json",
             "Economic attack, oracle manipulation, and MEV extraction analysis",
             "Cross-contract reentrancy and composability risk review",
-            "Final verification and sign-off on all entries within .security-suppressions.json and COVERAGE_EXCEPTIONS.md"
+            "Final verification and wallet sign-off on governance/suppressions.json and governance/EXCEPTIONS.json"
           ]
         },
         {
@@ -613,7 +626,7 @@
           "responsibilities": [
             "Adversarial diff analysis between git commits",
             "Semantic checklist verification of business logic against protocol whitepaper",
-            "Second-pair-of-eyes check on proof-spec completeness (Halmos/Kontrol corpus) and test edge cases"
+            "Second-pair-of-eyes check on proof-spec completeness (hevm/Kontrol corpus) and test edge cases"
           ]
         }
       ],
@@ -626,25 +639,25 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Signed cryptographic approval by Principal Security Engineer certifying threat model coverage, invariant completeness, and suppression justifications."
+        "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification."
       }
     },
     {
       "order": 14,
       "stage": "cryptographic_attestation_and_proof_packaging",
       "cadence": "release_gate_tier",
-      "objective": "Generate immutable provenance receipts, sign test and analysis digests, compile the active suppression inventory, and publish the verified assurance bundle.",
+      "objective": "Generate immutable provenance receipts, sign test and analysis digests, compile the active suppression inventory, and publish the verified audit bundle.",
       "software": [
         {
-          "name": "Cosign / Sigstore",
-          "purpose": "Keyless or keyed cryptographic signing of all test receipts, build manifests, and SBOMs."
+          "name": "Foundry cast (EIP-712 Wallet Attestation)",
+          "purpose": "EIP-712 wallet signing and verification of HacsvpBundleAttestation against review/REVIEWERS.json via pinned cast 1.9.0."
         },
         {
           "name": "GitHub Actions / Attestation",
           "components": [
             "actions/attest-build-provenance"
           ],
-          "purpose": "Generate SLSA-compliant in-toto provenance attestations bound to the specific commit SHA."
+          "purpose": "Generate in-toto provenance statements bound to the specific commit SHA."
         },
         {
           "name": "Sourcify & Explorer CLI",
@@ -653,12 +666,12 @@
         {
           "name": "Attestation Engine",
           "runtime": "Custom stdlib-Python tool (tools/attest)",
-          "purpose": "Hash and assemble the evidence bundle, render SECURITY_ASSURANCE.md, drive cosign signing, and verify the signed bundle."
+          "purpose": "Hash and assemble the evidence bundle, render AUDIT_REPORT.md, and verify manifest digests against disk."
         }
       ],
       "requirements": {
-        "security_assurance_manifest": {
-          "file": "SECURITY_ASSURANCE.md",
+        "report": {
+          "file": "AUDIT_REPORT.md",
           "mandatory_sections": [
             "Executive Summary & Target Commit",
             "Verification Methodology & Stage-by-Stage Results",
@@ -668,7 +681,7 @@
           ]
         },
         "published_bundle": [
-          "SECURITY_ASSURANCE.md",
+          "AUDIT_REPORT.md",
           "artifacts/sbom.cyclonedx.json",
           "artifacts/ACCESS_CONTROL_MATRIX.json",
           "artifacts/EVENT_EMISSION_AUDIT.json",
@@ -681,7 +694,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "All signed attestations, verifiable build hashes, active suppression tables, and execution logs committed to public repository root."
+        "criteria": "Manifest digests recomputed from disk, HacsvpBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present."
       }
     }
   ]

@@ -1,0 +1,4 @@
+Checking 1 function(s) in contract test/proofs/ProofProbe.t.sol:ProofProbe
+[96m[RUNNING][0m test_Proof_setThenRead(uint256)
+   [32m[PASS][0m test_Proof_setThenRead
+

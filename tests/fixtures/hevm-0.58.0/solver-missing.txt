@@ -1,0 +1,11 @@
+Checking 2 function(s) in contract test/proofs/ProofProbe.t.sol:ProofProbe
+[96m[RUNNING][0m test_Proof_staysBelow100(uint256)
+   [31m[FAIL][0m test_Proof_staysBelow100
+   [33m[WARNING][0m hevm was only able to partially explore the test test_Proof_staysBelow100 due to: 
+      1x -> SMT solver says: Issue while writing SMT to solver (maybe it got killed?): Solver returned an error:
+cvc5: 1: exec: cvc5: not found
+while sending the following command: (set-info :smt-lib-version 2.6)
+
+[96m[RUNNING][0m test_Proof_setThenRead(uint256)
+   [32m[PASS][0m test_Proof_setThenRead
+

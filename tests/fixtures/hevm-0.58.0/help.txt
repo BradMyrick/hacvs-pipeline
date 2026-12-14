@@ -1,0 +1,75 @@
+Usage: hevm test [--project-type ARG] [--rpc ARG] [--number ARG] [--coverage] 
+                 [--match ARG] [--prefix ARG] [--ffi] [--ask-smt-iterations ARG]
+                 [--loop-detection-heuristic ARG] [--no-decompose] 
+                 [--solver ARG] [--debug] [--calldata ARG] [--trace] 
+                 [--verb ARG] [--root ARG] [--assertion-type ARG] 
+                 [--smt-timeout ARG] [--smt-memory ARG] [--smt-debug] 
+                 [--dump-unsolved ARG] [--num-solvers ARG] 
+                 [--max-iterations ARG] [--promise-no-reent] 
+                 [--max-buf-size ARG] [--max-width ARG] [--max-depth ARG] 
+                 [--no-simplify] [--only-deployed] [--cache-dir ARG] 
+                 [--early-abort] [--merge-max-budget ARG] [--max-dyn-size ARG]
+
+  Prove Foundry unit tests prefixed with `prove` by default
+
+Available options:
+  --project-type ARG       Is this a CombinedJSON or Foundry project
+                           (default: Foundry)
+  --rpc ARG                Fetch state from a remote node
+  --number ARG             Block: number
+  --coverage               Coverage analysis
+  --match ARG              Test case filter - only run methods matching regex
+  --prefix ARG             Prefix for test cases to prove (default: "prove")
+  --ffi                    Allow the usage of the hevm.ffi() cheatcode (WARNING:
+                           this allows test authors to execute arbitrary code on
+                           your machine)
+  --ask-smt-iterations ARG Number of times we may revisit a particular branching
+                           point before we consult the smt solver to check
+                           reachability
+  --loop-detection-heuristic ARG
+                           Which heuristic should be used to determine if we are
+                           in a loop: StackBased or Naive (default: StackBased)
+  --no-decompose           Don't decompose storage slots into separate arrays
+  --solver ARG             Used SMT solver: z3, cvc5, or bitwuzla
+  --debug                  Debug printing of internal behaviour, and dump
+                           internal expressions
+  --calldata ARG           Tx: calldata
+  --trace                  Dump trace
+  --verb ARG               Append call trace: {1} failures {2} all (default: 1)
+  --root ARG               Path to project root directory
+  --assertion-type ARG     Assertions as per Forge or DSTest (default: Forge)
+  --smt-timeout ARG        Timeout given to SMT solver in seconds. Not available
+                           on Windows
+  --smt-memory ARG         Maximum memory limit for SMT solver in MB. Only
+                           available on Linux
+  --smt-debug              Print smt queries sent to the solver
+  --dump-unsolved ARG      Dump unsolved SMT queries to this (relative) path
+  --num-solvers ARG        Number of solver instances to use (default: number of
+                           cpu cores)
+  --max-iterations ARG     Number of times we may revisit a particular branching
+                           point. For no bound, set -1 (default: 5)
+  --promise-no-reent       Promise no reentrancy is possible into the
+                           contract(s) being examined
+  --max-buf-size ARG       Maximum size of buffers such as calldata and
+                           returndata in exponents of 2 (default: 64, i.e. 2^64
+                           bytes)
+  --max-width ARG          Max number of concrete values to explore when
+                           encountering a symbolic value. This is a form of
+                           branch width limitation per symbolic value
+                           (default: 100)
+  --max-depth ARG          Limit maximum depth of branching during exploration
+                           (default: unlimited)
+  --no-simplify            Don't perform simplification of expressions
+  --only-deployed          When trying to resolve unknown addresses, only use
+                           addresses of deployed contracts
+  --cache-dir ARG          Directory to save and load RPC cache
+  --early-abort            Stop exploration immediately upon finding the first
+                           counterexample
+  --merge-max-budget ARG   Max instructions for speculative merge exploration
+                           during path merging (default: 100)
+  --max-dyn-size ARG       Max byte length for concretized dynamic types (bytes,
+                           string) in symbolic arguments (default: 64)
+  -h,--help                Show this help text
+
+For more help: https://hevm.dev/std-test-tutorial.html
+help exit 0

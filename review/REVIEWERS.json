@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "reviewers": [
+    {
+      "id": "brad",
+      "name": "Bradley W. Myrick, kodr.pro",
+      "address": "0xa8F045c97BaB4AEF16B5e2d84DE16f581D1C7654",
+      "roles": ["auditor"],
+      "independence": "self",
+      "active_from": "2026-12-09"
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+Error: unable to parse Foundry project JSON: <project>/out/Actors.sol/Actors.json Contract: "Actors"
+Error: missing field ast. Recompile with `forge clean && forge build --ast

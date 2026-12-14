@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HACVSP Event Audit Engine — AST mutation graph -> event emission verification.
+"""HACVSP Event Audit Engine: AST mutation graph -> event emission verification.
 
 Parses foundry build-info ASTs (solc legacy AST), extracts the state-mutation
 graph for public/external functions, and verifies every critical-category
@@ -80,12 +80,18 @@ class Audit:
         self._load(build_info_dir)
 
     def _load(self, bdir: Path) -> None:
-        for f in sorted(bdir.glob("*.json")):
-            try:
-                data = json.loads(f.read_text())
-            except Exception:
-                continue
-            for src, payload in (data.get("output", {}).get("sources") or {}).items():
+        # One reader for a directory of build-info, shared with the gates and
+        # the access-matrix tool. It refuses a file that is not JSON, a file
+        # that holds no AST, and a contract two files define differently.
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+        from hacvsp import solast  # noqa: E402
+        from hacvsp.evidence import EvidenceError  # noqa: E402
+        try:
+            build_infos = solast.load_build_info_dir(bdir)
+        except EvidenceError as exc:
+            raise ValueError(str(exc)) from exc
+        for _, data in build_infos:
+            for src, payload in data["output"]["sources"].items():
                 self.sources[src] = payload.get("ast", {}) or {}
 
         for src, ast in self.sources.items():
@@ -206,7 +212,7 @@ class Audit:
                     continue
                 cgraph[fn.get("name", "?")] = entry
                 # Spec scope: ON-CHAIN contracts (src/**). Scripts/tests are
-                # compiled into the same build-info but never ship — report
+                # compiled into the same build-info but never ship. Report
                 # informationally only.
                 on_chain = contract["source"].startswith("src/") or "/src/" in contract["source"]
                 if critical and not emits and on_chain:
@@ -218,14 +224,15 @@ class Audit:
                                               for c in (self.state_vars_by_name.get(v, {}).get("categories") or [])}),
                     })
                 elif critical and not on_chain and emits == []:
-                    pass  # off-chain fixture gap — recorded in mutation_graph only
+                    pass  # off-chain fixture gap. Recorded in mutation_graph only
                 elif critical:
                     for ev in emits:
                         ev = (ev or "").strip()
                         for params in self.events.get(ev, []):
                             if not self._event_has_indexed_identity(params) and on_chain:
                                 warnings.append({
-                                    "contract": contract["name"], "function": fn.get("name") or "constructor",
+                                    "contract": contract["name"], "source": contract["source"],
+                                    "function": fn.get("name") or "constructor",
                                     "event": ev,
                                     "issue": "no indexed identity topic (actor/target address, id)",
                                 })
