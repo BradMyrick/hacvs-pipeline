@@ -21,7 +21,7 @@ Name/type-based, overridable per engagement in `engagement.json → event_audit.
 `owner|admin|role|authority` → ownership; `fee|rate|bps` → fees; `paused|guard` → pause; `balance|deposit|share|debt|collateral` → balances; `price|oracle|limit|cap` → parameters.
 
 ## Suppressions
-`{tool: "event-audit", finding_id: "missing-event"|"unindexed-event", file, line_range, ...}` in `.security-suppressions.json` (same governance as Stage 3).
+`{tool: "event-audit", finding_id: "missing-event"|"unindexed-event", file, function, commit, justification, reviewer}` in `governance/suppressions.json`, ratified with `hacvsp sign ratifications`.
 
 ## Gate evaluation
-`gate.py` requires: zero missing-event failures, zero un-suppressed indexing warnings.
+`hacvsp.gates.stage_04` recounts directly from the unfiltered `EVENT_EMISSION_AUDIT.json` sealed by the run and requires zero unsuppressed missing-event failures and zero unsuppressed indexing warnings.

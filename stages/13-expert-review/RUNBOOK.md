@@ -1,32 +1,32 @@
-# Stage 13 Runbook — Expert Threat Model & Frontier Review
+# Stage 13 Runbook: Auditor Threat Model & Frontier Review
 
-**Cadence:** RELEASE tier · **Gate:** GO/NO-GO — **the Principal Security Engineer (you) IS the gate.**
+**Cadence:** RELEASE tier · **Gate:** GO/NO-GO (the auditor signs via EIP-712 wallet signature)
 
-**Spec criteria:** _Signed cryptographic approval by Principal Security Engineer certifying threat model coverage, invariant completeness, and suppression justifications._
+**Spec criteria:** _A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification._
 
 ## Division of labor
 | Actor | Does |
 |---|---|
-| **Principal Security Engineer (Kodr.pro)** | spec-vs-whitepaper audit, privilege/governance escalation mapping against `ACCESS_CONTROL_MATRIX.json`, economic/oracle/MEV analysis, composability review, final ratification of all suppressions + coverage exceptions |
-| **Frontier Model Auxiliary Triage** (separate OpenCode agent session) | adversarial commit-diff analysis, semantic business-logic checklist vs whitepaper, second pair of eyes on Halmos/Kontrol corpus completeness |
-| **AiWrangler MCP** (0.1.5) | AST-diff triage assistance + `wrangler_ack` human-review acknowledgements recorded in `review/aiwrangler-acks.json` |
+| **Auditor (kodr.pro)** | spec-vs-whitepaper audit, privilege/governance escalation mapping against `ACCESS_CONTROL_MATRIX.json`, economic/oracle/MEV analysis, composability review, final ratification of `governance/suppressions.json` and `governance/EXCEPTIONS.json`, wallet sign-off |
+| **Frontier Model Auxiliary Triage** (OpenCode agent session) | adversarial commit-diff analysis, semantic business-logic checklist vs whitepaper, corpus-completeness review of hevm/Kontrol proofs |
+| **AiWrangler MCP** | guards agent triage work and records owner acknowledgements (`wrangler_ack`) |
 
-## Deliverables (runner-validated)
-`review/THREAT_MODEL.md` — sections: **Actor Matrix, Trust Boundaries, Economic Vectors, MEV Exposure**
-`review/SPEC_AUDIT.md` — sections: **Invariant Completeness, Whitepaper Concordance**
-`review/MANUAL_REVIEW_SIGNOFF.md` — sections: **High-Risk Assembly, Internal Accounting, Suppression Audit, Signature** + one line per ratified suppression digest prefix (the runner fails if any digest from Stage 3 is missing)
+## Deliverables (verified directly by `hacvsp.gates.stage_13`)
+- `review/THREAT_MODEL.md`: sections **Actor Matrix, Trust Boundaries, Economic Vectors, MEV Exposure**
+- `review/SPEC_AUDIT.md`: sections **Invariant Completeness, Whitepaper Concordance**
+- `review/MANUAL_REVIEW_SIGNOFF.md`: sections **High-Risk Assembly, Internal Accounting, Suppression Audit, Signature**
+- `artifacts/ACCESS_CONTROL_MATRIX.json`
 
-## Signing flow (fail-closed)
+## Wallet signing flow (fail-closed)
 ```bash
-# 1. expert reviews + edits the three docs in engagements/<slug>/review/
-# 2. signs:
-cosign sign-blob --key "$COSIGN_KEY" \
-  engagements/<slug>/review/MANUAL_REVIEW_SIGNOFF.md \
-  --output-file engagements/<slug>/signatures/manual-signoff.sig
-# 3. verification key recorded in engagement .env:
-echo 'KODR_PUBKEY=/path/to/cosign.pub' >> engagements/<slug>/.env
-# 4. re-run: hacvsp stage 13 --engagement <slug>
+# 1. The auditor reviews and edits the three docs in engagements/<slug>/review/
+# 2. If any suppression or exception exists in governance/, ratify both roots:
+hacvsp sign ratifications --engagement <slug> --wallet ledger
+# 3. Sign Stage 13 sign-off (covers docs, roots, access matrix, toolchain):
+hacvsp sign signoff --engagement <slug> --wallet ledger
+# 4. Run Stage 13 and evaluate its gate:
+hacvsp stage 13 --engagement <slug>
 ```
-Without `KODR_PUBKEY` the gate fails closed. `HACVSP_ALLOW_STRUCTURAL_SIGNOFF=1` records a non-cryptographic signoff — for dry-runs only, never a real audit.
+`hacvsp.gates.stage_13` rebuilds the `HacsvpStageSignoff` typed data from the engagement's files and verifies `signatures/signoff.{eip712.json,sig}` via pinned `cast 1.9.0` against `review/REVIEWERS.json`.
 
-## The `/hacvsp-signoff` command drives this whole flow conversationally.
+## The `/hacvsp-signoff` command drives this flow conversationally.

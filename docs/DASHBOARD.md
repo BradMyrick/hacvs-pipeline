@@ -1,8 +1,8 @@
-# hacsvp ui — Operator Dashboard
+# hacvsp ui: Operator Dashboard
 
-`hacsvp ui` serves a localhost-only web cockpit over your engagements:
-fleet overview, gate ledgers, findings triage (sign & suppress / reject),
-the stage-13 ratification queue and form editors, stage run/gate actions,
+`hacvsp ui` serves a localhost-only web cockpit over your engagements:
+fleet overview, gate ledgers, findings triage (append suppression / reject),
+the stage-13 ratification queue and form editors, stage run actions,
 and the bundle preview.
 
 ```bash
@@ -12,36 +12,34 @@ hacvsp ui --port 9000     # different port
 
 ## What it writes
 
-Every action is ONE atomic file write to the SAME files the pipeline reads
+Every action is one atomic file write to the same engagement files the pipeline reads
 (plus a line in `engagements/<slug>/activity.log`):
 
-- **Sign & suppress** → appends a signed entry to the target's
-  `.security-suppressions.json` (canonical digest signed via `ssh-keygen -Y
-  sign`, namespace `hacvsp`). Requires typing the engagement slug to confirm.
-- **Reject → fixtask** → appends to `review/FIXTASKS.md`.
-- **Review docs** → saves `review/{THREAT_MODEL,SPEC_AUDIT,MANUAL_REVIEW_SIGNOFF}.md`;
-  warns on missing mandatory sections (the stage-13 gate stays authoritative).
-- **Sign-off** → signs `MANUAL_REVIEW_SIGNOFF.md` into
-  `signatures/manual-signoff.sig` — the same artifact stage 13 verifies.
-- **Stage run/gate** → launches the exact `hacvsp stage` CLI (`det` checkbox
-  = `--detach`), logged to `logs/ui-actions.log`.
+- **Append suppression:** writes a plain governance entry for the pinned commit to
+  `governance/suppressions.json` (keeping the client checkout under `target/` read-only).
+  Requires typing the engagement slug to confirm. The auditor ratifies entries afterwards
+  from a terminal with `hacvsp sign ratifications --engagement <slug> --wallet ledger`.
+- **Reject -> fixtask:** appends to `review/FIXTASKS.md`.
+- **Review docs:** saves `review/{THREAT_MODEL,SPEC_AUDIT,MANUAL_REVIEW_SIGNOFF}.md`
+  and reports missing mandatory sections (the stage-13 gate stays authoritative).
+- **Stage run:** launches `hacvsp stage` (`det` checkbox passes `--detach`), logged to
+  `logs/ui-actions.log`.
 
-## Signing keys
+## Wallet signing
 
-Key discovery: `HACVSP_SIGN_KEY` env var → `~/.ssh/id_ed25519` fallback.
-Keys never enter the browser; the server process signs on the host.
+Signing runs in a terminal with `hacvsp sign` and pinned `cast 1.9.0` against
+`review/REVIEWERS.json`:
 
-## Security
+```bash
+hacvsp sign ratifications --engagement <slug> --wallet ledger
+hacvsp sign signoff --engagement <slug> --wallet ledger
+hacvsp sign bundle --engagement <slug> --wallet ledger
+```
 
-- Binds `127.0.0.1` only. Off-localhost binds print a warning — don't.
-- Audit evidence and sign actions have no auth layer; the localhost bind IS
-  the boundary.
-- `.env` is never read by the UI.
+## Localhost boundary
 
-## Server engagements
-
-Engagements are files. Run `hacvsp ui` on the machine where they live
-(overnight mutation/fuzz/kontrol runs), then from your laptop:
+- Binds `127.0.0.1` by default.
+- Run `hacvsp ui` on the host holding the engagements and tunnel over SSH when remote:
 
 ```bash
 ssh -L 8787:localhost:8787 <server>
@@ -50,6 +48,7 @@ ssh -L 8787:localhost:8787 <server>
 ## CLI data emitters (same layer, scriptable)
 
 ```bash
+hacvsp status --engagement <slug> --json
 hacvsp fleet --json
 hacvsp findings --engagement <slug> --json
 hacvsp pending --engagement <slug> --json

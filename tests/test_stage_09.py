@@ -315,7 +315,7 @@ class Stage9(support.FixtureCase):
         stale = triage(results[3], commit="e" * 40)
         verdict = self.verdict(corpus, results, **{EXCEPTIONS: [stale]})
         self.assertIn("exceptions.valid", failed_ids(verdict))
-        self.assertIn("is not the audited commit", self.text(verdict))
+        self.assertIn("is not the pinned commit", self.text(verdict))
         self.assertIn("mutation.triaged", failed_ids(verdict))
 
     # ---- the run itself ----

@@ -41,7 +41,7 @@ class Validity(unittest.TestCase):
                 ({"file": ""}, "missing file"),
                 ({"justification": " "}, "missing justification"),
                 ({"reviewer": ""}, "missing reviewer"),
-                ({"commit": "d" * 40}, "not the audited commit"),
+                ({"commit": "d" * 40}, "not the pinned commit"),
                 ({"line_range": "", "function": "", "package": ""}, "needs a line_range, a function or a package"),
         ):
             with self.subTest(change=change):

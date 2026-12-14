@@ -1,6 +1,6 @@
 # HACVSP Operations Guide
 
-**HACVSP v0.1.0: kodr.pro's smart contract audit pipeline**
+**HACVSP v0.2.0: kodr.pro's smart contract audit pipeline**
 Workstation: `/home/kodr/Audits/hacvsp` (override with `HACVSP_ROOT`).
 
 ## 1. First-time setup (per machine)
@@ -104,9 +104,10 @@ Requirements on the server: docker, git, python3. Nothing else.
 ## 6. Publishing the audit
 
 The engagement directory minus `target/` and `.env` is the public audit repo:
-`SECURITY_ASSURANCE.md`, `artifacts/`, `signatures/`, `review/`, ledger,
-logs. Push it. Stage 14 signs the digest of `artifacts/bundle-manifest.json`
-with a cosign key or an SSH key, and the signature is in `signatures/`.
+`AUDIT_REPORT.md`, `artifacts/`, `signatures/`, `review/`, ledger,
+logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json`; the auditor
+signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
+`signatures/bundle-attestation.eip712.json` and `signatures/bundle-attestation.sig`.
 
 ## 7. Maintenance
 

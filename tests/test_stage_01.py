@@ -141,8 +141,9 @@ class Stage1(support.FixtureCase):
                 self.assertIn("suppressions.valid", failed)
 
     def test_both_suppression_files_is_no_go(self):
+        from hacvsp import governance
         eng, run_id = self.build(STAGE, FIXTURES[STAGE]["run"], **{
-            "governance/suppressions.json": [], "target/.security-suppressions.json": []})
+            governance.SUPPRESSIONS: [], governance.LEGACY_SUPPRESSIONS: []})
         failed = {c.id for c in evaluate(eng, STAGE, run_id).checks if not c.ok}
         self.assertIn("suppressions.single_source", failed)
 

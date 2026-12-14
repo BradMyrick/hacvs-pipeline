@@ -69,7 +69,7 @@ CLASSES = (KILLED, SURVIVED, COMPILE_ERROR, TIMED_OUT)
 RUNNABLE = (KILLED, SURVIVED)
 NOT_RUNNABLE = (COMPILE_ERROR, TIMED_OUT)
 # SPEC stage 9, requirements.mutation_score_threshold: ">= 90% mutant kill
-# rate across audited core contracts." A whole number of percent.
+# rate across declared core contracts." A whole number of percent.
 THRESHOLD = 90
 # The plan asks that compile errors and timeouts be capped. SPEC gives no
 # number. The rate has to describe most of what was generated, so at least

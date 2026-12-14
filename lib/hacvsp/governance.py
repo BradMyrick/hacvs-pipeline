@@ -56,7 +56,7 @@ def _valid(entry, commit: str, whole_file: bool = False) -> str | None:
     if not str(entry.get("reviewer", "")).strip():
         return "missing reviewer"
     if entry.get("commit") != commit:
-        return f"commit {entry.get('commit')!r} is not the audited commit"
+        return f"commit {entry.get('commit')!r} is not the pinned commit"
     if _unlocated(entry) and not whole_file:
         return "needs a line_range, a function or a package"
     return None
@@ -91,7 +91,7 @@ def _cache(run: ev.Run) -> dict:
 
 
 def load_suppressions(c, run: ev.Run) -> list[dict] | None:
-    """Valid entries for the audited commit, or None when they cannot be used."""
+    """Valid entries for the pinned commit, or None when they cannot be used."""
     if "suppressions" in _cache(run):
         return _cache(run)["suppressions"]
     found = _load_suppressions(c, run)
@@ -189,7 +189,7 @@ def _valid_exception(entry, commit: str) -> str | None:
 
 
 def load_exceptions(c, run: ev.Run, kind: str | None = None) -> list[dict] | None:
-    """Valid exception entries of one kind for the audited commit, or of every kind
+    """Valid exception entries of one kind for the pinned commit, or of every kind
     when none is named, or None when the file cannot be used. An absent file means no
     exception is claimed."""
     if "exceptions" not in _cache(run):

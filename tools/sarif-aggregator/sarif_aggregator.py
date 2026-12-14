@@ -6,7 +6,7 @@ Inputs:
   --slither-json PATH   slither --json report
   --solhint-json PATH   solhint --formatter json: a list of findings, then a summary
   --sarif PATH [PATH..] one or more SARIF 2.1.0 reports from any other tool
-  --suppressions PATH   target .security-suppressions.json
+  --suppressions PATH   governance/suppressions.json
   --out PATH            artifacts/static-analysis-summary.json
 
 Fail-closed: any suppression that is structurally invalid or unsigned is

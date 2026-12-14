@@ -1,7 +1,7 @@
 ---
 name: kodr-audit
 description: End-to-end audit engagement methodology for Kodr.pro: intake, tiered execution, triage, expert checkpoints, threat modeling, spec audit, sign-off, and bundle publication using HACVSP. Use when the user asks to AUDIT a contract repo or produce a Kodr.pro audit deliverable. Load hacvsp first for the operator mechanics. For contract-safety domain knowledge during review, also load blockchain-contract-safety, blockchain-gas-mev, blockchain-bridges-security as applicable.
-version: 0.1.0
+version: 0.2.0
 ---
 
 # Skill: Kodr.pro Audit Engagement
@@ -50,8 +50,9 @@ gaps with exception drafts. The user signs or rejects.
 - As agent (frontier-model triage): adversarial diff analysis (commit range),
   semantic checklist vs whitepaper, corpus-completeness review of proofs.
 - The auditor reviews, edits, and signs (`/hacvsp-signoff` drives the signing).
-**Step 6: Stage 14.** `hacvsp stage 14` assembles + signs the bundle
-(SECURITY_ASSURANCE.md + artifacts + signatures). Publish the engagement dir.
+**Step 6: Stage 14.** `hacvsp stage 14` assembles the bundle (`AUDIT_REPORT.md`,
+artifacts, provenance, `bundle-manifest.json`); the auditor signs with
+`hacvsp sign bundle --engagement <slug> --wallet ...` and verifies with `hacvsp gate 14`. Publish the engagement dir.
 
 ### 3. Operational Rules
 
@@ -90,7 +91,7 @@ gaps with exception drafts. The user signs or rejects.
 
 ### 5. Deliverable Quality Bar
 
-- SECURITY_ASSURANCE.md renders all five mandatory sections with the ledger table.
+- AUDIT_REPORT.md renders all five mandatory sections with the ledger table and pinned commit hash.
 - Suppression inventory complete: tool, rule id, file/line, justification,
   reviewer, commit SHA.
 - Threat model names every actor with capability + motivation; every trust

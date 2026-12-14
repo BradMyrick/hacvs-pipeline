@@ -53,7 +53,7 @@ class TestAggregator(unittest.TestCase):
             td = Path(td)
             sj = td / "slither.json"; sj.write_text(json.dumps(slither_report()))
             sr = td / "sample-report.sarif"; sr.write_text(json.dumps(sarif_report()))
-            sp = td / ".security-suppressions.json"; sp.write_text(json.dumps(SUPPRESSIONS))
+            sp = td / "suppressions.json"; sp.write_text(json.dumps(SUPPRESSIONS))
             out = td / "summary.json"
             rc = sa.main(["--slither-json", str(sj), "--sarif", str(sr),
                           "--suppressions", str(sp), "--out", str(out)])

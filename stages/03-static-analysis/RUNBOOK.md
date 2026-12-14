@@ -51,26 +51,25 @@ turns off Solhint's check for a newer version of itself.
 ## What the runner does
 1. Parses scribble annotations (missing annotations are recorded, not failed: the corpus may legitimately be zero on non-annotated repos, flagged at Stage 13 spec audit).
 2. Runs Slither (JSON + SARIF + checklist) and Solhint (JSON, with the pipeline's rule set).
-3. Aggregates findings across engines; applies `.security-suppressions.json`.
+3. Aggregates findings across engines into an informational summary; the Stage 3 gate reads `slither-report.json`, `solhint-report.json`, and `solhint-directives.json` directly and applies ratified suppressions from `governance/suppressions.json`.
 
 ## Suppression governance (spec-mandated schema)
-Every suppression entry **must** carry:
+Every suppression entry in `governance/suppressions.json` carries:
 ```json
 {
-  "tool": "slither|solhint|trivy|event-audit|mythril|...",
+  "tool": "slither|solhint|trivy|event-audit|mythril|solc-smtchecker",
   "finding_id": "reentrancy-eth",
   "file": "src/Vault.sol",
   "line_range": "120-134",
-  "git_commit_hash": "<40-char sha>",
+  "commit": "<40-char sha>",
   "justification": "...",
-  "reviewer": "principal-security-engineer",
-  "reviewer_signature": "<cosign sign-blob sig over the canonical entry digest>"
+  "reviewer": "brad"
 }
 ```
-The aggregator canonicalizes each entry (sorted-key JSON of tool/finding_id/file/line_range/commit), hashes it, and treats `reviewer_signature` as a detached cosign/GPG signature over that digest. Structural validity is enforced here; cryptographic verification runs when `COSIGN_KEY`/`KODR_PUBKEY` is present, and every entry is re-ratified by the expert at Stage 13.
+The auditor ratifies `governance/suppressions.json` and `governance/EXCEPTIONS.json` together with `hacvsp sign ratifications --engagement <slug> --wallet ...` (EIP-712 `HacsvpRatification` verified by `cast 1.9.0` against `review/REVIEWERS.json`). Any entry added or edited afterwards voids the ratification.
 
 ## Gate evaluation
-`gate.py` requires: both engine reports present, unsuppressed critical/high/medium `== 0`, zero invalid/unsigned suppression entries.
+`hacvsp.gates.stage_03` parses `slither-report.json`, `solhint-report.json`, and `solhint-directives.json` directly from the sealed run and requires zero unsuppressed critical/high/medium findings and zero invalid or unratified suppressions.
 
 ## Operator notes
 - Suppress low/informational freely; anything medium+ needs a signed justification.

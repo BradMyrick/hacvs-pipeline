@@ -1,6 +1,6 @@
 # HACVSP: kodr.pro's smart contract audit pipeline
 
-**v0.1.0 · EVM · fail-closed · two cadences · the auditor in the loop**
+**v0.2.0 · EVM · fail-closed · two cadences · the auditor in the loop**
 
 HACVSP runs 14 stages over an EVM repository at one pinned commit and produces
 evidence a client can check. A stage is GO only when its gate, reading the
@@ -61,7 +61,7 @@ another version.
 
 | Path | Purpose |
 |---|---|
-| `SPEC.json` | Ground truth (v0.1.0): the spec audits the pipeline (`make verify`) |
+| `SPEC.json` | Ground truth (v0.2.0): the spec audits the pipeline (`make verify`) |
 | `gates.json` | Derived machine-checkable gate matrix (`make gates`) |
 | `bin/hacvsp` + `lib/hacvsp/` | CLI engine (thin host launcher; docker does the work) |
 | `docker/` | Pin authority (`pins.env`), Dockerfiles, per-stage compose matrix, Solhint's lock (`solhint/`) |

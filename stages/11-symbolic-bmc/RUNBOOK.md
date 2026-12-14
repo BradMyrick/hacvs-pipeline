@@ -1,18 +1,17 @@
 # Stage 11 Runbook: Symbolic Execution and Bounded Model Checking
 
 **Cadence:** RELEASE tier · **Gate:** GO/NO-GO
-**Spec criteria:** _All bounded paths proven safe; zero unmitigated bytecode vulnerabilities reported by Mythril/hevm._
+**Spec criteria:** _hevm checked every property in the proof corpus and found no counterexample; SMTChecker ran and reported none; Mythril reported no unsuppressed issue._
 
 ## The three engines
-1. **solc SMTChecker** (bmc + chc, z3, timeout 120000ms, targets `assert,underflow,overflow,divByZero,balance`).
-   The runner on this branch drives it through `FOUNDRY_PROFILE=smt forge build`, with the
-   settings in the target's `[profile.smt.model_checker]`.
-2. **hevm 0.58.0 (argotorg)** runs the Foundry tests that state a property (`test/proofs/*`,
-   functions named `test_Proof*`) for every symbolic input. Failing proofs block, and so does an
-   empty corpus: a proof corpus is mandatory on the release tier.
-3. **Mythril 0.24.8** (`--execution-timeout 600 --solver-timeout 30000 --strategy bfs`) analyzes
-   the bytecode: delegatecall exposure, unprotected selfdestruct, arbitrary send. The runner on
-   this branch writes `artifacts/mythril-results.json` and `artifacts/mythril-summary.json`.
+1. **solc SMTChecker** (`chc`, `z3`, timeout 120000ms, target `assert`), run one protocol source
+   at a time via `solc --standard-json` and sealed as `smt/<source>.{in,out}.json`. Repos with
+   no `assert` statements pass as "none to check".
+2. **hevm 0.58.0 (argotorg)** runs `hevm test --prefix test_Proof` over the Foundry proof corpus
+   (`test/proofs/*`, functions named `test_Proof*`). Failing proofs or warnings block, and an
+   empty corpus blocks.
+3. **Mythril 0.24.8** (`--execution-timeout 600 --solver-timeout 30000 --strategy bfs`, `-o json`)
+   analyzes each protocol source and seals `mythril/<source>.json` and `.command.json`.
 
 ## Analysis targets (spec)
 Reachable `assert(false)`, arithmetic overflow/underflow in assembly/`unchecked` blocks, taint

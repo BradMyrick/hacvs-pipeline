@@ -91,7 +91,8 @@ class TestActions(unittest.TestCase):
         entries = json.loads((self.edir / "governance" / "suppressions.json").read_text())
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["finding_id"], "reentrancy-no-eth")
-        self.assertFalse((self.edir / "target" / ".security-suppressions.json").exists())
+        from hacvsp import governance
+        self.assertFalse((self.edir / governance.LEGACY_SUPPRESSIONS).exists())
         self.assertTrue((self.edir / "activity.log").exists())
 
     def test_save_review_doc_warns_missing_sections(self):

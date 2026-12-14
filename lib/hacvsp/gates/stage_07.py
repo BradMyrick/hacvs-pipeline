@@ -36,7 +36,7 @@ def _suite(c: Collector, run: ev.Run, rel: str, label: str, required: bool, pres
     says nothing about whether it must run: a suite that exists and was not run
     is missing evidence, whatever the intake says.
 
-    Why the two are separate. A client with no RPC can still be audited if it
+    Why the two are separate. A client with no RPC can still be checked if it
     has no fork tests. If it has fork tests, they are the client's own claims
     about the protocol, and an audit that never ran them cannot pass them.
     """

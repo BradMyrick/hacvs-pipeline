@@ -1,4 +1,4 @@
-# Engagement Intake — fill with the client / expert before running stages
+# Engagement Intake: fill with the client and auditor before running stages
 
 Engagement: _
 Date: _
@@ -29,15 +29,12 @@ Protocol whitepaper / docs: _
 - Invariant runs/depth for smoke vs release: 256/50 vs 100000/500
 
 ## Formal layers (Stages 11-12)
-- Kontrol proof corpus match (default `Proof*`): _
-- Kontrol coverage floor (default 90): _
+- Kontrol proof corpus match (default `test_Proof*`): _
+- Non-vacuity rationale documented in `review/KONTROL_VACUITY.md`: yes / no
 
 ## Sign-off (Stages 13-14)
-- Principal Security Engineer: _
-- Reviewer public key path (KODR_PUBKEY): _
-- Bundle signing key (COSIGN_KEY) available: yes / no
+- Auditor (registry entry in `review/REVIEWERS.json`): _
+- Signing wallet (`ledger`, `trezor`, `browser`, or `account` with `--account <name>`): _
 
-## Secrets checklist (0600 .env — names only here)
+## Secrets checklist (0600 .env: variable names only here)
 - [ ] HACVSP_FORK_RPC (if fork tests)
-- [ ] COSIGN_KEY (+ COSIGN_PASSWORD)
-- [ ] KODR_PUBKEY
