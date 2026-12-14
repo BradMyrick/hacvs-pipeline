@@ -4,9 +4,10 @@ for any stage; these checks do not depend on the stage."""
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import support
-from hacvsp import evidence as ev
+from hacvsp import evidence as ev, gatecore
 from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
 from test_gates import FIXTURES
 
@@ -226,6 +227,73 @@ class WorkCopy(unittest.TestCase):
         self.assertIn("run.tree_clean_after: the client checkout was changed by the run, or was not "
                       "checked after it: the paths git lists as untracked or ignored differ after the "
                       "run: !! out/", said)
+
+
+BUILD_STAGES = (2, 9, 10, 11, 12)
+NO_BUILD_STAGES = (1, 3, 4, 5, 6, 7, 8)
+
+
+class BuildCompiler(support.FixtureCase):
+    """The check every gate shares on the compiler of a sealed build (D64, the owner's
+    "whatever is best" of 2026-12-14). Stages 2, 9, 10, 11 and 12 seal build-info, and
+    each judges bytecode, so each refuses a compiler the tools image does not carry and
+    keeps the compiler in its verdict. Until this check only stages 2 and 12 did, and the
+    other three judged bytecode without naming what compiled it."""
+
+    def verdict_of(self, stage: int, files=None):
+        fixture = FIXTURES[stage]
+        eng, run_id = self.build(stage, files if files is not None else fixture["run"],
+                                 tools=fixture.get("tools"), params=fixture.get("params"),
+                                 **fixture.get("eng", {}))
+        return evaluate(eng, stage, run_id)
+
+    def built_by(self, stage: int, version: str):
+        rel = next(k for k in FIXTURES[stage]["run"] if k.startswith("out/build-info/"))
+        text = FIXTURES[stage]["run"][rel]
+        assert '"solcVersion":"0.8.38"' in text
+        return {**FIXTURES[stage]["run"], rel: text.replace('"solcVersion":"0.8.38"', f'"solcVersion":"{version}"')}
+
+    def said(self, verdict) -> str:
+        return " | ".join(f"{c.id}: {c.detail}" for c in verdict.checks if not c.ok)
+
+    def test_every_stage_that_seals_a_build_passes_with_the_carried_compiler_and_keeps_it(self):
+        for stage in BUILD_STAGES:
+            with self.subTest(stage=stage):
+                verdict = self.verdict_of(stage)
+                self.assertEqual(verdict.decision(), "GO", verdict.failures)
+                self.assertTrue(next(c for c in verdict.checks if c.id == "build.compiler").ok)
+                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+
+    def test_a_compiler_the_image_does_not_carry_is_no_go_in_every_stage_that_sealed_the_build(self):
+        """Captured 2026-12-14: forge builds with whatever foundry.toml names, and fetched
+        0.8.37 for a repository that named it."""
+        for stage in BUILD_STAGES:
+            with self.subTest(stage=stage):
+                verdict = self.verdict_of(stage, self.built_by(stage, "0.8.37"))
+                self.assertEqual(verdict.decision(), "NO_GO")
+                self.assertIn("build.compiler: compiled with solc 0.8.37; the tools image carries 0.8.38",
+                              self.said(verdict))
+                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.37"], "carried": ["0.8.38"]})
+
+    def test_a_build_info_that_records_no_compiler_is_no_go(self):
+        rel = next(k for k in FIXTURES[9]["run"] if k.startswith("out/build-info/"))
+        text = FIXTURES[9]["run"][rel].replace('"solcVersion":"0.8.38"', '"solcRemoved":"0.8.38"')
+        verdict = self.verdict_of(9, {**FIXTURES[9]["run"], rel: text})
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("does not record solcVersion", self.said(verdict))
+
+    def test_a_run_that_sealed_no_build_has_no_compiler_check(self):
+        for stage in NO_BUILD_STAGES:
+            with self.subTest(stage=stage):
+                verdict = self.verdict_of(stage)
+                self.assertNotIn("build.compiler", {c.id for c in verdict.checks})
+                self.assertNotIn("compiler", verdict.details)
+
+    def test_the_carried_compilers_are_what_the_pins_name(self):
+        with mock.patch.object(ev, "toolchain", return_value={**TOOLCHAIN, "solc": "0.9.0"}):
+            self.assertEqual(gatecore.carried_compilers(), ["0.9.0"])
+        with mock.patch.object(ev, "toolchain", return_value={**TOOLCHAIN, "solc": ""}):
+            self.assertEqual(gatecore.carried_compilers(), [])
 
 
 class DoctorCast(unittest.TestCase):

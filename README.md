@@ -103,3 +103,8 @@ after the run, ignored files included (`run.tree_clean_after`). The tests that
 hold these checks to the code are `tests/test_workcopy.py`, `WorkCopy` in
 `tests/test_integrity.py`, and `DockerRunStage` and `AllRunnersContract` in
 `tests/test_runner_lib.py`.
+
+Every run that seals a build names the compiler that made it, and the
+compiler must be one `docker/pins.env` names (`build.compiler`). The test
+that holds the check to the code is `BuildCompiler` in
+`tests/test_integrity.py`.
