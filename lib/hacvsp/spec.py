@@ -109,6 +109,15 @@ def stage_slug(n: int) -> str:
     return d.name
 
 
+def names_version(named: str, value: str) -> bool:
+    """Whether SPEC's text for a tool names the version the pins give it, as a whole
+    version: 0.8.38 names 0.8.38 and v0.8.38, and does not name 0.8.3."""
+    for form in (value, value.lstrip("v"), "v" + value.lstrip("v")):
+        if form and re.search(rf"(?<![\w.]){re.escape(form)}(?![\w.])", named):
+            return True
+    return False
+
+
 def verify_concordance() -> list[str]:
     """Cross-check implementation against SPEC.json. Returns failure list."""
     failures: list[str] = []
@@ -163,6 +172,17 @@ def verify_concordance() -> list[str]:
         for var in varnames:
             if var not in pins:
                 failures.append(f"pins.env missing {var} (tool {tool})")
+
+    for tool, varnames in TOOL_PIN_VARS.items():
+        named = pinned.get(tool)
+        if not isinstance(named, str):
+            continue
+        for var in varnames:
+            value = pins.get(var)
+            if value and (var.endswith("_VERSION") or var == "BASE_KONTROL_TAG") \
+                    and not names_version(named, value):
+                failures.append(f"pinned_tool_versions.{tool} says {named!r}, and "
+                                f"docker/pins.env names {value!r} in {var}")
 
     if "aiwrangler_mcp" not in pinned:
         failures.append("SPEC.json must list aiwrangler_mcp (MCP server, not CLI)")

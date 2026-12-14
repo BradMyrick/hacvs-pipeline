@@ -38,7 +38,8 @@ build, set `TOOLS_IMAGE_DIGEST` and `KONTROL_IMAGE_DIGEST` to the ids that
 is. The tools image builds on a rootful or a rootless daemon. Solhint's
 packages are locked in `docker/solhint/`. The pinned solc is in the tools image
 where Mythril and forge look for a compiler (`/root/.solcx` and `/root/.svm`),
-and the build stops unless each finds it there.
+and the build stops unless each finds it there. SPEC's `pinned_tool_versions` names the
+same versions, and `make verify` fails when the two disagree.
 
 ## Signatures
 
