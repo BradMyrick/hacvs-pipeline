@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage 7: concrete unit, differential, and fork testing plus lcov coverage (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 07
+hacvsp_init 07 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 FORK_REQUIRED="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('fork_tests_required', False))" "$ENG/engagement.json")"
 

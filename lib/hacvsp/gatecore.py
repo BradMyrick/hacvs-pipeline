@@ -203,9 +203,39 @@ def dry_run_reasons(run: ev.Run) -> list[str]:
     return [f"escape flag {a}" for a in (run.meta.get("allow") or [])]
 
 
+def _work_copy(work, run_id: str, commit) -> tuple[bool, str]:
+    """Whether the run records a disposable copy of the pinned commit that the stage
+    ran in (lib/hacvsp/workcopy.py). Stages 1 to 12 run tools, so they need one. A run
+    without it may have run in the client's checkout, which is not evidence.
+
+    A run made by `hacvsp import-legacy` records that method and no copy: it sealed
+    files that already existed, and it is a dry run whatever its checks say."""
+    if not isinstance(work, dict):
+        return False, "the run records no work copy, so it may have run in the client's checkout"
+    wrong = []
+    if work.get("commit") != commit:
+        wrong.append(f"it was copied from {str(work.get('commit'))[:12]}, not the run's commit {str(commit)[:12]}")
+    if work.get("method") == "import-legacy":
+        return not wrong, "the imported run is not for this commit: " + "; ".join(wrong)
+    if work.get("method") != ev.WORK_METHOD:
+        wrong.append(f"its method is {work.get('method')!r}, not {ev.WORK_METHOD!r}")
+    if work.get("run_id") != run_id or work.get("path") != f"{ev.WORK_REL}/{run_id}":
+        wrong.append(f"it was made for run {work.get('run_id')!r} at {work.get('path')!r}, "
+                     f"not {ev.WORK_REL}/{run_id}")
+    files = work.get("files")
+    if not isinstance(files, int) or isinstance(files, bool) or files <= 0:
+        wrong.append(f"it holds {files!r} files")
+    if not isinstance(work.get("submodules"), list):
+        wrong.append("it says nothing about submodules")
+    if ev.work_target_dir(work) is None:
+        wrong.append(f"its target directory is {work.get('target_dir')!r}, which is not a path inside the copy")
+    return not wrong, "the run's work copy is not one this gate reads: " + "; ".join(wrong)
+
+
 def integrity(c: Collector, run: ev.Run, pin) -> None:
     """The checks every stage shares. They bind the evidence to one complete run at
-    the pinned commit on the pinned toolchain."""
+    the pinned commit on the pinned toolchain, run in a disposable copy of the
+    checkout."""
     meta = run.meta
 
     def seal_intact():
@@ -226,8 +256,13 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
     c.add("run.tree_clean_before",
           (meta.get("target") or {}).get("tree_clean_before") is True,
           "the client checkout was not clean when the run started")
+    changes = meta.get("checkout_changes") or []
     c.add("run.tree_clean_after", meta.get("tree_clean_after") is True,
-          "the client checkout was changed by the run, or was not checked after it")
+          "the client checkout was changed by the run, or was not checked after it"
+          + (f": {'; '.join(str(x) for x in changes[:3])}" if changes else ""))
+    if meta.get("stage") in ev.WORK_STAGES:
+        c.add("run.work", *_work_copy(meta.get("work"), run.run_id, run_commit))
+        c.note("work", meta.get("work"))
 
     now = ev.toolchain()
     unpinned = ev.toolchain_pinned(now)

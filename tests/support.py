@@ -109,6 +109,15 @@ def config(**updates) -> dict:
     return cfg
 
 
+def work_record(run_id: str, commit: str = COMMIT, **change) -> dict:
+    """What `hacvsp stage` records for a run's work copy, in the shape
+    lib/hacvsp/workcopy.py writes it. `change` replaces fields."""
+    return {"run_id": run_id, "path": f"{ev.WORK_REL}/{run_id}", "commit": commit,
+            "method": ev.WORK_METHOD, "files": 7, "submodules": [], "foundry_toml": "a" * 64,
+            "target_dir": "",
+            "created": "2026-12-14T00:00:00+00:00", **change}
+
+
 class RunBuilder:
     def __init__(self, eng: Engagement, stage: int, files: dict, tools: list):
         self.eng = eng
@@ -120,13 +129,22 @@ class RunBuilder:
               commit: str | None = None, runner_exit: int | None = 0, params: dict | None = None,
               tree_clean_before: bool = True, tree_clean_after: bool = True,
               allow: tuple = (), profile: str = "audit", mode: str = "enforce",
-              after_seal=None) -> str:
+              after_seal=None, work="as the CLI records it", changes: list | None = None) -> str:
+        """Build one sealed run. `work` is what a stage that runs tools (1 to 12)
+        records for its work copy: the default, a dict of fields to replace, or
+        False for a run that records none. `changes` is what differed in the
+        checkout after the run."""
         tc = toolchain or TOOLCHAIN
         with mock.patch.object(ev, "toolchain", return_value=tc):
             meta = ev.start(self.eng.dir, self.stage, commit=commit or self.eng.commit,
                             tree_clean=tree_clean_before, profile=profile, mode=mode,
                             allow=list(allow), params=params or {})
-        d = ev.run_dir(self.eng.dir, meta["run_id"])
+        run_id = meta["run_id"]
+        d = ev.run_dir(self.eng.dir, run_id)
+        if self.stage in ev.WORK_STAGES and work is not False:
+            found = dict(work_record(run_id, commit or self.eng.commit), **work) if isinstance(work, dict) \
+                else work_record(run_id, commit or self.eng.commit)
+            ev.record_work(self.eng.dir, run_id, found)
         ev.mark_running(d)
         (d / ev.TOOLS).write_text("".join(json.dumps(t) + "\n" for t in self.tools))
         for rel, content in self.files.items():
@@ -134,16 +152,18 @@ class RunBuilder:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_bytes(raw(content))
         if outcome == "running":
-            return meta["run_id"]
+            return run_id
         if outcome == "completed":
             ev.seal(d)
         else:
             ev.seal_failed(d)
         if after_seal is not None:
             after_seal(d)
-        ev.finalize(self.eng.dir, meta["run_id"], runner_exit=runner_exit,
-                    tree_clean_after=tree_clean_after)
-        return meta["run_id"]
+        if tree_clean_after is False and changes is None:
+            changes = ["git status is not empty after the run"]
+        ev.finalize(self.eng.dir, run_id, runner_exit=runner_exit,
+                    tree_clean_after=tree_clean_after, changes=changes)
+        return run_id
 
 
 def evaluate(eng: Engagement, stage: int, run_id: str | None = None,
@@ -173,7 +193,8 @@ class FixtureCase(unittest.TestCase):
 
         `eng_kw` is engagement files, by path. `params` is what the runner was
         given (RUN.json params). `run` is options of the run itself, the ones
-        RunBuilder.build takes: outcome, tree_clean_after, runner_exit, allow.
+        RunBuilder.build takes: outcome, tree_clean_after, runner_exit, allow,
+        work (the run's record of its work copy, or False for none) and changes.
 
         A run option passed at the top level would be written as a file and
         the run built healthy, so a test would pass or fail for another reason

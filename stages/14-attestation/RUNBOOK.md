@@ -16,4 +16,4 @@
 `AUDIT_REPORT.md` · `artifacts/sbom.cyclonedx.json` · `artifacts/ACCESS_CONTROL_MATRIX.json` · `artifacts/EVENT_EMISSION_AUDIT.json` · `artifacts/kontrol-proofs.json` · `artifacts/mutation-report.json` · `artifacts/mythril-results.json` · `artifacts/provenance.intoto.jsonl` · `signatures/bundle-attestation.sig`
 
 ## Publishing
-The engagement directory (minus `target/` and `.env`) is the audit bundle repository. `hacvsp report --engagement <slug>` regenerates an unsigned draft at `review/AUDIT_REPORT.draft.md` any time.
+The engagement directory (minus `target/`, `repo/`, `work/` and `.env`) is the audit bundle repository. `hacvsp report --engagement <slug>` regenerates an unsigned draft at `review/AUDIT_REPORT.draft.md` any time.

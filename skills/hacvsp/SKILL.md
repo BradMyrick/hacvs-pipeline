@@ -55,7 +55,13 @@ tests at the bytecode level, with per-proof vacuity rationale in `review/KONTROL
 * **Rule 6 (Secrets discipline).** RPC URLs live in `engagements/<slug>/.env`
   (0600, gitignored). Log names, never values.
 * **Rule 7 (Deletion policy).** Evidence, engagement data, pins, and work
-  directories stay intact: work directories rotate by timestamped rename.
+  directories stay intact. Each run keeps its own copy of the pinned commit
+  under `engagements/<slug>/work/<run_id>/`. A copy the CLI could not complete
+  stays as `work/<run_id>.incomplete-<timestamp>/`.
+* **Rule 8 (Checkout is read-only).** Stages 1 to 12 run in the run's copy of
+  the pinned commit, with `target/` mounted read-only. `run.tree_clean_after`
+  fails a run after which the clone differs from before it, ignored files
+  included.
 
 ### 4. CLI Reference (bin/hacvsp)
 
@@ -75,7 +81,9 @@ hacvsp import-legacy --engagement SLUG [--stage N]
 ### 5. Server / laptop workflow (overnight runs)
 
 Everything is files under `engagements/<slug>/` (ledger, artifacts, logs):
-git is the transport, no daemon:
+git is the transport, no daemon. `work/` holds each run's copy of the client's
+sources and what a stage kept beside it: it stays on the machine that ran the
+stage, and `target/` and `repo/` stay with it.
 
 ```
 laptop:  git push origin <engagement-branch>

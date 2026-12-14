@@ -1,23 +1,31 @@
 #!/usr/bin/env bash
 # Stage 8: access control and privilege matrix validation (RELEASE tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 08
+hacvsp_init 08 copy
 
-cd "$TARGET" || fail "target/ missing"
-
-TMP_OUT="$(mktemp -d /tmp/hacvsp-s08.XXXXXX)" || fail "could not create scratch build dir"
+cd "$WORK" || fail "work copy missing"
 
 note "building fresh build-info for access matrix extraction"
-run_tool forge-build forge build --build-info --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
-  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+run_tool forge-build forge build --build-info --force || fail "forge build failed"
+
+# The harness is the operator's: it is written once, wired by hand, and committed
+# to the repository. When the repository has neither the harness nor its skeleton,
+# the skeleton is written into this run's artifacts for the operator to copy into
+# the repository. The checkout is read-only, so nothing is written into it.
+HARNESS_ARGS=()
+if [ ! -f "$WORK/test/access-control/GeneratedAccessMatrix.t.sol" ] \
+    && [ ! -f "$WORK/test/access-control/GeneratedAccessMatrix.t.sol.example" ]; then
+  HARNESS_ARGS=(--harness "$ART/GeneratedAccessMatrix.t.sol.example")
+  note "the repository has no access-control harness: an unwired skeleton is in this run's artifacts"
+fi
 
 note "extracting access matrix from ASTs"
 run_tool access-matrix python3 "$PIPELINE/tools/access-matrix/access_matrix.py" \
-  --build-info "$TMP_OUT/out/build-info" \
+  --build-info "$WORK/out/build-info" \
   --out-json "$ART/ACCESS_CONTROL_MATRIX.json" \
   --out-md "$ART/ACCESS_CONTROL_MATRIX.md" \
-  || { rm -rf "$TMP_OUT"; fail "access matrix extraction failed"; }
-rm -rf "$TMP_OUT"
+  ${HARNESS_ARGS[@]+"${HARNESS_ARGS[@]}"} \
+  || fail "access matrix extraction failed"
 
 note "running access-control assertion suite"
 run_tool_tolerate forge-access "access-control test results judged by stage 8 gate" \

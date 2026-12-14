@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
 # Stage 5: storage layout and upgradeability verification (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 05
+hacvsp_init 05 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 BASELINE_COMMIT="$(python3 -B -c "import json, sys; print(json.load(open(sys.argv[1])).get('baseline_commit') or '')" "$ENG/engagement.json")"
 ARCH="$(python3 -B -c "import json, sys; print(','.join((json.load(open(sys.argv[1])).get('applicability') or {}).get('proxy_architectures', [])))" "$ENG/engagement.json")"
 note "applicable architectures: ${ARCH:-none declared}"
 note "baseline commit: ${BASELINE_COMMIT:-none}"
 
-TMP_WORK="$(mktemp -d /tmp/hacvsp-s05.XXXXXX)" || fail "could not create scratch work dir"
-cleanup_s05() {
-  if [ -d "$TMP_WORK/baseline" ]; then
-    git -C "$TARGET" worktree remove --force "$TMP_WORK/baseline" >/dev/null 2>&1 || true
-  fi
-  rm -rf "$TMP_WORK"
-}
+# The baseline commit, when one is declared, is copied into this run's scratch
+# directory with `git archive`, which reads the checkout and writes nothing there.
+# It stays outside the copy: forge compiles the copy. Submodules are not part of
+# the baseline copy.
+BASELINE="$SCRATCH/baseline"
 
 note "building fresh build-info"
-run_tool forge-build forge build --build-info --force --out "$TMP_WORK/out" --cache-path "$TMP_WORK/cache" \
-  || { cleanup_s05; fail "forge build failed"; }
+run_tool forge-build forge build --build-info --force || fail "forge build failed"
 
 # --- Extract current storage layouts for every src contract
 note "extracting current storage layouts (forge inspect)"
@@ -35,30 +32,32 @@ for sol in $(find src -name '*.sol' 2>/dev/null | sort); do
     fi
   done
 done
-[ -n "$(ls -A "$CURRENT_LAYOUTS" 2>/dev/null)" ] || { cleanup_s05; fail "no storage layouts extracted"; }
+[ -n "$(ls -A "$CURRENT_LAYOUTS" 2>/dev/null)" ] || fail "no storage layouts extracted"
 
-# --- Baseline comparison (worktree in scratch so target/ stays clean)
+# --- Baseline comparison (a second copy, in this run's scratch directory)
 if [ -n "$BASELINE_COMMIT" ] && [ "$BASELINE_COMMIT" != "none" ]; then
-  note "checking out baseline worktree at $BASELINE_COMMIT"
-  run_tool git-worktree git worktree add --detach --force "$TMP_WORK/baseline" "$BASELINE_COMMIT" >/dev/null 2>&1 \
-    || { cleanup_s05; fail "cannot create baseline worktree for $BASELINE_COMMIT"; }
+  note "copying the baseline commit $BASELINE_COMMIT into the work copy"
+  mkdir -p "$BASELINE"
+  run_tool git-archive bash -c 'set -o pipefail; git -C "$1" archive "$2" | tar -x -C "$3"' \
+    _ "$TARGET" "$BASELINE_COMMIT" "$BASELINE" \
+    || fail "cannot copy the baseline commit $BASELINE_COMMIT out of the checkout's history"
   BASELINE_LAYOUTS="$ART/storage-layouts-baseline"
   mkdir -p "$BASELINE_LAYOUTS"
-  run_tool forge-build-baseline bash -c 'cd "$1" && forge build --build-info --force --out "$2" --cache-path "$3" >/dev/null 2>&1' \
-    _ "$TMP_WORK/baseline" "$TMP_WORK/out-base" "$TMP_WORK/cache-base" \
-    || { cleanup_s05; fail "baseline build failed"; }
+  run_tool forge-build-baseline bash -c 'cd "$1" && forge build --build-info --force >/dev/null 2>&1' \
+    _ "$BASELINE" \
+    || fail "baseline build failed (the baseline copy holds no submodule)"
   CONTRACTS_MAP="{}"
   for f in "$CURRENT_LAYOUTS"/*.json; do
     name="$(basename "$f")"
     contract="${name%.json}"
-    if (cd "$TMP_WORK/baseline" && forge inspect "$contract" storage-layout --json > "$BASELINE_LAYOUTS/$name" 2>/dev/null); then
+    if (cd "$BASELINE" && forge inspect "$contract" storage-layout --json > "$BASELINE_LAYOUTS/$name" 2>/dev/null); then
       run_tool_tolerate "layout-diff-${contract}" "diff judged by stage 5 gate" \
         python3 "$PIPELINE/tools/layout-diff/layout_diff.py" \
           --baseline "$BASELINE_LAYOUTS/$name" \
           --current "$f" \
           --contract "$contract" \
-          --baseline-src "$TMP_WORK/baseline/src" \
-          --current-src "$TARGET/src" \
+          --baseline-src "$BASELINE/src" \
+          --current-src "$WORK/src" \
           --out "$ART/storage-layout-diff-${contract}.json" \
         || note "layout-diff reported issues for $contract (gate evaluates)"
       STATUS="diffed"
@@ -76,7 +75,7 @@ fi
 
 # --- Initializer protection
 note "checking initializer lock on logic contracts"
-python3 -B - "$TMP_WORK/out" "$ART/initializer-check.json" <<'PY' || { cleanup_s05; fail "initializer check failed"; }
+python3 -B - "$WORK/out" "$ART/initializer-check.json" <<'PY' || fail "initializer check failed"
 import json, pathlib, re, sys
 out_dir, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 issues, initializable, checked = [], [], 0
@@ -114,7 +113,7 @@ PY
 
 # --- 4-byte function selector scan
 note "scanning function selectors"
-python3 -B - "$TMP_WORK/out" "$ART/diamond-selector-check.json" <<'PY' || { cleanup_s05; fail "selector scan failed"; }
+python3 -B - "$WORK/out" "$ART/diamond-selector-check.json" <<'PY' || fail "selector scan failed"
 import json, pathlib, subprocess, sys
 out_dir, dest = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
 sig_map = {}
@@ -149,6 +148,5 @@ dest.write_text(json.dumps({
 }, indent=2) + "\n")
 PY
 
-cleanup_s05
 note "stage 5 run artifacts written to $ART"
 exit 0

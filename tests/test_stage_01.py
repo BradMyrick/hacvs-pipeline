@@ -68,16 +68,50 @@ class Stage1(support.FixtureCase):
             "trivy": {"critical": 0, "high": 0, "medium": 0, "total": 0}, "suppressed": []}
         self.assertEqual(self.decision(STAGE, files), "NO_GO")
 
+    ONE_SUBMODULE = {"submodules": [{"path": "lib/forge-std", "commit": "a" * 40, "copied": True}]}
+
+    def judged(self, stage, files, run):
+        """The decision on a run built with `run`, and what its gate said of each
+        check that failed."""
+        eng, run_id = self.build(stage, files, run=run)
+        verdict = evaluate(eng, stage, run_id)
+        return verdict.decision(), " | ".join(f"{c.id}: {c.detail}" for c in verdict.checks if not c.ok)
+
     def test_a_submodule_not_at_its_recorded_commit_is_no_go(self):
         one = dict(FIXTURES[STAGE]["run"]["manifests.json"], submodules=1)
         for status in ("-abc123 lib/forge-std (v1.9.0)", "+abc123 lib/forge-std (v1.9.0)",
                        "Uabc123 lib/forge-std", ""):
             with self.subTest(status=status):
                 files = self.files(**{"manifests.json": one, "submodule-status.txt": status + "\n"})
-                self.assertEqual(self.decision(STAGE, files), "NO_GO")
+                self.assertEqual(self.decision(STAGE, files, run={"work": self.ONE_SUBMODULE}), "NO_GO")
         files = self.files(**{"manifests.json": one,
                               "submodule-status.txt": " abc123 lib/forge-std (v1.9.0)\n"})
-        self.assertEqual(self.decision(STAGE, files), "GO")
+        self.assertEqual(self.decision(STAGE, files, run={"work": self.ONE_SUBMODULE}), "GO")
+
+    def test_the_count_the_runner_wrote_is_held_against_the_run_s_copy_record(self):
+        """The first engagement made with --subdir (2026-12-14) keeps .gitmodules at the
+        root of its repository. The runner found no such file in the project directory
+        and counted nothing, and the gate passed with "no git submodules are declared"
+        while the run's copy record named lib/forge-std."""
+        def case(count, status, record):
+            manifests = dict(FIXTURES[STAGE]["run"]["manifests.json"], submodules=count)
+            files = self.files(**{"manifests.json": manifests, "submodule-status.txt": status})
+            return self.judged(STAGE, files, {"work": dict(self.ONE_SUBMODULE, submodules=record)})
+
+        record = self.ONE_SUBMODULE["submodules"]
+        decision, said = case(0, "", record)
+        self.assertEqual(decision, "NO_GO")
+        self.assertIn("submodules.counted: manifests.json counts 0 submodule(s); the run's copy record "
+                      "lists 1 under the project directory: ['lib/forge-std']", said)
+        # More than the record lists is refused too, whatever the status file says.
+        two = " abc123 lib/forge-std (v1.9.0)\n abc123 lib/other (v1.0.0)\n"
+        self.assertEqual(case(2, two, record)[0], "NO_GO")
+        # A submodule of a submodule is in the record. The status the runner reads
+        # lists the ones under the project directory, and there the two agree.
+        nested = record + [{"path": "lib/forge-std/vendor/inner", "commit": "b" * 40, "copied": True}]
+        self.assertEqual(case(1, " abc123 lib/forge-std (v1.9.0)\n", nested)[0], "GO")
+        # A record that lists nothing and a runner that counts nothing agree.
+        self.assertEqual(case(0, "", [])[0], "GO")
 
     def test_any_common_npm_lockfile_is_accepted(self):
         """The old runner failed every npm project that had no package-lock.json."""

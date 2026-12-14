@@ -13,14 +13,18 @@ x-stage-common: &stage-common
   dns:
     - 1.1.1.1
     - 9.9.9.9
+  # The engagement is not mounted here. lib/hacvsp/docker.py mounts it per run:
+  # read-only, with the run's own directory read-write, the run's disposable copy
+  # of the checkout as /work and the checkout itself as /target, read-only.
   volumes:
-    - ${ENGAGEMENT_DIR:-./engagements/_template}:/engagement
     - ./:/pipeline:ro
     - hacvsp-foundry:/root/.foundry
     - hacvsp-cargo:/root/.cargo
   environment:
     - HACVSP_RUN_ID
     - HACVSP_RUN_DIR
+    - HACVSP_WORK_DIR
+    - HACVSP_SCRATCH_DIR
     - HACVSP_MUTATION_LIMIT
     - HACVSP_INV_RUNS
     - HACVSP_INV_DEPTH
@@ -101,7 +105,6 @@ services:
     user: "1010:1010"
     command: ["/pipeline/stages/12-evm-theorem-proving/run.sh"]
     volumes:
-      - ${ENGAGEMENT_DIR:-./engagements/_template}:/engagement
       - ./:/pipeline:ro
       - hacvsp-kontrol:/home/user/.kupyter
   stage-13: { <<: *stage-common, command: ["/pipeline/stages/13-expert-review/run.sh"] }

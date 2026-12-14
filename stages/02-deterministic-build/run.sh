@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage 2: deterministic build and bytecode size validation (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 02
+hacvsp_init 02 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 TMP_BUILD="$(mktemp -d /tmp/hacvsp-s02.XXXXXX)" || fail "could not create scratch build dir"
 cleanup_build() { rm -rf "$TMP_BUILD"; }
@@ -31,7 +31,7 @@ fi
 # measure_build.py places each contract under its source path, which forge 1.9.0
 # records in the artifact's metadata.settings.compilationTarget.
 run_tool measure-build python3 -B "$PIPELINE/stages/02-deterministic-build/measure_build.py" \
-  "$TARGET" "$OUT_A" "$OUT_B" "$ART" "$IDENTICAL" "$ENG/engagement.json" \
+  "$WORK" "$OUT_A" "$OUT_B" "$ART" "$IDENTICAL" "$ENG/engagement.json" \
   2> "$ART/measure-build.err" \
   || { cleanup_build; fail "could not record the two builds: $(tail -n 1 "$ART/measure-build.err")"; }
 

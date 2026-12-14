@@ -2,26 +2,27 @@
 # Stage 11: symbolic execution and bounded model checking (RELEASE tier)
 # Runs per-file solc SMTChecker, hevm over test_Proof*, and per-file Mythril.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 11
+hacvsp_init 11 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
-TMP_OUT="$(mktemp -d /tmp/hacvsp-s11.XXXXXX)" || fail "could not create scratch build dir"
+# hevm reads the artifacts from out/ at the project root and ignores FOUNDRY_PROFILE
+# (captured 2026-12-14). So the build goes to the copy's out/, with the AST hevm
+# needs, and a repository that sends its artifacts elsewhere is refused by name.
+OUT_DIR="$(forge config --json 2>/dev/null | python3 -B -c 'import json,sys; print(json.load(sys.stdin).get("out", ""))' || true)"
+[ "$OUT_DIR" = "out" ] || fail "foundry.toml sets out = '${OUT_DIR}': hevm reads out/ at the project root, so this repository's artifacts cannot be read"
 
 note "building build-info with AST"
-run_tool forge-build forge build --build-info --ast --force --out "$TMP_OUT/out" --cache-path "$TMP_OUT/cache" \
-  || { rm -rf "$TMP_OUT"; fail "forge build failed"; }
+run_tool forge-build forge build --build-info --ast --force || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
-cp "$TMP_OUT"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
-  || { rm -rf "$TMP_OUT"; fail "no build-info JSON produced"; }
-rm -rf "$TMP_OUT"
+cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null || fail "no build-info JSON produced"
 
 # Confirm z3 solver is reachable and exits 0
 run_tool z3 z3 --version > "$ART/z3-version.txt" 2>&1 || fail "z3 solver unavailable"
 
 # Resolve protocol sources, SMTChecker target settings, and Mythril settings from the gate
 PYTHONPATH="$PIPELINE/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
-  "$ENG" "$ART" "$TARGET" "$TOOLS_LOG" <<'PY' || fail "stage 11 analysis orchestration failed"
+  "$ENG" "$ART" "$WORK" "$TOOLS_LOG" <<'PY' || fail "stage 11 analysis orchestration failed"
 import json, pathlib, subprocess, sys, time
 from hacvsp import engagement as eng_mod, evidence as ev, mythril as mythril_mod, solast
 from hacvsp.gates import stage_07, stage_11

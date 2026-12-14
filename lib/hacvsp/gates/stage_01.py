@@ -38,6 +38,17 @@ def _submodules(c: Collector, run: ev.Run, m: dict) -> None:
 
     if not c.check("manifests.submodules", recorded):
         return
+    work = run.meta.get("work")
+    listed = work.get("submodules") if isinstance(work, dict) else None
+    if isinstance(listed, list):
+        # The CLI asked git the same question for the run's copy
+        # (lib/hacvsp/workcopy.py), and its record names every submodule under the
+        # project directory. The count the runner wrote is held against that record.
+        paths = [str(s.get("path")) for s in listed if isinstance(s, dict)]
+        top = [p for p in paths if not any(p != q and p.startswith(q + "/") for q in paths)]
+        c.add("submodules.counted", count == len(top),
+              f"manifests.json counts {count} submodule(s); the run's copy record lists "
+              f"{len(top)} under the project directory: {top[:5]}")
     if count == 0:
         c.add("submodules.pinned", True, passed="no git submodules are declared")
         return

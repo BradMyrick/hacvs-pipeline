@@ -146,6 +146,88 @@ class DoctorWords(support.FixtureCase):
                                  said.getvalue())
 
 
+class WorkCopy(unittest.TestCase):
+    """Every stage that runs tools (1 to 12) records the disposable copy it ran in.
+    Without that record a run may have run in the client's checkout."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+        self._n = 0
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def text(self, verdict) -> str:
+        return " ".join(f"{c.id}: {c.detail}" for c in verdict.checks if not c.ok)
+
+    def test_stages_1_to_12_need_the_record_and_13_and_14_do_not(self):
+        for stage in range(1, 13):
+            self._n += 1
+            eng = Engagement(self.root / f"s{stage}")
+            run_id = eng.run(stage, {}, tools=[dict(support.OK_TOOL)], work=False)
+            verdict = evaluate(eng, stage, run_id)
+            self.assertIn("run.work", failed_ids(verdict), stage)
+            self.assertIn("the run records no work copy, so it may have run in the client's checkout",
+                          self.text(verdict))
+        for stage in (13, 14):
+            self._n += 1
+            eng = Engagement(self.root / f"s{stage}")
+            run_id = eng.run(stage, {}, tools=[dict(support.OK_TOOL)])
+            self.assertNotIn("run.work", {c.id for c in evaluate(eng, stage, run_id).checks})
+
+    def test_a_good_record_passes_and_the_verdict_keeps_it(self):
+        eng = Engagement(self.root / "good")
+        run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)])
+        verdict = evaluate(eng, STAGE, run_id)
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertEqual(verdict.details["work"]["path"], f"work/{run_id}")
+
+    def test_a_record_that_is_not_this_run_s_copy_is_refused_and_names_why(self):
+        for change, why in (
+                ({"commit": "d" * 40}, "it was copied from dddddddddddd, not the run's commit cccccccccccc"),
+                ({"path": "work/another-run"}, "it was made for run"),
+                ({"run_id": "20261214T000000Z-s01-aaaaaa"}, "not work/"),
+                ({"files": 0}, "it holds 0 files"),
+                ({"files": "7"}, "it holds '7' files"),
+                ({"method": "git-archive"}, "its method is 'git-archive', not 'checkout-index'"),
+                ({"submodules": None}, "it says nothing about submodules"),
+                ({"target_dir": None}, "its target directory is None, which is not a path inside the copy"),
+                ({"target_dir": "/etc"}, "its target directory is '/etc', which is not a path inside the copy"),
+                ({"target_dir": "../another-run"}, "its target directory is '../another-run', which is not a path"),
+                ({"target_dir": "packages//protocol"}, "its target directory is 'packages//protocol', which is not a path"),
+                ({"target_dir": 5}, "its target directory is 5, which is not a path inside the copy"),
+        ):
+            with self.subTest(change=change):
+                self._n += 1
+                eng = Engagement(self.root / f"bad{self._n}")
+                run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], work=change)
+                verdict = evaluate(eng, STAGE, run_id)
+                self.assertEqual(verdict.decision(), "NO_GO")
+                self.assertIn("run.work: the run's work copy is not one this gate reads", self.text(verdict))
+                self.assertIn(why, self.text(verdict))
+
+    def test_an_imported_run_records_its_method_and_is_still_a_dry_run(self):
+        eng = Engagement(self.root / "imported")
+        run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], allow=("import-legacy",),
+                         work={"method": "import-legacy", "path": None, "files": 9})
+        verdict = evaluate(eng, STAGE, run_id)
+        self.assertEqual(verdict.decision(), "DRY_RUN", verdict.failures)
+        run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], allow=("import-legacy",),
+                         work={"method": "import-legacy", "path": None, "commit": "e" * 40})
+        self.assertIn("the imported run is not for this commit: it was copied from eeeeeeeeeeee",
+                      self.text(evaluate(eng, STAGE, run_id)))
+
+    def test_a_dirty_checkout_after_the_run_is_named(self):
+        eng = Engagement(self.root / "dirty")
+        run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], tree_clean_after=False,
+                         changes=["the paths git lists as untracked or ignored differ after the run: !! out/"])
+        said = self.text(evaluate(eng, STAGE, run_id))
+        self.assertIn("run.tree_clean_after: the client checkout was changed by the run, or was not "
+                      "checked after it: the paths git lists as untracked or ignored differ after the "
+                      "run: !! out/", said)
+
+
 class DoctorCast(unittest.TestCase):
     """Plan D8: doctor fails if host `cast` is missing or not the pinned Foundry version,
     and D12: one cast version signs and verifies. `cast` is the only signing and

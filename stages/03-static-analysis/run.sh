@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Stage 3: spec linting and static analysis (PR tier)
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/_lib.sh"
-hacvsp_init 03
+hacvsp_init 03 copy
 
-cd "$TARGET" || fail "target/ missing"
+cd "$WORK" || fail "work copy missing"
 
 note "tool versions"
 slither --version 2>/dev/null | head -1 || fail "slither unavailable"
@@ -29,7 +29,9 @@ else
   printf '0 annotations in src/\n' > "$ART/scribble-output.txt"
 fi
 
-# --- Slither (JSON + SARIF + checklist).
+# --- Slither (JSON + SARIF + checklist). Its crytic-compile runs `forge clean`
+#     and `forge build` in the project directory, which is the copy: none of
+#     that reaches the checkout.
 # Pass an explicit empty config file so a checkout slither.config.json cannot
 # exclude detectors, and pass --show-ignored-findings so inline comments cannot
 # silence detectors. Slither 0.11.6 exits 255 whenever any detector fires; the
@@ -62,8 +64,8 @@ rm -rf "$SOLHINT_COPY"
 SUPP_ARG=()
 if [ -f "$ENG/governance/suppressions.json" ]; then
   SUPP_ARG=(--suppressions "$ENG/governance/suppressions.json")
-elif [ -f "$TARGET/.security-suppressions.json" ]; then
-  SUPP_ARG=(--suppressions "$TARGET/.security-suppressions.json")
+elif [ -f "$WORK/.security-suppressions.json" ]; then
+  SUPP_ARG=(--suppressions "$WORK/.security-suppressions.json")
 fi
 run_tool_tolerate sarif-aggregator "summary is informational; gate reads primary reports" \
   python3 "$PIPELINE/tools/sarif-aggregator/sarif_aggregator.py" \

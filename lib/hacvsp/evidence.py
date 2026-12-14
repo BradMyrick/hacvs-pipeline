@@ -19,6 +19,7 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
+import os
 import re
 import secrets
 import subprocess
@@ -30,6 +31,18 @@ RUNS_REL = "artifacts/runs"
 ARTIFACTS_REL = "artifacts"
 META = "RUN.json"
 TOOLS = "tools.ndjson"
+# The disposable copy of the client's checkout that stages 1 to 12 run in
+# (lib/hacvsp/workcopy.py). Stage 14, which assembles the bundle, and Stage 13, which
+# records what the auditor wrote, run without one.
+WORK_REL = "work"
+# Scratch a stage keeps after it ends (Stage 5's copy of the baseline commit, Stage
+# 9's mutants) goes beside the copies under the run's id, where no tool compiles it.
+SCRATCH_REL = "work/scratch"
+WORK_METHOD = "checkout-index"
+WORK_STAGES = tuple(range(1, 13))
+# `git status` refreshes the index when it can lock it. The client's checkout is read
+# only, so git is told not to (git 2.15 and later).
+GIT_OPTIONAL_LOCKS = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
 RUN_ID_RE = re.compile(r"^\d{8}T\d{6}Z-s\d{2}-[0-9a-f]{6}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 PROFILES = ("audit", "scan")
@@ -146,13 +159,21 @@ def toolchain_pinned(tc: dict) -> list[str]:
 
 # ------------------------------------------------------------ target state --
 
+def digest_of(path: Path) -> str | None:
+    """The SHA-256 of a file, or None where there is no file."""
+    path = Path(path)
+    return sha256_file(path) if path.is_file() else None
+
+
 def target_state(eng_dir: Path) -> dict:
-    """Commit and cleanliness of the client checkout. Raises when git cannot say."""
+    """HEAD of the client checkout, whether it is clean, and what git lists there as
+    untracked or ignored. Raises when git cannot say. Nothing is written: `git status`
+    would refresh the index if it could lock it."""
     target = Path(eng_dir) / "target"
 
     def git(*args: str) -> str:
         res = subprocess.run(["git", "-C", str(target), *args],
-                             capture_output=True, text=True)
+                             capture_output=True, text=True, env=GIT_OPTIONAL_LOCKS)
         if res.returncode != 0:
             raise EvidenceError(f"git {' '.join(args)} failed in target: {res.stderr.strip()[:200]}")
         return res.stdout.strip()
@@ -160,15 +181,52 @@ def target_state(eng_dir: Path) -> dict:
     commit = git("rev-parse", "HEAD")
     if not COMMIT_RE.match(commit):
         raise EvidenceError(f"target HEAD is not a 40-hex commit: {commit!r}")
-    return {"commit": commit, "clean": git("status", "--porcelain") == ""}
+    return {"commit": commit, "clean": git("status", "--porcelain") == "",
+            "ignored": git("status", "--porcelain", "--ignored")}
+
+
+def ignored_digest(listing: str) -> str:
+    return hashlib.sha256(listing.encode()).hexdigest()
+
+
+def checkout_changes(before: dict | None, after: dict | None,
+                     ignored_before: str | None = None) -> list[str]:
+    """What differs in the client checkout between the start of a run and its end.
+    `before` is the reading at the start. A detached run has only the digest of the
+    listing from then, as `ignored_before`. A checkout git cannot read after the run
+    counts as changed.
+
+    The plain status is not enough: almost every Foundry repository ignores `out/`
+    and `cache/`, so a build that wrote there changed nothing git would report
+    (the first real repository, 2026-12-11)."""
+    if after is None:
+        return ["git cannot say what the checkout holds after the run"]
+    changes = []
+    if not after.get("clean"):
+        changes.append("git status is not empty after the run")
+    if before is not None and after.get("commit") != before.get("commit"):
+        changes.append(f"HEAD is {after.get('commit')} after the run, and was {before.get('commit')}")
+    was = before.get("ignored") if before is not None else None
+    now = after.get("ignored")
+    if was is not None and now is not None and now != was:
+        added = sorted(set(now.splitlines()) - set(was.splitlines()))
+        gone = sorted(set(was.splitlines()) - set(now.splitlines()))
+        changes.append("the paths git lists as untracked or ignored differ after the run: "
+                       + "; ".join(added[:3] + [f"gone: {g}" for g in gone[:2]]))
+    elif was is None and ignored_before and now is not None \
+            and ignored_digest(now) != ignored_before:
+        changes.append("the paths git lists as untracked or ignored differ after the run")
+    return changes
 
 
 # ------------------------------------------------------------ run lifecycle --
 
 def start(eng_dir: Path, stage: int, *, commit: str, tree_clean: bool, profile: str,
           mode: str, params: dict | None = None, allow: list[str] | None = None,
-          detach: bool = False) -> dict:
-    """Write the envelope before anything runs. Returns it."""
+          detach: bool = False, ignored_before: str | None = None) -> dict:
+    """Write the envelope before anything runs. Returns it. `ignored_before` is the
+    digest of what git listed as untracked or ignored in the checkout at the start,
+    which a detached run compares against when it ends."""
     if profile not in PROFILES:
         raise EvidenceError(f"unknown profile {profile!r}")
     if mode not in MODES:
@@ -187,8 +245,11 @@ def start(eng_dir: Path, stage: int, *, commit: str, tree_clean: bool, profile: 
         "started": _now(),
         "finished": None,
         "finalized": None,
-        "target": {"commit": commit, "tree_clean_before": tree_clean},
+        "target": {"commit": commit, "tree_clean_before": tree_clean,
+                   "ignored_before": ignored_before},
         "tree_clean_after": None,
+        "checkout_changes": None,
+        "work": None,
         "toolchain": toolchain(),
         "profile": profile,
         "mode": mode,
@@ -252,9 +313,31 @@ def record_container(eng_dir: Path, run_id: str, container_id: str) -> dict:
     return meta
 
 
+def work_target_dir(work: dict | None) -> str | None:
+    """The directory inside a run's copy that `target/` named, as the run's record
+    names it: a path from the copy's root, "" for the root itself. None when the
+    record names no such path."""
+    value = work.get("target_dir") if isinstance(work, dict) else None
+    if not isinstance(value, str) or value.startswith("/") or "\x00" in value:
+        return None
+    if value and any(part in ("", ".", "..") for part in value.split("/")):
+        return None
+    return value
+
+
+def record_work(eng_dir: Path, run_id: str, work: dict) -> dict:
+    """Record the disposable copy a run was given (lib/hacvsp/workcopy.py)."""
+    d = run_dir(eng_dir, run_id)
+    meta = read_meta(d)
+    meta["work"] = work
+    write_meta(d, meta)
+    return meta
+
+
 def finalize(eng_dir: Path, run_id: str, *, runner_exit: int | None,
-             tree_clean_after: bool | None) -> dict:
-    """The CLI's last act on a run: record what the container and git reported."""
+             tree_clean_after: bool | None, changes: list | None = None) -> dict:
+    """The CLI's last act on a run: record what the container and git reported.
+    `changes` says what differed in the client checkout, when something did."""
     d = run_dir(eng_dir, run_id)
     meta = read_meta(d)
     if meta.get("status") != "completed":
@@ -263,6 +346,7 @@ def finalize(eng_dir: Path, run_id: str, *, runner_exit: int | None,
         meta["finished"] = meta.get("finished") or _now()
     meta["runner_exit"] = runner_exit
     meta["tree_clean_after"] = tree_clean_after
+    meta["checkout_changes"] = list(changes or [])
     meta["container_running"] = False
     meta["finalized"] = _now()
     write_meta(d, meta)
@@ -304,10 +388,13 @@ def refresh(eng_dir: Path, run_id: str) -> dict:
             write_meta(d, meta)
         return meta
     try:
-        clean = target_state(eng_dir)["clean"]
+        after = target_state(eng_dir)
     except EvidenceError:
-        clean = False
-    return finalize(eng_dir, run_id, runner_exit=state["exit_code"], tree_clean_after=clean)
+        after = None
+    changes = checkout_changes(None, after,
+                               ignored_before=(meta.get("target") or {}).get("ignored_before"))
+    return finalize(eng_dir, run_id, runner_exit=state["exit_code"],
+                    tree_clean_after=not changes, changes=changes)
 
 
 # ------------------------------------------------------------ reading side --
@@ -484,12 +571,14 @@ def import_legacy(eng_dir: Path, stage: int) -> dict:
     if not COMMIT_RE.match(str(commit or "")):
         raise EvidenceError(f"engagement.json has invalid commit: {commit!r}")
     try:
-        clean = target_state(eng_dir)["clean"]
+        state = target_state(eng_dir)
     except EvidenceError:
-        clean = False
+        state = None
+    clean = bool(state and state["clean"])
 
     meta = start(eng_dir, stage, commit=commit, tree_clean=clean,
-                 profile="audit", mode="enforce", allow=["import-legacy"])
+                 profile="audit", mode="enforce", allow=["import-legacy"],
+                 ignored_before=ignored_digest(state["ignored"]) if state and "ignored" in state else None)
     d = run_dir(eng_dir, meta["run_id"])
     mark_running(d)
     (d / TOOLS).write_text(json.dumps({
@@ -504,5 +593,9 @@ def import_legacy(eng_dir: Path, stage: int) -> dict:
             shutil.copytree(item, dst)
         elif item.is_file():
             shutil.copy2(item, dst)
-    seal(d)
+    sealed = seal(d)
+    # No tool ran, so there is no work copy. The record says so by its method.
+    record_work(eng_dir, meta["run_id"], {
+        "run_id": meta["run_id"], "path": None, "commit": commit, "method": "import-legacy",
+        "files": len(sealed["artifacts"]), "submodules": [], "foundry_toml": None})
     return finalize(eng_dir, meta["run_id"], runner_exit=0, tree_clean_after=clean)
