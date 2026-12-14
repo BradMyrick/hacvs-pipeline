@@ -195,4 +195,4 @@ def verify_concordance() -> list[str]:
 
 
 def SPEC_VERSION_MARKER() -> str:
-    return "v0.1.0"
+    return "v0.2.0"

@@ -58,8 +58,8 @@ MYTHRIL_ASKED_11 = ["myth", "analyze", SOURCE_11, "--solv", "0.8.38", "-o", "jso
 def stage11_files() -> dict:
     return {
         "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
-        f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-all.in.json"),
-        f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-all.json"),
+        f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.in.json"),
+        f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.json"),
         "hevm-report.txt": fixture_text("hevm-0.58.0", "holds-only.txt"),
         "hevm-command.json": list(HEVM_ASKED_11),
         f"mythril/{SOURCE_11}.json": fixture_text("mythril-0.24.8", "clean-probe.json"),

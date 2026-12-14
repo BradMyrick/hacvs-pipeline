@@ -125,7 +125,7 @@ def stage14_spec() -> tuple[str, list[str], list[str]]:
     req = spec.stage_by_order(14).get("requirements")
     if not isinstance(req, dict):
         raise ev.EvidenceError("SPEC.json stage 14 has no requirements object")
-    sa = req.get("security_assurance_manifest")
+    sa = req.get("report") if isinstance(req.get("report"), dict) else req.get("security_assurance_manifest")
     bundle_list = req.get("published_bundle")
     if not isinstance(sa, dict) or not isinstance(sa.get("file"), str) or not sa["file"].strip():
         raise ev.EvidenceError("SPEC.json stage 14 names no report file")

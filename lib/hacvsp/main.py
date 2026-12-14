@@ -19,7 +19,7 @@ Commands:
   verify                           the spec audits the pipeline (SPEC.json concordance)
   brand                            the retired words, and where they still are
   gates                            emit derived gates.json
-  report --engagement SLUG         render SECURITY_ASSURANCE.md draft from ledger
+  report --engagement SLUG         render AUDIT_REPORT.md draft from ledger
   list                             list engagements
 """
 from __future__ import annotations
@@ -403,7 +403,7 @@ def main(argv=None) -> None:
     sp.add_argument("--engagement", required=True)
     sp.set_defaults(fn=cmd_logs)
 
-    sp = sub.add_parser("report", help="render SECURITY_ASSURANCE.md draft")
+    sp = sub.add_parser("report", help="render AUDIT_REPORT.md draft")
     sp.add_argument("--engagement", required=True)
     sp.set_defaults(fn=cmd_report)
 

@@ -294,19 +294,17 @@ class Stage11(support.FixtureCase):
         self.assertEqual(gate.smt_target(), (smt[smt.index("--model-checker-engine") + 1],
                                              smt[smt.index("--model-checker-targets") + 1].split(","),
                                              int(smt[smt.index("--model-checker-timeout") + 1])))
-        self.assertEqual(gate.smt_target(), ("all", ["assert", "underflow", "overflow", "divByZero",
-                                                     "balance"], 120000))
+        self.assertEqual(gate.smt_target(), ("chc", ["assert"], 120000))
         self.assertEqual(gate.mythril_target(), (600, 30000, "bfs"))
 
     # ---- SMTChecker ----
 
     def test_a_violation_is_no_go_and_names_file_line_and_kind(self):
-        files = self.probes(**smt(SMT, "smtprobe-all.json", "smtprobe-all"))
+        files = self.probes(**smt(SMT, "smtprobe-chc-assert.json", "smtprobe-chc-assert"))
         verdict = self.verdict(files, tools=[tool(f"solc {SMT}")])
         self.assertEqual(verdict.decision(), "NO_GO")
         said = self.check(verdict, "smt.violations").detail
         self.assertIn(f"{SMT}:15 CHC: Assertion violation", said)
-        self.assertIn(f"{SMT}:19 CHC: Overflow", said)
 
     def test_with_no_solver_it_is_no_go_though_the_output_is_clean(self):
         files = self.probes(**smt(SMT, "smtprobe-nosolver.json", "smtprobe-chc"))
@@ -333,20 +331,20 @@ class Stage11(support.FixtureCase):
         self.assertIn(f"smt:{CLEAN}.about", failed_ids(verdict))
 
     def test_an_engine_other_than_the_one_spec_asks_for_is_no_go(self):
-        files = self.probes(**smt(CLEAN, "cleanprobe-all.json", "smtprobe-chc"))
+        files = self.probes(**smt(CLEAN, "cleanprobe-all.json", "cleanprobe-all"))
         verdict = self.verdict(files, tools=[tool(f"solc {CLEAN}")])
         self.assertIn(f"smt:{CLEAN}.asked", failed_ids(verdict))
-        self.assertIn("engine is 'chc', and SPEC asks for 'all'", self.check(verdict, f"smt:{CLEAN}.asked").detail)
+        self.assertIn("engine is 'all', and SPEC asks for 'chc'", self.check(verdict, f"smt:{CLEAN}.asked").detail)
 
     def test_a_shorter_solver_timeout_than_spec_s_is_no_go(self):
-        files = self.probes(**smt(CLEAN, "cleanprobe-all.json", "cleanprobe-all"))
+        files = self.probes(**smt(CLEAN, "cleanprobe-chc-assert.json", "cleanprobe-chc-assert"))
         files[f"smt/{CLEAN}.in.json"] = files[f"smt/{CLEAN}.in.json"].replace('"timeout": 120000', '"timeout": 1200')
         verdict = self.verdict(files, tools=[tool(f"solc {CLEAN}")])
         self.assertIn("solver timeout is 1200 ms, and SPEC asks for at least 120000",
                       self.check(verdict, f"smt:{CLEAN}.asked").detail)
 
     def test_a_run_killed_by_its_bound_is_no_go_and_names_the_file(self):
-        files = self.probes(**smt(SMT, "smtprobe-all.json", "smtprobe-all"))
+        files = self.probes(**smt(SMT, "smtprobe-chc-assert.json", "smtprobe-chc-assert"))
         verdict = self.verdict(files, tools=[tool(f"solc {SMT}", exit=124)])
         self.assertEqual(verdict.decision(), "NO_GO")
         self.assertIn(f"{SMT}: solc was killed with exit 124",
@@ -354,7 +352,7 @@ class Stage11(support.FixtureCase):
 
     def test_a_killed_run_is_failed_even_with_an_exception(self):
         """A run that did not finish counts as failed, and nothing excuses it."""
-        files = self.probes(**smt(SMT, "smtprobe-all.json", "smtprobe-all"))
+        files = self.probes(**smt(SMT, "smtprobe-chc-assert.json", "smtprobe-chc-assert"))
         entry = {"tool": "solc-smtchecker", "finding_id": "analysis-error", "file": SMT,
                  "kind": "analysis", "justification": "the file imports a library the checker "
                  "cannot get through", "reviewer": "the auditor", "commit": support.COMMIT}
@@ -364,14 +362,26 @@ class Stage11(support.FixtureCase):
         self.assertNotIn("exceptions.ratified", failed_ids(verdict))
 
     def test_a_tolerated_solc_run_is_not_evidence(self):
-        files = self.probes(**smt(CLEAN, "cleanprobe-all.json", "cleanprobe-all"))
+        files = self.probes(**smt(CLEAN, "cleanprobe-chc-assert.json", "cleanprobe-chc-assert"))
         verdict = self.verdict(files, tools=[tool(f"solc {CLEAN}", tolerated=True, reason="timed out")])
         self.assertIn(f"smt:{CLEAN}.exit", failed_ids(verdict))
 
-    def test_a_checker_that_evaluated_nothing_is_no_go(self):
+    def test_a_checker_that_evaluated_nothing_with_no_clean_files_is_no_go(self):
         files = self.probes(**smt(MYTH, "mythprobe-none.json", "mythprobe-none"))
         verdict = self.verdict(files, tools=[tool(f"solc {MYTH}")])
         self.assertIn("smt.evaluated", failed_ids(verdict))
+
+    def test_a_repo_with_no_assert_passes_smt_evaluated_as_none_to_check(self):
+        """Q12: under chc + assert targets, a file with no assert compiles cleanly with z3
+        and passes smt.evaluated as 'none to check'."""
+        files = {
+            **clean_run(),
+            f"smt/{CLEAN}.in.json": solc_text("mythprobe-chc-assert.in.json").replace(MYTH, CLEAN),
+            f"smt/{CLEAN}.out.json": solc_text("mythprobe-chc-assert.json").replace(MYTH, CLEAN),
+        }
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertIn("none to check", self.check(verdict, "smt.evaluated").detail)
 
     def test_a_source_with_no_sealed_run_is_no_go(self):
         verdict = self.verdict(self.probes(), tools=[])
@@ -588,14 +598,14 @@ class Stage11(support.FixtureCase):
                                            file=SMT, line_range="15"))
 
     def test_a_loose_suppression_names_nothing(self):
-        files = self.probes(**smt(SMT, "smtprobe-all.json", "smtprobe-all"))
-        loose = {"tool": "solc-smtchecker", "finding_id": "CHC: Overflow (resulting value larger than 2**256 - 1)",
-                 "file": SMT, "line_range": "15", "justification": "x", "reviewer": "y",
+        files = self.probes(**smt(SMT, "smtprobe-chc-assert.json", "smtprobe-chc-assert"))
+        loose = {"tool": "solc-smtchecker", "finding_id": "CHC: Assertion violation happens here.",
+                 "file": SMT, "line_range": "19", "justification": "x", "reviewer": "y",
                  "commit": support.COMMIT}
         verdict = self.verdict(files, tools=[tool(f"solc {SMT}")],
                                **{"governance/suppressions.json": [loose]})
         said = self.check(verdict, "smt.violations").detail
-        self.assertIn(f"{SMT}:19 CHC: Overflow", said)
+        self.assertIn(f"{SMT}:15 CHC: Assertion violation", said)
 
 
 if __name__ == "__main__":

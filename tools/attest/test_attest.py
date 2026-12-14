@@ -21,7 +21,7 @@ def make_engagement(td: Path) -> Path:
     meta = {
         "name": "demo",
         "target": {"repo": "https://example.invalid/repo", "commit": "a" * 40},
-        "spec_version": "v0.1.0",
+        "spec_version": "v0.2.0",
         "applicability": {},
     }
     (eng / "engagement.json").write_text(json.dumps(meta))

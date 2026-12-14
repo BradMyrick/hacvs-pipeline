@@ -208,7 +208,7 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -
     if asked is None:
         return
     engine, targets, timeout = asked
-    evaluated, violations, imported, unfinished = 0, [], [], []
+    evaluated, checked_files, violations, imported, unfinished = 0, 0, [], [], []
     for file in files:
         id = f"smt:{file}"
         in_path, out_path = f"{SMT_DIR}{file}.in.json", f"{SMT_DIR}{file}.out.json"
@@ -242,11 +242,18 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -
         elif file not in result["sources"]:
             c.add(f"{id}.about", False, f"the output is about {result['sources']}, not {file}")
         elif not wrong:
+            checked_files += 1
             evaluated += result["proved_safe"] + len(result["violations"])
             violations += [v for v in result["violations"] if v["file"] == file]
             imported += [v for v in result["violations"] if v["file"] != file]
-    c.add("smt.evaluated", evaluated > 0,
-          f"the SMTChecker evaluated no verification condition in the {len(files)} file(s) it was given")
+    if evaluated == 0 and targets == ["assert"] and checked_files == len(files) and files:
+        # Q12 (confirmed 2026-12-13): under assert-only targets, a repository with no
+        # assert statements compiles cleanly with z3 and passes as "none to check".
+        c.add("smt.evaluated", True,
+              passed=f"no assert statements in the {len(files)} protocol file(s) checked; none to check")
+    else:
+        c.add("smt.evaluated", evaluated > 0,
+              f"the SMTChecker evaluated no verification condition in the {len(files)} file(s) it was given")
     uncovered = [v for v in violations if not (ratified and any(
         governance.covers(e, tool=SMT_TOOL, finding_id=f"{v['engine']}: {v['what']}",
                           file=v["file"], line_range=str(v["line"])) for e in entries))]

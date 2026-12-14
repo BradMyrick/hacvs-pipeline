@@ -208,20 +208,20 @@ def review_edit_page(slug: str, doc: str, content: str, warning: str = "") -> by
 
 def bundle_page(slug: str) -> bytes:
     edir = spec.REPO_ROOT / "engagements" / slug
-    sa = edir / "SECURITY_ASSURANCE.md"
+    report_path = edir / "AUDIT_REPORT.md"
     body = ""
-    if sa.exists():
-        text = sa.read_text()
+    if report_path.exists():
+        text = report_path.read_text()
         body = f'<pre style="white-space:pre-wrap">{esc(text[:8000])}</pre>'
     else:
-        body = "<p class='dim'>SECURITY_ASSURANCE.md is rendered by stage 14: not yet present.</p>"
+        body = "<p class='dim'>AUDIT_REPORT.md is rendered by stage 14: not yet present.</p>"
     spec_list = "".join(
-        f"<li>{'✅' if (edir / f).exists() else '⬜'} <code>{f}</code></li>"
-        for f in ["SECURITY_ASSURANCE.md", "artifacts/sbom.cyclonedx.json",
+        f"<li>{'[x]' if (edir / f).exists() else '[ ]'} <code>{f}</code></li>"
+        for f in ["AUDIT_REPORT.md", "artifacts/sbom.cyclonedx.json",
                   "artifacts/ACCESS_CONTROL_MATRIX.json", "artifacts/EVENT_EMISSION_AUDIT.json",
                   "artifacts/kontrol-proofs.json", "artifacts/mutation-report.json",
                   "artifacts/mythril-results.json", "artifacts/provenance.intoto.jsonl",
                   "signatures/bundle-attestation.sig"])
     return base(f"{slug} bundle", f"""
-<h1>📦 Published bundle: {esc(slug)}</h1><h2>Spec bundle checklist</h2><ul>{spec_list}</ul>
-<h2>SECURITY_ASSURANCE.md</h2>{body}""")
+<h1>Published bundle: {esc(slug)}</h1><h2>Spec bundle checklist</h2><ul>{spec_list}</ul>
+<h2>AUDIT_REPORT.md</h2>{body}""")

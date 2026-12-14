@@ -1,5 +1,5 @@
 {
-  "version": "v0.1.0",
+  "version": "v0.2.0",
   "gates": [
     {
       "order": 1,
@@ -30,7 +30,7 @@
       "stage": "spec_linting_and_static_analysis",
       "cadence": "pr_commit_tier",
       "decision": "GO_NO_GO",
-      "criteria": "Zero unsuppressed static warnings; 100% of suppression entries cryptographically signed and structurally valid.",
+      "criteria": "Zero unsuppressed critical/high/medium static warnings; every suppression entry valid and ratified by a wallet signature the gate verifies.",
       "artifacts_expected": []
     },
     {
@@ -99,7 +99,7 @@
       "stage": "symbolic_execution_and_bounded_model_checking",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "All bounded paths proven safe; zero unmitigated bytecode vulnerabilities reported by Mythril/hevm.",
+      "criteria": "hevm checked every property in the proof corpus and found no counterexample; SMTChecker ran and reported none; Mythril reported no unsuppressed issue.",
       "artifacts_expected": []
     },
     {
@@ -118,7 +118,7 @@
       "stage": "expert_threat_model_and_frontier_review",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "Signed cryptographic approval by Principal Security Engineer certifying threat model coverage, invariant completeness, and suppression justifications.",
+      "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification.",
       "artifacts_expected": []
     },
     {
@@ -126,7 +126,7 @@
       "stage": "cryptographic_attestation_and_proof_packaging",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "All signed attestations, verifiable build hashes, active suppression tables, and execution logs committed to public repository root.",
+      "criteria": "Manifest digests recomputed from disk, HacsvpBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present.",
       "artifacts_expected": []
     }
   ]
