@@ -194,6 +194,14 @@ def fully_covered_lcov() -> str:
     return "\n".join(out) + "\n"
 
 
+def scribble_annotations(found: list[dict] | None = None) -> dict:
+    """scribble-annotations.json as stages/03-static-analysis/annotations.py writes it:
+    the lines that hold `#if_succeeds`, and the count and the files derived from them."""
+    found = found or []
+    return {"source_dir": "src", "annotations": len(found),
+            "files": sorted({a["file"] for a in found}), "found": found}
+
+
 def solhint_directives(files: list[str], directives: list[dict] | None = None) -> dict:
     """solhint-directives.json as solhint_copy.py writes it. `files` are relative to
     `src/`, matching solhint_copy.py's schema."""
@@ -331,10 +339,12 @@ FIXTURES = {
             "slither-report.json": fixture_text("slither-0.11.6", "clean.json"),
             "solhint-report.json": fixture_text("solhint-6.2.5", "clean.json"),
             "solhint-directives.json": solhint_directives(["CleanProbe.sol"]),
+            "scribble-annotations.json": scribble_annotations(),
             "static-analysis-summary.json": {"totals": {"unsuppressed": {"high": 99}}},
         },
         "optional": ["static-analysis-summary.json"],
-        "parsed": ["slither-report.json", "solhint-report.json", "solhint-directives.json"],
+        "parsed": ["slither-report.json", "solhint-report.json", "solhint-directives.json",
+                   "scribble-annotations.json"],
     },
     4: {
         "run": {

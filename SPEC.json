@@ -47,7 +47,6 @@
       "medusa": "1.5.1",
       "mythril": "0.24.8",
       "kontrol": "runtimeverificationinc/kontrol:ubuntu-jammy-1.0.255 (digest-pinned, docker/pins.env)",
-      "scribble": "0.7.10",
       "gambit": "1.0.6",
       "cosign": "3.1.4",
       "syft": "1.57.0",
@@ -145,13 +144,8 @@
       "order": 3,
       "stage": "spec_linting_and_static_analysis",
       "cadence": "pr_commit_tier",
-      "objective": "Execute static analysis, detect unbounded loops/gas griefing, parse specification annotations, and enforce suppression governance.",
+      "objective": "Execute static analysis, detect unbounded loops/gas griefing, record the #if_succeeds annotations in the sources for the auditor, and enforce suppression governance.",
       "software": [
-        {
-          "name": "Scribble",
-          "runtime": "Node CLI (pinned)",
-          "purpose": "Parse and validate inline specification annotations (invariants, pre/post conditions, ghost variables)."
-        },
         {
           "name": "Slither",
           "runtime": "Python 3.11 (pinned)",
@@ -591,8 +585,7 @@
         "spec_verification": [
           "State transition invariants across all possible inputs and system states, expressed as Foundry tests and proven at the bytecode level",
           "Ghost variable inductive proofs for loop iterations and cross-contract callbacks",
-          "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning.",
-          "Scribble-instrumented invariants from Stage 3 are included in the proof corpus where applicable"
+          "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning."
         ],
         "artifacts_output": [
           "artifacts/kontrol-proofs.json",

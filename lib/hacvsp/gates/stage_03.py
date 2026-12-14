@@ -8,9 +8,15 @@ A finding of critical, high or medium severity blocks unless a specific, valid
 suppression in governance/suppressions.json covers its engine, check id, exact
 file and line range (or function) for the pinned commit, and a verified EIP-712
 ratification covers the governance roots.
+
+scribble-annotations.json lists the lines under src/ that hold `#if_succeeds`.
+Scribble is retired from this stage (plan D62), so each is a property the client
+wrote that nothing in the pipeline ran: the gate keeps the list in the verdict
+and names it for the auditor, without failing the stage on it.
 """
 from __future__ import annotations
 
+import json
 import re
 
 from .. import evidence as ev
@@ -21,6 +27,9 @@ from ..pipetools import load
 SLITHER_REPORT = "slither-report.json"
 SOLHINT_REPORT = "solhint-report.json"
 SOLHINT_DIRECTIVES = "solhint-directives.json"
+ANNOTATIONS = "scribble-annotations.json"
+DIRECTIVE = "#if_succeeds"
+SOURCE_DIR = "src"
 BLOCKING = ("critical", "high", "medium")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -114,6 +123,51 @@ def _validate_directives(data: dict) -> tuple[set[str], list[dict], int]:
     return expected_paths, directives, files_copied
 
 
+def _annotations(c: Collector, run: ev.Run) -> None:
+    """scribble-annotations.json, as the runner's helper writes it (annotations.py):
+    the lines under src/ that hold `#if_succeeds`."""
+    data = c.json(ANNOTATIONS)
+    if data is None or not c.is_dict("annotations.shape", data):
+        return
+
+    def listed():
+        if data.get("source_dir") != SOURCE_DIR:
+            raise ev.EvidenceError(f"it reads {data.get('source_dir')!r}, not {SOURCE_DIR!r}")
+        found, files = data.get("found"), data.get("files")
+        if not isinstance(found, list) or not isinstance(files, list):
+            raise ev.EvidenceError("found and files are not lists")
+        seen = set()
+        for entry in found:
+            where = (entry.get("file"), entry.get("line")) if isinstance(entry, dict) else None
+            if (not isinstance(entry, dict) or not isinstance(entry.get("file"), str)
+                    or not entry["file"].startswith(SOURCE_DIR + "/")
+                    or not _pos_int(entry.get("line"))
+                    or not isinstance(entry.get("text"), str) or DIRECTIVE not in entry["text"]):
+                raise ev.EvidenceError(f"an entry is not a line holding {DIRECTIVE} under "
+                                       f"{SOURCE_DIR}/: {json.dumps(entry, sort_keys=True)[:160]}")
+            if where in seen:
+                raise ev.EvidenceError(f"{where[0]}:{where[1]} is listed twice")
+            seen.add(where)
+        if sorted(set(files)) != sorted({e["file"] for e in found}) or len(set(files)) != len(files):
+            raise ev.EvidenceError("files does not name each file the entries are in, once")
+        return found
+
+    found = c.parse("annotations.recorded", listed)
+    if found is None:
+        return
+    count = data.get("annotations")
+    c.add("annotations.count", type(count) is int and count == len(found),
+          f"annotations says {count!r}, and the list holds {len(found)} line(s)")
+    files = sorted({e["file"] for e in found})
+    c.note("scribble_annotations", {"annotations": len(found), "files": files})
+    if found:
+        sample = ", ".join(f"{e['file']}:{e['line']}" for e in found[:4])
+        c.add("annotations.unchecked", False,
+              f"{len(found)} {DIRECTIVE} annotation(s) in {len(files)} file(s) went unrun: the "
+              f"pipeline checks properties as test_Proof* tests ({sample})",
+              blocking=False)
+
+
 def _format_finding(f: dict) -> str:
     loc = f"{f['file']}:{f['lines']}" if f.get("lines") else (f.get("file") or "?")
     return f"{f['engine']}/{f['check']} ({f['severity']}) at {loc}"
@@ -155,6 +209,8 @@ def evaluate(c: Collector, run: ev.Run) -> None:
         unlisted = sorted({f["file"] for f in solhint_findings if f["file"] not in expected_paths})
         c.add("solhint.files_match", not unlisted,
               f"{SOLHINT_REPORT} names file(s) absent from {SOLHINT_DIRECTIVES}: {', '.join(unlisted[:4])}")
+
+    _annotations(c, run)
 
     entries = governance.load_suppressions(c, run)
     if entries is None:

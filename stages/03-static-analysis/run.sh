@@ -8,26 +8,16 @@ cd "$WORK" || fail "work copy missing"
 note "tool versions"
 slither --version 2>/dev/null | head -1 || fail "slither unavailable"
 solhint --version 2>/dev/null || fail "solhint unavailable"
-scribble --version 2>/dev/null || fail "scribble unavailable"
 
-# --- Scribble: parse inline specification annotations when present
-ANNOTATIONS=$(grep -c "/// #if" -r src 2>/dev/null | awk -F: '{s+=$2} END {print s+0}')
-note "scribble annotation directives in src/: ${ANNOTATIONS}"
-SOL_FILES="$(find src -name '*.sol' 2>/dev/null | tr '\n' ' ')"
-REMAPS="$(grep -vE '^\s*(#|$)' remappings.txt 2>/dev/null | tr '\n' ';' | sed 's/;$//')"
-SCRIBBLE_REMAP_FLAG=()
-[ -n "$REMAPS" ] && SCRIBBLE_REMAP_FLAG=(--path-remapping "$REMAPS")
-if [ "$ANNOTATIONS" -gt 0 ] && [ -n "$SOL_FILES" ]; then
-  SCRIB_TMP="$(mktemp -d /tmp/scribble-out.XXXXXX)"
-  run_tool scribble scribble $SOL_FILES --output-mode flat \
-    --output "$SCRIB_TMP/instrumented.sol" \
-    --instrumentation-metadata-file "$SCRIB_TMP/metadata.json" \
-    "${SCRIBBLE_REMAP_FLAG[@]}" > "$ART/scribble-output.txt" 2>&1 \
-    || { rm -rf "$SCRIB_TMP"; fail "scribble failed to parse annotations: see scribble-output.txt"; }
-  rm -rf "$SCRIB_TMP"
-else
-  printf '0 annotations in src/\n' > "$ART/scribble-output.txt"
-fi
+# --- Scribble annotations. Scribble is retired from this stage (plan D62, 2026-12-14):
+#     its newest release cannot run the pinned compiler, and on an annotated repository
+#     it stopped this runner before Slither and Solhint ran. The `#if_succeeds` lines
+#     under src/ are counted and listed for the auditor: the pipeline checks properties
+#     as test_Proof* tests, and none of these ran.
+note "scribble annotations in src/"
+run_tool scribble-annotations python3 -B "$PIPELINE/stages/03-static-analysis/annotations.py" \
+  "$WORK" src "$ART/scribble-annotations.json" \
+  || fail "could not record the #if_succeeds annotations"
 
 # --- Slither (JSON + SARIF + checklist). Its crytic-compile runs `forge clean`
 #     and `forge build` in the project directory, which is the copy: none of
