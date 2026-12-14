@@ -106,6 +106,61 @@ rotate_dir "{work}"
         for name in rotated:
             self.assertFalse((eng.path("work") / name / "mutants").exists())
 
+    def test_a_suite_is_a_directory_with_a_test_file_in_it(self):
+        """The scaffold ships test/differential/README.md. On 2026-12-14 the Stage 7
+        runner took that directory for a suite, ran forge on no test, and the gate
+        failed the stage."""
+        eng = Engagement(self.root / "suites")
+        repo = eng.path("repo")
+        (repo / "test/differential").mkdir(parents=True)
+        (repo / "test/differential/README.md").write_text("# Differential\n")
+        (repo / "test/fork/deep").mkdir(parents=True)
+        (repo / "test/fork/deep/Fork.t.sol").write_text("contract Fork {}\n")
+        script = f'''
+source "{LIB_SH}"
+cd "{repo}"
+suite_has_tests test/differential && echo "differential yes" || echo "differential no"
+suite_has_tests test/fork && echo "fork yes" || echo "fork no"
+suite_has_tests test/missing && echo "missing yes" || echo "missing no"
+suite_has_tests test/differential/README.md && echo "file yes" || echo "file no"
+'''
+        res = self._run_bash(eng, script)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout.split(),
+                         ["differential", "no", "fork", "yes", "missing", "no", "file", "no"])
+
+    def test_only_remappings_whose_target_exists_are_passed_and_the_rest_are_named(self):
+        """gambit 1.0.6 stops in repair_remapping on a remapping whose target is
+        missing. The scaffold's remappings.txt names libraries a project may not have."""
+        eng = Engagement(self.root / "remappings")
+        repo = eng.path("repo")
+        (repo / "lib/forge-std/src").mkdir(parents=True)
+        (repo / "remappings.txt").write_bytes(
+            b"# a comment, and a line that ends like Windows writes it\r\n"
+            b"\r\n"
+            b"forge-std/=lib/forge-std/src/\r\n"
+            b"@openzeppelin/=lib/openzeppelin-contracts/\n"
+            b"  solady/=lib/solady/src/\n"
+            b"ctx:solady/=lib/solady/src/")
+        script = f'''
+source "{LIB_SH}"
+cd "{repo}"
+remappings_for remappings.txt
+echo "--- a project with no remappings.txt ---"
+remappings_for no-such-file.txt
+echo "exit $?"
+'''
+        res = self._run_bash(eng, script)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stdout,
+                         "forge-std/=lib/forge-std/src/\n--- a project with no remappings.txt ---\nexit 0\n")
+        said = res.stderr
+        self.assertIn("remapping left out, its target is not in the checkout: "
+                      "@openzeppelin/=lib/openzeppelin-contracts/", said)
+        self.assertIn("remapping left out, its target is not in the checkout:   solady/=lib/solady/src/", said)
+        self.assertIn("remapping left out, its target is not in the checkout: ctx:solady/=lib/solady/src/", said)
+        self.assertEqual(said.count("remapping left out"), 3)
+
 
 class DockerRunStage(support.FixtureCase):
     def test_foreground_and_detached_pass_run_env_and_record_container_id(self):
@@ -182,6 +237,21 @@ class AllRunnersContract(support.FixtureCase):
                 for forbidden in ("ssh-keygen", "cosign", "HACVSP_ALLOW_STRUCTURAL_SIGNOFF",
                                   "HACVSP_ALLOW_UNSIGNED"):
                     self.assertNotIn(forbidden, src, f"{runner} still contains {forbidden}")
+
+    def test_the_runners_use_the_shared_helpers_the_first_run_found_missing(self):
+        """2026-12-14: Stage 7 took a README-only directory for a suite, Stage 9 handed
+        gambit a remapping to a library that was not there, and Stage 2 read a source
+        path out of an artifact file name that has none."""
+        stage07 = (ROOT / "stages" / "07-unit-diff-fork" / "run.sh").read_text()
+        self.assertIn("suite_has_tests test/differential", stage07)
+        self.assertIn("suite_has_tests test/fork", stage07)
+        self.assertNotIn("compgen -G", stage07)
+        stage09 = (ROOT / "stages" / "09-mutation" / "run.sh").read_text()
+        self.assertIn('remappings_for "$TARGET/remappings.txt"', stage09)
+        self.assertNotIn("--solc_remappings \"$rm\"", stage09)
+        stage02 = (ROOT / "stages" / "02-deterministic-build" / "run.sh").read_text()
+        self.assertIn("/measure_build.py", stage02)
+        self.assertNotIn("on_chain", stage02, "the runner script must not decide what is on-chain")
 
     def test_stage_13_runner_seals_a_real_run_that_stage_13_gate_evaluates(self):
         from test_gates import evaluate_fixture, stage13_eng

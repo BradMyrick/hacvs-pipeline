@@ -24,13 +24,15 @@ run_tool forge-baseline bash -c 'forge test --no-match-path "test/invariant/*" -
   _ "$ART/baseline-results.ndjson" "$ART/baseline-stderr.txt" \
   || fail "baseline test suite failed; mutation run aborted"
 
-# --- Generate mutants per file via gambit CLI (rotating previous dir by timestamp)
+# --- Generate mutants per file via gambit CLI (rotating previous dir by timestamp).
+# Only remappings whose target is in the checkout are passed: gambit 1.0.6 stops
+# on a missing target, and remappings.txt often names optional libraries.
 note "generating mutants (gambit mutate, per-file CLI)"
 TARGET_REAL="$(readlink -f "$TARGET")"
 REMAPS_CLI=()
 while IFS= read -r rm_line; do
   [ -n "$rm_line" ] && REMAPS_CLI+=(--solc_remappings "$rm_line")
-done < <(grep -vE '^\s*(#|$)' "$TARGET/remappings.txt" 2>/dev/null || true)
+done < <(remappings_for "$TARGET/remappings.txt")
 
 rotate_dir "$WORK/mutants"
 rotate_dir "$WORK/per-file"

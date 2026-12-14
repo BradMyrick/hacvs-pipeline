@@ -132,3 +132,31 @@ rotate_dir() {
   done
   mv "$target" "$dest"
 }
+
+suite_has_tests() {
+  # Whether a test suite directory holds at least one forge test file (*.t.sol).
+  # A directory that holds only a README holds no suite: the scaffold ships
+  # test/differential/README.md, and on 2026-12-14 the Stage 7 runner took it for one.
+  local dir="$1"
+  [ -d "$dir" ] || return 1
+  [ -n "$(find "$dir" -type f -name '*.t.sol' -print -quit 2>/dev/null)" ]
+}
+
+remappings_for() {
+  # The remappings of a project whose target directory exists, one per line.
+  # gambit 1.0.6 stops in repair_remapping on a remapping whose target is missing,
+  # and a remappings.txt often names optional libraries. Each remapping left out
+  # is named on stderr, so that the log says what the tools were not given.
+  local file="$1" line target
+  [ -f "$file" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line%$'\r'}"
+    [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+    target="${line##*=}"
+    if [ -d "$target" ]; then
+      printf '%s\n' "$line"
+    else
+      echo "[stage-${STAGE_NUM}] remapping left out, its target is not in the checkout: $line" >&2
+    fi
+  done < "$file"
+}

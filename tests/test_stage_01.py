@@ -1,22 +1,30 @@
 """Stage 1. Each case passed the old gate, which read a summary the runner wrote
 and never opened a tool report. The reproduction is LEGACY in test_gates.py."""
 import copy
+import json
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import support
+from hacvsp import spec
 from support import evaluate
 from test_gates import FIXTURES, SHA
 
 STAGE = 1
+TRIVY = Path(__file__).resolve().parent / "fixtures" / "trivy-0.76.2"
 LOCKED_NPM = {"npm": True, "npm_dependencies": 3, "cargo": False, "submodules": 0,
               "lockfiles": ["package-lock.json"], "dependency_roots": True}
 CARGO = {"npm": False, "npm_dependencies": 0, "cargo": True, "submodules": 0,
          "lockfiles": ["Cargo.lock"], "dependency_roots": True}
 
 
-def trivy(*vulns):
-    return {"SchemaVersion": 2, "ArtifactName": "dir:.", "Results": [
-        {"Target": "package-lock.json", "Vulnerabilities": list(vulns)}]}
+def trivy(*vulns, version=None, **top):
+    """A report in the shape trivy 0.76.2 writes with findings (tests/fixtures/trivy-0.76.2)."""
+    return {"SchemaVersion": 2, "ArtifactName": "sbom.cyclonedx.json", "ArtifactType": "cyclonedx",
+            "Trivy": {"Version": version or spec.load_pins()["TRIVY_VERSION"]},
+            "Results": [{"Target": "package-lock.json", "Class": "lang-pkgs", "Type": "npm",
+                         "Vulnerabilities": list(vulns)}], **top}
 
 
 def cve(vid, severity):
@@ -149,6 +157,71 @@ class Stage1(support.FixtureCase):
 
     def test_a_checksum_line_survives_a_good_fixture(self):
         self.assertIn(SHA, FIXTURES[STAGE]["run"]["dependency-checksums.sha256"])
+
+    # ---- the report as trivy 0.76.2 writes it (tests/fixtures/trivy-0.76.2) ----
+
+    def captured(self, name):
+        return json.loads((TRIVY / name).read_text())
+
+    def failing(self, report):
+        files = self.files(**{"trivy-results.json": report})
+        eng, run_id = self.build(STAGE, files)
+        verdict = evaluate(eng, STAGE, run_id)
+        self.assertEqual(verdict.decision(), "NO_GO", verdict.failures)
+        self.assertIn("cve.unreviewed", {c.id for c in verdict.checks if not c.ok})
+        return verdict
+
+    def test_the_capture_is_of_the_trivy_that_is_pinned(self):
+        self.assertEqual((TRIVY / "version.txt").read_text().strip(),
+                         "Version: " + spec.load_pins()["TRIVY_VERSION"])
+
+    def test_a_clean_repository_has_no_results_key_and_is_go(self):
+        """trivy leaves `Results` out when it finds nothing. The first end-to-end run,
+        2026-12-14, was NO_GO on a clean repository because this gate asked for the key."""
+        clean = self.captured("empty.json")
+        self.assertNotIn("Results", clean)
+        eng, run_id = self.build(STAGE, self.files(**{"trivy-results.json": clean}))
+        verdict = evaluate(eng, STAGE, run_id)
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        read = {c.id: c.detail for c in verdict.checks if c.ok}
+        self.assertEqual(read["cve.unreviewed"], "unreviewed CVEs: {} of 0 reported by trivy")
+
+    def test_the_real_report_with_findings_is_no_go_and_names_them(self):
+        report = self.captured("six-in-lodash.json")
+        found = [v for r in report["Results"] for v in r["Vulnerabilities"]]
+        self.assertEqual(len(found), 6)
+        verdict = self.failing(report)
+        said = " ".join(verdict.failures)
+        self.assertIn("'high': 4", said)
+        self.assertIn("'medium': 2", said)
+        self.assertIn("CVE-2020-8203", said)
+        self.assertIn("lodash", said)
+
+    def test_an_object_that_is_not_a_trivy_report_is_no_go(self):
+        """A report is known by what trivy always writes, not by `Results` being there."""
+        real = self.captured("six-in-lodash.json")
+        without_results = self.captured("empty.json")
+        for label, report in (
+                ("an empty object", {}),
+                ("a list", []),
+                ("text", "no vulnerabilities"),
+                ("no SchemaVersion", {k: v for k, v in without_results.items() if k != "SchemaVersion"}),
+                ("SchemaVersion 1", dict(without_results, SchemaVersion=1)),
+                ("no ArtifactType", {k: v for k, v in without_results.items() if k != "ArtifactType"}),
+                ("no Trivy", {k: v for k, v in without_results.items() if k != "Trivy"}),
+                ("another trivy", trivy(version="0.75.0")),
+                ("Results is an object", dict(without_results, Results={})),
+                ("Results holds a non-object", dict(without_results, Results=[{"Target": "x"}, "y"])),
+                ("a real report by another trivy", dict(real, Trivy={"Version": "0.99.0"})),
+        ):
+            with self.subTest(report=label):
+                self.failing(report)
+
+    def test_a_report_by_the_pinned_trivy_passes_only_its_version_line_alone(self):
+        """The version is read from pins.env, so a pin change fails every old report."""
+        with mock.patch.object(spec, "load_pins",
+                               return_value=dict(spec.load_pins(), TRIVY_VERSION="0.77.0")):
+            self.failing(self.captured("empty.json"))
 
 
 if __name__ == "__main__":

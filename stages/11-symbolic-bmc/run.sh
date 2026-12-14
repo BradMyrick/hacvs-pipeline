@@ -23,7 +23,7 @@ run_tool z3 z3 --version > "$ART/z3-version.txt" 2>&1 || fail "z3 solver unavail
 PYTHONPATH="$PIPELINE/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
   "$ENG" "$ART" "$TARGET" "$TOOLS_LOG" <<'PY' || fail "stage 11 analysis orchestration failed"
 import json, pathlib, subprocess, sys, time
-from hacvsp import engagement as eng_mod, evidence as ev, solast
+from hacvsp import engagement as eng_mod, evidence as ev, mythril as mythril_mod, solast
 from hacvsp.gates import stage_07, stage_11
 
 eng_dir, art, target, tools_log = (
@@ -31,9 +31,18 @@ eng_dir, art, target, tools_log = (
     pathlib.Path(sys.argv[3]), pathlib.Path(sys.argv[4]),
 )
 
-def log_tool(name: str, exit_code: int, seconds: float) -> None:
+def log_tool(name: str, exit_code: int, seconds: float, stdout: str = "") -> None:
+    # myth exits 1 when its report holds an issue. That is the finding, so it is
+    # recorded as tolerated with the words the gate accepts; the gate reads the report.
+    tolerated, reason = False, ""
+    if name.startswith("mythril ") and exit_code == 1:
+        try:
+            tolerated = bool(mythril_mod.parse_report(stdout)["issues"])
+        except ev.EvidenceError:
+            tolerated = False
+        reason = stage_11.MYTHRIL_ISSUES_EXIT if tolerated else ""
     rec = {"name": name, "exit": exit_code, "seconds": round(seconds, 3),
-           "tolerated": False, "reason": ""}
+           "tolerated": tolerated, "reason": reason}
     with open(tools_log, "a") as fh:
         fh.write(json.dumps(rec, sort_keys=True) + "\n")
 
@@ -126,7 +135,7 @@ for src in protocol_sources:
         rc, stdout = res.returncode, res.stdout
     except subprocess.TimeoutExpired:
         rc, stdout = 124, ""
-    log_tool(f"mythril {src}", rc, time.monotonic() - t0)
+    log_tool(f"mythril {src}", rc, time.monotonic() - t0, stdout)
     rep_file.write_text(stdout)
 
 # Consolidated mythril-results.json for bundle publication (Stage 11 gate reads per-file mythril/<src>.json)

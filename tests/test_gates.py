@@ -288,7 +288,9 @@ FIXTURES = {
         "run": {
             "sbom.cyclonedx.json": {"bomFormat": "CycloneDX", "specVersion": "1.5",
                                     "version": 1, "components": []},
-            "trivy-results.json": {"SchemaVersion": 2, "ArtifactName": "dir:.", "Results": []},
+            # Real: trivy 0.76.2 on a bill of materials with no components. It has no
+            # Results key at all.
+            "trivy-results.json": json.loads(fixture_text("trivy-0.76.2", "empty.json")),
             "submodule-status.txt": "",
             "manifests.json": dict(NO_DEPENDENCIES, dependency_roots=True,
                                    lockfiles=["foundry.toml"]),
@@ -299,8 +301,16 @@ FIXTURES = {
     2: {
         "run": {
             "bytecode-sizes.json": {"contracts": [
-                {"name": "Vault", "artifact": "out-a/src/Vault.sol/Vault.json",
-                 "on_chain": True, "runtime_bytes": 1200, "initcode_bytes": 900}]},
+                # As measure_build.py writes it for the build-info sealed below: forge 1.9.0
+                # names the artifact by the source file's name alone, so the entry carries
+                # the source path. One entry for each contract the build-info holds under src/.
+                {"name": "Counter", "artifact": "out-a/Counter.sol/Counter.json",
+                 "source": "src/Counter.sol", "on_chain": True,
+                 "runtime_bytes": 1200, "initcode_bytes": 900},
+                {"name": "IRegistry", "artifact": "out-a/Counter.sol/IRegistry.json",
+                 "source": "src/Counter.sol", "on_chain": True, "runtime_bytes": 0, "initcode_bytes": 0},
+                {"name": "MathLib", "artifact": "out-a/Counter.sol/MathLib.json",
+                 "source": "src/Counter.sol", "on_chain": True, "runtime_bytes": 0, "initcode_bytes": 0}]},
             "builds.json": {"builds": {"out-a": {"files": 5, "contracts": 1},
                                        "out-b": {"files": 5, "contracts": 1}}, "identical": True},
             "reproducibility.diff": "",
@@ -545,7 +555,7 @@ class GateFixtures(support.FixtureCase):
         """A field the gate reads must be there. None of its defaults may stand in."""
         shapes = [
             (1, "manifests.json", ("submodules",)),
-            (1, "trivy-results.json", ("Results",)),
+            (1, "trivy-results.json", ("Trivy",)),
             (2, "builds.json", ("builds", "out-b")),
             (2, "bytecode-sizes.json", ("contracts",)),
             (4, "EVENT_EMISSION_AUDIT.json", ("missing_events",)),

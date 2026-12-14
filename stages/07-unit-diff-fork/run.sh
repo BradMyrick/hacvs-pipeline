@@ -15,9 +15,11 @@ run_tool_tolerate forge-unit "unit test results judged by stage 7 gate" \
   || note "forge unit test exited non-zero (gate evaluates unit-results.ndjson)"
 forge test -vvv --gas-report --summary > "$ART/unit-results.txt" 2>&1 || true
 
-# --- Differential suite
+# --- Differential suite. A suite is a directory with a test file in it: the
+# scaffold ships test/differential/README.md, and running forge on no test is
+# not evidence of one.
 HAS_DIFF=false
-if compgen -G "test/differential/*" > /dev/null; then
+if suite_has_tests test/differential; then
   HAS_DIFF=true
   note "differential suite"
   run_tool_tolerate forge-differential "differential results judged by stage 7 gate" \
@@ -28,7 +30,7 @@ fi
 
 # --- Fork suite (mainnet fork via RPC)
 HAS_FORK=false
-if compgen -G "test/fork/*" > /dev/null; then
+if suite_has_tests test/fork; then
   if [ -n "${HACVSP_FORK_RPC:-}" ]; then
     HAS_FORK=true
     note "fork suite (via HACVSP_FORK_RPC)"
