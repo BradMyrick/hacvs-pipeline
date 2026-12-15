@@ -8,11 +8,6 @@ name: hacvsp
 x-stage-common: &stage-common
   image: ${TOOLS_IMAGE}
   working_dir: /engagement
-  # Explicit DNS: hosts running Tailscale/MagicDNS hand containers resolvers
-  # that never answer from the docker bridge (total resolution failure).
-  dns:
-    - 1.1.1.1
-    - 9.9.9.9
   # The engagement is not mounted here. lib/hacvsp/docker.py mounts it per run:
   # read-only, with the run's own directory read-write, the run's disposable copy
   # of the checkout as /work and the checkout itself as /target, read-only.
@@ -28,11 +23,25 @@ x-stage-common: &stage-common
     - HACVSP_MUTATION_LIMIT
     - HACVSP_INV_RUNS
     - HACVSP_INV_DEPTH
-    - HACVSP_FORK_RPC
     - KPROFILE_TELEMETRY_DISABLED
-  env_file:
-    - path: ${ENGAGEMENT_DIR:-./engagements/_template}/.env
-      required: false
+
+# Explicit DNS: hosts running Tailscale/MagicDNS hand containers resolvers that
+# never answer from the docker bridge (total resolution failure). The stages that
+# have a network take it: Stage 1 (trivy's database, npm audit, cargo audit),
+# Stage 7 (the fork RPC), and Stage 12, for as long as its image holds no compiler
+# for its forge (the reason is written at that service).
+x-stage-online: &stage-online
+  <<: *stage-common
+  dns:
+    - 1.1.1.1
+    - 9.9.9.9
+
+# Every other stage runs with no network at all. Its tools are in the image and
+# the client's sources are in the run's copy; a build that needs the network has
+# an unpinned dependency, which is a finding, not a requirement.
+x-stage-offline: &stage-offline
+  <<: *stage-common
+  network_mode: none
 
 services:
   tools:
@@ -84,32 +93,54 @@ services:
         KONTROL_BASE: ${BASE_KONTROL_IMAGE}:${BASE_KONTROL_TAG}@${BASE_KONTROL_DIGEST}
     image: ${KONTROL_IMAGE}
 
-  stage-01: { <<: *stage-common, command: ["/pipeline/stages/01-dependency-hygiene/run.sh"] }
-  stage-02: { <<: *stage-common, command: ["/pipeline/stages/02-deterministic-build/run.sh"] }
-  stage-03: { <<: *stage-common, command: ["/pipeline/stages/03-static-analysis/run.sh"] }
-  stage-04: { <<: *stage-common, command: ["/pipeline/stages/04-event-emission/run.sh"] }
-  stage-05: { <<: *stage-common, command: ["/pipeline/stages/05-storage-upgrade/run.sh"] }
-  stage-06: { <<: *stage-common, command: ["/pipeline/stages/06-standards-compliance/run.sh"] }
+  stage-01: { <<: *stage-online, command: ["/pipeline/stages/01-dependency-hygiene/run.sh"] }
+  stage-02: { <<: *stage-offline, command: ["/pipeline/stages/02-deterministic-build/run.sh"] }
+  stage-03: { <<: *stage-offline, command: ["/pipeline/stages/03-static-analysis/run.sh"] }
+  stage-04: { <<: *stage-offline, command: ["/pipeline/stages/04-event-emission/run.sh"] }
+  stage-05: { <<: *stage-offline, command: ["/pipeline/stages/05-storage-upgrade/run.sh"] }
+  stage-06: { <<: *stage-offline, command: ["/pipeline/stages/06-standards-compliance/run.sh"] }
   stage-07:
-    <<: *stage-common
+    <<: *stage-online
     command: ["/pipeline/stages/07-unit-diff-fork/run.sh"]
-  stage-08: { <<: *stage-common, command: ["/pipeline/stages/08-access-control/run.sh"] }
-  stage-09: { <<: *stage-common, command: ["/pipeline/stages/09-mutation/run.sh"] }
+    # The engagement's .env reaches this stage alone: it holds the fork RPC. The
+    # variable is not also declared in `environment`: Compose lets a pass-through
+    # with no value override the file, and until 2026-12-15 the container saw it
+    # empty unless the shell exported it (captured that day).
+    environment:
+      - HACVSP_RUN_ID
+      - HACVSP_RUN_DIR
+      - HACVSP_WORK_DIR
+      - HACVSP_SCRATCH_DIR
+      - HACVSP_MUTATION_LIMIT
+      - HACVSP_INV_RUNS
+      - HACVSP_INV_DEPTH
+      - KPROFILE_TELEMETRY_DISABLED
+    env_file:
+      - path: ${ENGAGEMENT_DIR:-./engagements/_template}/.env
+        required: false
+  stage-08: { <<: *stage-offline, command: ["/pipeline/stages/08-access-control/run.sh"] }
+  stage-09: { <<: *stage-offline, command: ["/pipeline/stages/09-mutation/run.sh"] }
   stage-10:
-    <<: *stage-common
+    <<: *stage-offline
     command: ["/pipeline/stages/10-stateful-fuzzing/run.sh"]
-  stage-11: { <<: *stage-common, command: ["/pipeline/stages/11-symbolic-bmc/run.sh"] }
+  stage-11: { <<: *stage-offline, command: ["/pipeline/stages/11-symbolic-bmc/run.sh"] }
+  # Stage 12 keeps a network until its image carries the pinned compiler. Its forge
+  # (1.5.1, from the Kontrol image) finds no solc where it looks and fetches the release
+  # list and the compiler from binaries.soliditylang.org at run time. Captured
+  # 2026-12-15: with no network, `forge build --build-info --force` fails on the list;
+  # with one, it compiled. The gate reads the version the build-info records, not the
+  # hash of the binary that made it.
   stage-12:
-    <<: *stage-common
+    <<: *stage-online
     image: ${KONTROL_IMAGE}
     user: "1010:1010"
     command: ["/pipeline/stages/12-evm-theorem-proving/run.sh"]
     volumes:
       - ./:/pipeline:ro
       - hacvsp-kontrol:/home/user/.kupyter
-  stage-13: { <<: *stage-common, command: ["/pipeline/stages/13-expert-review/run.sh"] }
+  stage-13: { <<: *stage-offline, command: ["/pipeline/stages/13-expert-review/run.sh"] }
   stage-14:
-    <<: *stage-common
+    <<: *stage-offline
     command: ["/pipeline/stages/14-attestation/run.sh"]
 
 volumes:

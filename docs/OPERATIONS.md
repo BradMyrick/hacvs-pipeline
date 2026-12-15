@@ -70,6 +70,17 @@ clean`, `git -C engagements/<slug>/target status` names what changed in the
 clone. For a repository whose project is one directory of it, `hacvsp audit
 --subdir <directory>` makes that directory the one the stages run in.
 
+Three stages have a network. Stage 1 (trivy's database, npm audit, cargo audit)
+and Stage 7 (the fork RPC) need one. Stage 12 keeps one until its image carries the
+pinned compiler: its forge has none and fetches it at run time. Every other stage
+runs with `network_mode: none`.
+The engagement's `.env` reaches Stage 7's container alone, and it is where
+`HACVSP_FORK_RPC` comes from: the variable is read from that file, not from the
+shell. A tool in another stage that wants the network has an unpinned dependency,
+which is a finding, not a requirement. The run's tuning (`HACVSP_INV_RUNS`,
+`HACVSP_INV_DEPTH`, `HACVSP_MUTATION_LIMIT`) is not in that file: it comes from
+the shell that runs `hacvsp stage`, and the run records it.
+
 ### Signing
 
 Signing is the auditor's act, on the auditor's device or with the auditor's keystore.
@@ -153,7 +164,9 @@ works. HACVSP mitigates both sides in `docker/compose.yaml`:
 - builds run with `network: host` (downloads use host DNS; each artifact's
   hash is checked against `docker/pins.env` during the build, which is what
   makes the result the same whatever network the build ran on)
-- runtime stage containers pin `dns: [1.1.1.1, 9.9.9.9]`
+- the stage containers that have a network, Stages 1, 7 and 12, pin
+  `dns: [1.1.1.1, 9.9.9.9]`; the other eleven run with `network_mode: none` and
+  need no resolver
 The cleaner global fix (all containers, no per-project config) is
 `/etc/docker/daemon.json`: `{"dns": ["1.1.1.1", "9.9.9.9"]}` + daemon restart.
 

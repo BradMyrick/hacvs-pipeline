@@ -56,7 +56,7 @@ tests at the bytecode level, with per-proof vacuity rationale in `review/KONTROL
   and reviewer. Entries take effect only under an EIP-712 `HacvspRatification`
   signed with `hacvsp sign ratifications --engagement <slug> --wallet ...`.
 * **Rule 6 (Secrets discipline).** RPC URLs live in `engagements/<slug>/.env`
-  (0600, gitignored). Log names, never values.
+  (0600, gitignored), which reaches Stage 7's container alone. Log names, never values.
 * **Rule 7 (Deletion policy).** Evidence, engagement data, pins, and work
   directories stay intact. Each run keeps its own copy of the pinned commit
   under `engagements/<slug>/work/<run_id>/`. A copy the CLI could not complete

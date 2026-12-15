@@ -28,8 +28,8 @@ completeness of its specification and by the auditor's review.
   not evidence.
 - **The pipeline fails closed.** No stage passes because a tool stayed silent or a
   file was missing.
-- **A pinned toolchain.** Every tool and container image is pinned, and checked
-  against its pin before a stage runs.
+- **A pinned toolchain.** Each container image is pinned by digest and checked
+  before a stage runs, and the tools image carries each tool at its pinned version.
 - **The client's repository is read-only.** The stages work in a disposable copy,
   and the checkout is compared before and after.
 - **Signatures the pipeline checks itself.** A suppression, an exception, a

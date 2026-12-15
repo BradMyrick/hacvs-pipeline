@@ -4,7 +4,7 @@ Layout:
   engagement.json      metadata, target pin, applicability decisions
   intake.md            the expert questionnaire (filled with the client/expert)
   GATE_LEDGER.json     binary verdicts
-  .env                 0600 secrets (HACVSP_FORK_RPC, COSIGN_KEY, ...) - never committed
+  .env                 0600 secret (HACVSP_FORK_RPC), for Stage 7 alone - never committed
   target/              the target repo, cloned at a pinned commit
   artifacts/           stage evidence (spec-named)
   logs/                raw stage execution logs
