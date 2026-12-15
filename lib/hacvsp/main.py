@@ -150,6 +150,11 @@ def cmd_stage(args) -> None:
     if args.force:
         allow.append("force")
 
+    try:
+        spec.compilers()
+    except ValueError as exc:
+        die(f"docker/pins.env does not name the compilers the tools image carries whole: {exc}")
+
     meta = evidence.start(
         eng_dir, n,
         commit=before["commit"],

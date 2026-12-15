@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 import support
-from hacvsp import kontrol
+from hacvsp import kontrol, spec
 from hacvsp.evidence import EvidenceError
 from hacvsp.gates import stage_12 as gate
 from support import evaluate, failed_ids
@@ -406,14 +406,16 @@ class Stage12(support.FixtureCase):
         self.assertNotEqual(built, forge_text("build-info-proofs-holds.json"))
         verdict = self.verdict({"out/build-info/probe.json": built})
         self.assertEqual(verdict.decision(), "NO_GO")
-        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.33"], "carried": ["0.8.38"]})
+        carried = [c["version"] for c in spec.compilers()]
+        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.33"], "carried": carried})
         failed = self.check(verdict, "build.compiler")
         self.assertEqual((failed.ok, failed.detail),
-                         (False, "compiled with solc 0.8.33; the tools image carries 0.8.38"))
+                         (False, f"compiled with solc 0.8.33; the tools image carries {', '.join(carried)}"))
 
     def test_the_pinned_compiler_is_recorded_and_raises_no_warning(self):
         verdict = self.verdict()
-        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+        self.assertEqual(verdict.details["compiler"],
+                         {"used": ["0.8.38"], "carried": [c["version"] for c in spec.compilers()]})
         # The check is there and passes; no warning comes of it.
         self.assertTrue(self.check(verdict, "build.compiler").ok)
         self.assertNotIn("build.compiler", [c.id for c in verdict.checks if not c.ok])

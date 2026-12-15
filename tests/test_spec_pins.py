@@ -70,6 +70,74 @@ class VersionsFollowThePins(unittest.TestCase):
         self.assertFalse(spec.names_version("v1.9.0", "1.9"))
 
 
+class TheCompilersThePinNames(unittest.TestCase):
+    """The owner, 2026-12-14: "docker/pins.env is the one place that says which compilers
+    the tools image carries" (D65), for the solc pull request (D63). Captured 2026-12-15:
+    the release list at binaries.soliditylang.org holds pre-releases beside releases of
+    the same version string, so a pin is three numbers and nothing more."""
+
+    def pins(self, **changes):
+        pins = dict(spec.load_pins())
+        for key, value in changes.items():
+            if value is None:
+                pins.pop(key, None)
+            else:
+                pins[key] = value
+        return pins
+
+    def refused(self, **changes) -> str:
+        with self.assertRaises(ValueError) as caught:
+            spec.compilers(self.pins(**changes))
+        return str(caught.exception)
+
+    def test_the_table_is_whole_and_the_default_comes_first(self):
+        pins = spec.load_pins()
+        table = spec.compilers()
+        self.assertEqual([c["version"] for c in table], pins["SOLC_VERSIONS"].split())
+        self.assertEqual(table[0]["version"], pins["SOLC_VERSION"])
+        for comp in table:
+            with self.subTest(version=comp["version"]):
+                self.assertRegex(comp["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(comp["commit"], r"^commit\.[0-9a-f]{8}$")
+
+    def test_no_listed_compiler_is_refused(self):
+        self.assertIn("SOLC_VERSIONS", self.refused(SOLC_VERSIONS=""))
+
+    def test_a_pre_release_name_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        said = self.refused(SOLC_VERSIONS=f"{first} 0.9.0-pre.1")
+        self.assertIn("0.9.0-pre.1", said)
+        self.assertIn("SOLC_VERSIONS", said)
+
+    def test_a_compiler_listed_without_a_whole_line_is_refused_naming_the_line(self):
+        var = "SOLC_" + spec.load_pins()["SOLC_VERSION"].replace(".", "_")
+        self.assertIn(f"{var}_COMMIT", self.refused(**{f"{var}_COMMIT": None}))
+        self.assertIn(f"{var}_SHA256", self.refused(**{f"{var}_SHA256": None}))
+        self.assertIn(f"{var}_SHA256", self.refused(**{f"{var}_SHA256": "f" * 63}))
+        self.assertIn(f"{var}_COMMIT", self.refused(**{f"{var}_COMMIT": "release.12345678"}))
+
+    def test_a_default_that_is_not_listed_first_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        said = self.refused(SOLC_VERSIONS=f"0.8.37 {first}", SOLC_0_8_37_COMMIT="commit.00000000",
+                            SOLC_0_8_37_SHA256="0" * 64)
+        self.assertIn("SOLC_VERSION is", said)
+        self.assertIn("lists 0.8.37 first", said)
+
+    def test_a_compiler_listed_twice_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        self.assertIn("twice", self.refused(SOLC_VERSIONS=f"{first} {first}"))
+
+    def test_the_old_lines_of_the_default_say_what_its_table_lines_say(self):
+        self.assertIn("SOLC_SHA256", self.refused(SOLC_SHA256="0" * 64))
+        self.assertIn("SOLC_COMMIT", self.refused(SOLC_COMMIT="commit.00000000"))
+
+    def test_every_carried_compiler_is_named_by_spec(self):
+        named = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["solc"]
+        for comp in spec.compilers():
+            with self.subTest(version=comp["version"]):
+                self.assertTrue(spec.names_version(named, comp["version"]))
+
+
 class InstalledGateVersion(unittest.TestCase):
     """SPEC names the AiWrangler gate's version, and make verify holds it to the installed
     package. On 2026-12-14 SPEC said 0.1.5 with 0.1.6 installed, and nothing compared them.

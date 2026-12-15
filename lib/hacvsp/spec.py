@@ -105,6 +105,56 @@ def load_pins() -> dict[str, str]:
     return pins
 
 
+_RELEASE = re.compile(r"^\d+\.\d+\.\d+$")
+_BUILD = re.compile(r"^commit\.[0-9a-f]{8}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _compiler_var(version: str, field: str) -> str:
+    return f"SOLC_{version.replace('.', '_')}_{field}"
+
+
+def compilers(pins: dict[str, str] | None = None) -> list[dict[str, str]]:
+    """The compilers the tools image carries, as docker/pins.env names them: for each its
+    version, its build and the sha256 of its binary, the default first.
+
+    The owner ruled on 2026-12-14 that the pins are the one place that says so. The list
+    at binaries.soliditylang.org holds pre-releases beside releases of the same version
+    string (captured 2026-12-15: its first entry named 0.9.0 is 0.9.0-pre.1), so a version
+    here is three numbers and nothing more. Anything less than a whole table is refused
+    with the name of the line, and every reader of the pin comes through here."""
+    pins = load_pins() if pins is None else pins
+    listed = (pins.get("SOLC_VERSIONS") or "").replace('"', "").split()
+    if not listed:
+        raise ValueError("SOLC_VERSIONS lists no compiler")
+    out: list[dict[str, str]] = []
+    for version in listed:
+        if not _RELEASE.match(version):
+            raise ValueError(f"SOLC_VERSIONS names {version!r}: a pin names a release, "
+                             "which is three numbers")
+        if any(c["version"] == version for c in out):
+            raise ValueError(f"SOLC_VERSIONS lists {version} twice")
+        entry = {"version": version}
+        for field, pattern in (("COMMIT", _BUILD), ("SHA256", _SHA256)):
+            var = _compiler_var(version, field)
+            value = (pins.get(var) or "").strip()
+            if not value:
+                raise ValueError(f"{var} is missing, and SOLC_VERSIONS lists {version}")
+            if not pattern.match(value):
+                raise ValueError(f"{var} is {value!r}, which is not a {field.lower()}")
+            entry[field.lower()] = value
+        out.append(entry)
+    default = pins.get("SOLC_VERSION")
+    if default != out[0]["version"]:
+        raise ValueError(f"SOLC_VERSION is {default!r}, and SOLC_VERSIONS lists "
+                         f"{out[0]['version']} first")
+    for field, var in (("commit", "SOLC_COMMIT"), ("sha256", "SOLC_SHA256")):
+        if var in pins and pins[var] != out[0][field]:
+            raise ValueError(f"{var} is {pins[var]!r}, and the default's line says "
+                             f"{out[0][field]!r}")
+    return out
+
+
 def stage_slug(n: int) -> str:
     """e.g. 1 -> '01-dependency-hygiene' (the directory name)."""
     d = stage_dir(n)
@@ -213,6 +263,19 @@ def verify_concordance() -> list[str]:
                     and not names_version(named, value):
                 failures.append(f"pinned_tool_versions.{tool} says {named!r}, and "
                                 f"docker/pins.env names {value!r} in {var}")
+
+    # The compilers the tools image carries are the pin's list, and SPEC names each.
+    try:
+        carried = compilers(pins)
+    except ValueError as exc:
+        failures.append(f"docker/pins.env does not name the compilers the tools image "
+                        f"carries whole: {exc}")
+    else:
+        named = pinned.get("solc")
+        for comp in carried:
+            if isinstance(named, str) and not names_version(named, comp["version"]):
+                failures.append(f"docker/pins.env carries solc {comp['version']}, and "
+                                f"pinned_tool_versions.solc says {named!r}")
 
     if "aiwrangler_mcp" not in pinned:
         failures.append("SPEC.json must list aiwrangler_mcp (MCP server, not CLI)")

@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from . import engagement as eng_mod
 from . import evidence as ev
 from . import solast
+from . import spec
 from .spec import GATES_DIR
 
 GO = "GO"
@@ -234,9 +235,10 @@ def _work_copy(work, run_id: str, commit) -> tuple[bool, str]:
 
 
 def carried_compilers() -> list[str]:
-    """The compilers the tools image carries, as docker/pins.env names them. Today
-    one. The owner ruled on 2026-12-14 that the pins are the one place that says so."""
-    return [v for v in (ev.toolchain()["solc"],) if v]
+    """The compilers the tools image carries, as docker/pins.env names them
+    (spec.compilers). The owner ruled on 2026-12-14 that the pins are the one place
+    that says so."""
+    return [c["version"] for c in spec.compilers()]
 
 
 def _compiler(run: ev.Run, carried: list) -> tuple[bool, str, list]:
@@ -304,16 +306,27 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
         # fails the verdict; this one has nothing to read.
         sealed_build = []
     if sealed_build:
-        carried = carried_compilers()
-        ok, detail, used = _compiler(run, carried)
-        c.note("compiler", {"used": used, "carried": carried})
-        c.add("build.compiler", ok, detail)
+        try:
+            carried = carried_compilers()
+        except ValueError as exc:
+            c.add("build.compiler", False, "docker/pins.env does not name the compilers the "
+                                           f"tools image carries whole: {exc}")
+        else:
+            ok, detail, used = _compiler(run, carried)
+            c.note("compiler", {"used": used, "carried": carried})
+            c.add("build.compiler", ok, detail)
 
-    now = ev.toolchain()
-    unpinned = ev.toolchain_pinned(now)
-    c.add("toolchain.pinned", not unpinned, f"image digests not frozen: {unpinned}")
-    c.add("run.toolchain", meta.get("toolchain") == now,
-          "the run used a different toolchain than the current pins")
+    try:
+        now = ev.toolchain()
+    except ValueError as exc:
+        # A pin that does not name its compilers whole names no toolchain at all.
+        c.add("toolchain.pinned", False, "docker/pins.env does not name the compilers the "
+                                         f"tools image carries whole: {exc}")
+    else:
+        unpinned = ev.toolchain_pinned(now)
+        c.add("toolchain.pinned", not unpinned, f"image digests not frozen: {unpinned}")
+        c.add("run.toolchain", meta.get("toolchain") == now,
+              "the run used a different toolchain than the current pins")
     c.add("run.container_finished", not meta.get("container_running"),
           "the runner container is still running")
     rc = meta.get("runner_exit")

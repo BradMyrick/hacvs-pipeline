@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import docker, engagement as eng_mod, evidence as ev, gatecore, main as cli, sig
+from hacvsp import docker, engagement as eng_mod, evidence as ev, gatecore, main as cli, sig, spec
 from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
 from test_gates import FIXTURES
 
@@ -268,7 +268,7 @@ class BuildCompiler(support.FixtureCase):
                 verdict = self.verdict_of(stage)
                 self.assertEqual(verdict.decision(), "GO", verdict.failures)
                 self.assertTrue(next(c for c in verdict.checks if c.id == "build.compiler").ok)
-                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": gatecore.carried_compilers()})
 
     def test_a_compiler_the_image_does_not_carry_is_no_go_in_every_stage_that_sealed_the_build(self):
         """Captured 2026-12-14: forge builds with whatever foundry.toml names, and fetched
@@ -277,9 +277,10 @@ class BuildCompiler(support.FixtureCase):
             with self.subTest(stage=stage):
                 verdict = self.verdict_of(stage, self.built_by(stage, "0.8.37"))
                 self.assertEqual(verdict.decision(), "NO_GO")
-                self.assertIn("build.compiler: compiled with solc 0.8.37; the tools image carries 0.8.38",
-                              self.said(verdict))
-                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.37"], "carried": ["0.8.38"]})
+                carried = gatecore.carried_compilers()
+                self.assertIn(f"build.compiler: compiled with solc 0.8.37; the tools image "
+                              f"carries {', '.join(carried)}", self.said(verdict))
+                self.assertEqual(verdict.details["compiler"], {"used": ["0.8.37"], "carried": carried})
 
     def test_a_build_info_that_records_no_compiler_is_no_go(self):
         rel = next(k for k in FIXTURES[9]["run"] if k.startswith("out/build-info/"))
@@ -296,10 +297,33 @@ class BuildCompiler(support.FixtureCase):
                 self.assertNotIn("compiler", verdict.details)
 
     def test_the_carried_compilers_are_what_the_pins_name(self):
+        """The owner, 2026-12-14: the pins are the one place that says which compilers the
+        tools image carries. The toolchain record says what the pins say, not the reverse."""
         with mock.patch.object(ev, "toolchain", return_value={**TOOLCHAIN, "solc": "0.9.0"}):
-            self.assertEqual(gatecore.carried_compilers(), ["0.9.0"])
-        with mock.patch.object(ev, "toolchain", return_value={**TOOLCHAIN, "solc": ""}):
-            self.assertEqual(gatecore.carried_compilers(), [])
+            self.assertEqual(gatecore.carried_compilers(), [c["version"] for c in spec.compilers()])
+        table = {**spec.load_pins(), "SOLC_VERSION": "0.8.37", "SOLC_VERSIONS": "0.8.37 0.9.0",
+                 "SOLC_COMMIT": "commit.00000000", "SOLC_SHA256": "0" * 64,
+                 "SOLC_0_8_37_COMMIT": "commit.00000000", "SOLC_0_8_37_SHA256": "0" * 64,
+                 "SOLC_0_9_0_COMMIT": "commit.11111111", "SOLC_0_9_0_SHA256": "1" * 64}
+        with mock.patch.object(spec, "load_pins", return_value=table):
+            self.assertEqual(gatecore.carried_compilers(), ["0.8.37", "0.9.0"])
+
+    def test_a_table_with_a_line_missing_fails_the_gate_naming_the_line(self):
+        """The pin says the image carries 0.8.38 and gives no hash for it: no verdict reads
+        a toolchain from it."""
+        said = "SOLC_0_8_38_SHA256 is missing, and SOLC_VERSIONS lists 0.8.38"
+        fixture = FIXTURES[2]
+        eng, run_id = self.build(2, fixture["run"], tools=fixture.get("tools"),
+                                 params=fixture.get("params"), **fixture.get("eng", {}))
+        # The gate's own entry point: the fixture's fake of the toolchain record is not in play.
+        with mock.patch.object(spec, "compilers", side_effect=ValueError(said)), \
+                mock.patch.object(ev, "toolchain", side_effect=ValueError(said)):
+            verdict = gatecore.evaluate_engagement(eng.dir, 2, run_id)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn(f"build.compiler: docker/pins.env does not name the compilers the tools "
+                      f"image carries whole: {said}", self.said(verdict))
+        self.assertIn(f"toolchain.pinned: docker/pins.env does not name the compilers the "
+                      f"tools image carries whole: {said}", self.said(verdict))
 
 
 class DoctorCast(unittest.TestCase):
@@ -334,6 +358,23 @@ class DoctorCast(unittest.TestCase):
     def test_the_pin_is_the_pinned_foundry_version(self):
         from hacvsp import sig
         self.assertEqual(sig.pinned_cast(), support.spec.load_pins()["FOUNDRY_VERSION"].lstrip("v"))
+
+
+class DoctorCompilers(unittest.TestCase):
+    """The compilers the tools image carries are the pin's table (D65, the solc pull
+    request). Doctor refuses a table with a line missing, as it refuses an unfrozen pin."""
+
+    def failures(self):
+        said = "SOLC_0_8_38_SHA256 is missing, and SOLC_VERSIONS lists 0.8.38"
+        with mock.patch.object(spec, "compilers", side_effect=ValueError(said)):
+            return [f for f in docker.doctor(allow_unpinned=True, allow_missing_images=True)
+                    if "compilers" in f]
+
+    def test_a_table_with_a_line_missing_is_refused_naming_the_line(self):
+        said = self.failures()
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("docker/pins.env does not name the compilers the tools image carries whole", said[0])
+        self.assertIn("SOLC_0_8_38_SHA256 is missing", said[0])
 
 
 class FakeDocker:
