@@ -28,8 +28,7 @@ x-stage-common: &stage-common
 # Explicit DNS: hosts running Tailscale/MagicDNS hand containers resolvers that
 # never answer from the docker bridge (total resolution failure). The stages that
 # have a network take it: Stage 1 (trivy's database, npm audit, cargo audit),
-# Stage 7 (the fork RPC), and Stage 12, for as long as its image holds no compiler
-# for its forge (the reason is written at that service).
+# Stage 7 (the fork RPC).
 x-stage-online: &stage-online
   <<: *stage-common
   dns:
@@ -89,6 +88,7 @@ services:
       network: host
       args:
         KONTROL_BASE: ${BASE_KONTROL_IMAGE}:${BASE_KONTROL_TAG}@${BASE_KONTROL_DIGEST}
+        FORGE_STD_COMMIT: ${FORGE_STD_COMMIT}
     image: ${KONTROL_IMAGE}
 
   stage-01: { <<: *stage-online, command: ["/pipeline/stages/01-dependency-hygiene/run.sh"] }
@@ -122,14 +122,13 @@ services:
     <<: *stage-offline
     command: ["/pipeline/stages/10-stateful-fuzzing/run.sh"]
   stage-11: { <<: *stage-offline, command: ["/pipeline/stages/11-symbolic-bmc/run.sh"] }
-  # Stage 12 keeps a network until its image carries the pinned compiler. Its forge
-  # (1.5.1, from the Kontrol image) finds no solc where it looks and fetches the release
-  # list and the compiler from binaries.soliditylang.org at run time. Captured
-  # 2026-12-15: with no network, `forge build --build-info --force` fails on the list;
-  # with one, it compiled. The gate reads the version the build-info records, not the
-  # hash of the binary that made it.
+  # Stage 12 runs with no network: its image carries every compiler docker/pins.env
+  # lists where its forge (1.5.1, from the Kontrol image) looks (docker/kontrol.Dockerfile).
+  # A build naming a compiler the image does not carry fails there, and the gate reads the
+  # version the build-info records (`build.compiler`), not the hash of the binary that
+  # made it.
   stage-12:
-    <<: *stage-online
+    <<: *stage-offline
     image: ${KONTROL_IMAGE}
     user: "1010:1010"
     command: ["/pipeline/stages/12-evm-theorem-proving/run.sh"]

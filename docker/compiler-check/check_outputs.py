@@ -2,10 +2,11 @@
 
     usage: check_outputs.py WHAT FILE [ARG]
 
-WHAT is build-info (ARG: the compiler), storage-layout, slither, mythril (ARG: the exit code)
-or smtchecker. Exits 0, printing nothing, when the report shows the tool did its work with the
-compiler under proof; else prints why not and exits 1. The last two read the report through the
-pipeline's own readers, from the lib/ that HACVSP_LIB names, as the gates do.
+WHAT is build-info (ARG: the compiler), storage-layout, slither, mythril (ARG: the exit code),
+smtchecker, kontrol-build or kontrol-prove. Exits 0, printing nothing, when the report shows the
+tool did its work with the compiler under proof; else prints why not and exits 1. The last four
+read the report through the pipeline's own readers, from the lib/ that HACVSP_LIB names, as the
+gates do.
 
 A clean report and a tool that did nothing can look alike. Mythril writes the same 47 bytes for
 a clean contract, for one analysed with a solver given a millisecond, and for an analysis
@@ -75,8 +76,25 @@ def smtchecker_reported(report: dict) -> str:
     return ""
 
 
+def kontrol_built(report: str | None) -> str:
+    """`report` is what hacvsp.kontrol.parse_build returns."""
+    return "" if report is None else f"kontrol build did not succeed: {report}"
+
+
+def kontrol_proved(report: dict) -> str:
+    """`report` is what hacvsp.kontrol.parse_prove returns."""
+    if report["failures"] is not None:
+        return f"kontrol prove counted failure nodes: {report['failures']}"
+    markers = report["markers"]
+    passed = [proof for verdict, proof in markers if verdict == "PASSED" and ".test_Proof_setThenRead(" in proof]
+    if len(markers) != 1 or len(passed) != 1:
+        said = "; ".join(f"{verdict} {proof}" for verdict, proof in markers) or "nothing"
+        return f"kontrol prove printed no single passing line for test_Proof_setThenRead: {said}"
+    return ""
+
+
 PLAIN = {"storage-layout": storage_layout, "slither": slither_reported}
-READ = ("mythril", "smtchecker")
+READ = ("mythril", "smtchecker", "kontrol-build", "kontrol-prove")
 
 
 def through_the_pipeline(what: str, path: Path, arg: str | None) -> str:
@@ -90,8 +108,13 @@ def through_the_pipeline(what: str, path: Path, arg: str | None) -> str:
         if what == "mythril":
             from hacvsp import mythril
             return mythril_reported(mythril.parse_report(text), None if arg is None else int(arg))
-        from hacvsp import smtchecker
-        return smtchecker_reported(smtchecker.parse_output(text))
+        if what == "smtchecker":
+            from hacvsp import smtchecker
+            return smtchecker_reported(smtchecker.parse_output(text))
+        from hacvsp import kontrol
+        if what == "kontrol-build":
+            return kontrol_built(kontrol.parse_build(text))
+        return kontrol_proved(kontrol.parse_prove(text))
     except EvidenceError as exc:
         return str(exc)
 

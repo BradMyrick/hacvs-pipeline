@@ -1,12 +1,17 @@
-# The compiler check the image build runs
+# The compiler check the image builds run
 
-`make build` ends by installing every compiler `docker/pins.env` lists and proving every
-tool of the tools image at work with each of them, on the tiny project in this directory.
-A tool that cannot follow a compiler, or that exits 0 without doing its work, stops the
-build. The plan asks for this (D63): a compiler is carried only when every tool has been
-shown to work with it.
+`make build` ends each image's build by installing every compiler `docker/pins.env` lists
+and proving the image's tools at work with each of them, on the tiny project in this
+directory. A tool that cannot follow a compiler, or that exits 0 without doing its work,
+stops the build. The plan asks for this (D63): a compiler is carried only when every tool
+has been shown to work with it.
 
-## The four last steps of docker/hacvsp-tools.Dockerfile
+There are two proofs of one compiler, and `prove-all.sh PINS_ENV [PROVE_SCRIPT]` names
+which runs: `prove.sh`, for the tools image (the default), and `prove-kontrol.sh`, for the
+Kontrol image. Each refuses an output that would read as success while saying nothing;
+`check_outputs.py` says what each report must show.
+
+## The tools image: the four last steps of docker/hacvsp-tools.Dockerfile
 
 | Step | What runs | Network |
 |---|---|---|
@@ -29,8 +34,8 @@ step above them is kept.
 - `solcx_lists.py PINS_ENV` is run by Mythril's own Python. With no network, the build
   stops unless py-solc-x lists exactly the compilers the pin carries: Mythril and forge
   each download a compiler where they find none, with no check against the pin.
-- `prove-all.sh PINS_ENV` runs `prove.sh` for each listed compiler. A name that is not a
-  release stops it first.
+- `prove-all.sh PINS_ENV [PROVE_SCRIPT]` runs the named proof for each listed compiler. A
+  name that is not a release stops it first.
 - `prove.sh VERSION` runs the eleven checks below for one compiler.
 - `check_outputs.py WHAT FILE [ARG]` says what a report must show, beyond its tool's exit
   code. The last two of its checks read the report through the pipeline's own readers,
@@ -73,6 +78,39 @@ at `FORGE_STD_COMMIT` and step 4 puts it under the project's `lib/`. The remappi
 | 9 | medusa | `0 test(s) passed`, any failure, and a run with zero calls |
 | 10 | hevm on the proof | anything but exactly one `[PASS]` line for the proof. With no AST hevm exits 1; with no test it sees, it exits 0 and prints nothing |
 | 11 | the whole | any of the above: `make build` fails |
+
+## The Kontrol image: docker/kontrol.Dockerfile
+
+The Kontrol image's forge (1.5.1) looks for a compiler in `/home/user/.svm/<v>/`. Finding
+none there, it fetches the release list and the compiler at run time, which is why Stage 12
+kept a network until 2026-12-15.
+
+| Step | What runs | Network |
+|---|---|---|
+| 1 | `install_compilers.sh` into a staging root, moved to `/home/user/.svm/` | each compiler is downloaded |
+| 2 | forge-std, cloned at `FORGE_STD_COMMIT` | the clone |
+| 3 | `prove-all.sh PINS_ENV prove-kontrol.sh`, as `user` (uid 1010) | none |
+
+The installer is the one the tools image runs, unchanged. Its copies move to where this
+image's forge looks, owned by the account the stage runs as, and the default goes on the
+PATH. The proof runs last, as `user`: kontrol works only as the base image's own account.
+As in the tools image, each step takes what it reads from a mount, and removes what it
+writes. Running as a plain account, its tools also write beside the project: forge its
+cache under the home directory, and kore's booster a directory in `/tmp` on each call. The
+proof removes those too: its step's layer is empty (read from the export).
+
+`prove-kontrol.sh VERSION [FORGE_STD_SRC]` copies the project with forge-std under `lib/`,
+writes `foundry.toml` with the compiler, and runs four checks:
+
+| # | Check | Refuses |
+|---|---|---|
+| 1 | `forge build --build-info --force` | a failed build |
+| 2 | the build-info | a build-info that names another compiler, or none |
+| 3 | `kontrol build` | a non-zero exit, and a log without its success line, read by `hacvsp.kontrol.parse_build` |
+| 4 | `kontrol prove --match-test "test_Proof*"` | a non-zero exit, a traceback on stderr, and a log without one passing line for `test_Proof_setThenRead`, read by `hacvsp.kontrol.parse_prove` |
+
+Kontrol's profile fetch fails with no network and prints a traceback. Stage 12 turns it
+off (`KPROFILE_TELEMETRY_DISABLED`), and so does the proof.
 
 ## What showed the need for each refusal
 

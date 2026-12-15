@@ -27,6 +27,8 @@ CHECK = ROOT / "docker" / "compiler-check"
 INSTALL = CHECK / "install_compilers.sh"
 SOLCX = CHECK / "solcx_lists.py"
 PROVE_ALL = CHECK / "prove-all.sh"
+PROVE_KONTROL = CHECK / "prove-kontrol.sh"
+KONTROL = ROOT / "tests" / "fixtures" / "kontrol-1.0.255"
 PROVE = CHECK / "prove.sh"
 CHECK_OUTPUTS = CHECK / "check_outputs.py"
 README = CHECK / "README.md"
@@ -231,13 +233,16 @@ class SolcxLists(unittest.TestCase):
 class ProveAll(unittest.TestCase):
     """prove-all.sh PINS_ENV, with prove.sh replaced by one that records its compiler."""
 
-    def proving(self, pins: str, fails_for: str = "") -> tuple[subprocess.CompletedProcess, list[str]]:
+    def proving(self, pins: str, fails_for: str = "", script: str = "prove.sh"
+                ) -> tuple[subprocess.CompletedProcess, list[str]]:
+        """prove-all.sh on a pins file, with the named proof replaced by one that records
+        its compiler and fails for `fails_for`. No other proof is beside it."""
         tmp = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
         shutil.copy(PROVE_ALL, tmp / "prove-all.sh")
-        (tmp / "prove.sh").write_text(f'#!/usr/bin/env bash\necho "$1" >> "{tmp}/ran"\n[ "$1" != "{fails_for}" ]\n')
+        (tmp / script).write_text(f'#!/usr/bin/env bash\necho "$1" >> "{tmp}/ran"\n[ "$1" != "{fails_for}" ]\n')
         (tmp / "pins.env").write_text(pins)
-        run = subprocess.run(["bash", str(tmp / "prove-all.sh"), str(tmp / "pins.env")],
+        run = subprocess.run(["bash", str(tmp / "prove-all.sh"), str(tmp / "pins.env"), script],
                              capture_output=True, text=True)
         ran = (tmp / "ran").read_text().splitlines() if (tmp / "ran").exists() else []
         return run, ran
@@ -249,6 +254,22 @@ class ProveAll(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
                 self.assertEqual(ran, ["0.8.38", "0.8.39", "0.9.0"])
                 self.assertIn("== every tool did its work with each of: 0.8.38 0.8.39 0.9.0", run.stdout)
+
+    def test_the_proof_of_one_compiler_is_named_and_the_tools_image_s_is_the_default(self):
+        """prove.sh for the tools image, prove-kontrol.sh for the Kontrol image."""
+        pins = "SOLC_VERSIONS=0.8.38 0.9.0\n"
+        for script in ("prove.sh", "prove-kontrol.sh"):
+            with self.subTest(script=script):
+                run, ran = self.proving(pins, script=script)
+                self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+                self.assertEqual(ran, ["0.8.38", "0.9.0"])
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        shutil.copy(PROVE_ALL, tmp / "prove-all.sh")
+        (tmp / "pins.env").write_text(pins)
+        run = subprocess.run(["bash", str(tmp / "prove-all.sh"), str(tmp / "pins.env")], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 1, "with no proof script beside it and none named")
+        self.assertIn("a tool could not follow solc 0.8.38 0.9.0", run.stdout)
 
     def test_a_compiler_a_tool_cannot_follow_stops_the_build_naming_it(self):
         run, ran = self.proving("SOLC_VERSIONS=0.8.38 0.8.39 0.9.0\n", fails_for="0.9.0")
@@ -379,6 +400,30 @@ class CheckOutputs(unittest.TestCase):
         self.assertEqual(list(data["sources"]), ["src/Counter.sol"])
         self.assertTrue((CHECK / "src" / "Counter.sol").exists())
 
+    def test_kontrol_build_must_succeed(self):
+        self.assertEqual(self.judge("kontrol-build", KONTROL / "build.log").returncode, 0)
+        run = self.judge("kontrol-build", KONTROL / "build-fail.log")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("kontrol build did not succeed: Couldn't forge build!", run.stdout)
+
+    def test_kontrol_prove_must_print_one_passing_line_for_the_proof(self):
+        counted = "kontrol prove counted failure nodes: 1 Failure nodes. (0 pending and 1 failing)"
+        for name in ("prove-holds", "prove-iter2", "prove-with-stale"):
+            with self.subTest(log=name):
+                run = self.judge("kontrol-prove", KONTROL / f"{name}.log")
+                self.assertEqual((run.returncode, run.stdout, run.stderr), (0, "", ""))
+        for name, said in (
+                ("prove-breaks", counted), ("prove-two", counted),
+                ("prove-pending", "kontrol prove printed no single passing line for test_Proof_setThenRead: "
+                                  "FAILED test%VacuityProbe.testProof_loop(uint256):0"),
+                ("prove-again", "kontrol prove printed no single passing line for test_Proof_setThenRead: "
+                                "PASSED test%ProofProbe.testProof_setThenRead(uint256):0"),
+                ("prove-none", "kontrol prove printed no single passing line for test_Proof_setThenRead: nothing"),
+                ("prove-fail", counted)):
+            with self.subTest(log=name):
+                run = self.judge("kontrol-prove", KONTROL / f"{name}.log")
+                self.assertEqual((run.returncode, run.stdout.strip()), (1, said))
+
     def test_the_readers_need_the_pipeline_s_lib_and_refuse_what_they_cannot_read(self):
         run = self.judge("mythril", CAPTURES / "mythril-0.8.38-probe.json", 1, lib=None)
         self.assertEqual(run.returncode, 1)
@@ -401,7 +446,7 @@ class TheReadmeNamesWhatTheProofDoes(unittest.TestCase):
     checks refuses"."""
 
     def test_the_eleven_checks_are_the_proof_s_and_the_definition_s(self):
-        checks = README.read_text().split("## The eleven checks")[1]
+        checks = README.read_text().split("## The eleven checks")[1].split("\n## ")[0]
         rows = re.findall(r"(?m)^\| (\d+) \|", checks)
         self.assertEqual(rows, [str(n) for n in range(1, 12)])
         self.assertEqual(len(re.findall(r'\bneed "', PROVE.read_text())), 11)
@@ -421,6 +466,21 @@ class TheReadmeNamesWhatTheProofDoes(unittest.TestCase):
         tests run."""
         judged = re.findall(r'(?m)^why="\$\(judge (\S+)', PROVE.read_text())
         self.assertEqual(judged, ["build-info", "storage-layout", "slither", "mythril", "smtchecker"])
+
+    def test_the_kontrol_proof_judges_its_logs_through_the_same_file_and_turns_the_profile_off(self):
+        """Kontrol's profile fetch fails with no network and prints a traceback; Stage 12
+        turns it off (lib/hacvsp/docker.py)."""
+        proof = PROVE_KONTROL.read_text()
+        self.assertEqual(re.findall(r'(?m)^why="\$\(judge (\S+)', proof),
+                         ["build-info", "kontrol-build", "kontrol-prove"])
+        self.assertIn("export KPROFILE_TELEMETRY_DISABLED=true", proof)
+        self.assertIn('kontrol prove --match-test "test_Proof*" --workers 1', proof)
+        self.assertIn("Traceback (most recent call last)", proof)
+        self.assertIn('rm -rf "$WORK" /tmp/kore-rpc-booster-*', proof, "what the tools wrote in /tmp leaves")
+        self.assertIn('rm -f "$HOME/.foundry/cache/signatures"; rmdir "$HOME/.foundry/cache"', proof,
+                      "forge's list of compiler checksums, written during the proof, leaves with it")
+        self.assertNotIn('rmdir "$HOME/.foundry"', proof, "the base image's own foundry install stays")
+        self.assertIn("prove-kontrol.sh", (ROOT / "docker" / "kontrol.Dockerfile").read_text())
 
     def test_the_proof_builds_as_stage_11_does(self):
         """Captured 2026-12-15: forge 1.9.0's dynamic test linking rewrites a test's `new`

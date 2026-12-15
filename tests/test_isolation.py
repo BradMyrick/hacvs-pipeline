@@ -11,12 +11,12 @@ the engagement's `.env` at the same time, and Compose lets the pass-through win:
 container of the Stage 7 service saw the variable empty unless the shell had exported it.
 So the file is the one source, and the variable is declared nowhere else.
 
-A third stage keeps a network, as an exception that is written down: Stage 12. Its
-forge (1.5.1, from the Kontrol image) finds no compiler in the image and fetches the
-release list and the compiler at run time. Captured 2026-12-15: with no network,
-`forge build` fails on the list; with one, every earlier run compiled. The exception
-ends when the image carries the pinned compiler, and the test that names it fails
-the moment the network is taken away, so that is a deliberate act.
+Stage 12 kept a network for a day, as an exception that was written down: its forge
+(1.5.1, from the Kontrol image) found no compiler in the image and fetched the release
+list and the compiler at run time. Captured 2026-12-15: with no network, `forge build`
+fails on the list. The Kontrol image now carries every compiler docker/pins.env lists
+where that forge looks (docker/kontrol.Dockerfile), so the stage runs with no network
+like the others, and the test that held the exception holds the stage to the offline block.
 
 These tests read the compose file as text. Docker's own reading of it was captured the
 same day: `docker compose config` and a container of each service in question.
@@ -73,7 +73,7 @@ class TheNetworkOfTheStages(unittest.TestCase):
             with self.subTest(service=name):
                 self.assertEqual(len(anchors), 1, anchors)
         online = {name for name, anchors in taken.items() if anchors == ["stage-online"]}
-        self.assertEqual(online, {"stage-01", "stage-07", "stage-12"})
+        self.assertEqual(online, {"stage-01", "stage-07"})
         self.assertEqual({name for name, a in taken.items() if a == ["stage-offline"]},
                          set(self.stages) - online)
 
@@ -95,13 +95,12 @@ class TheNetworkOfTheStages(unittest.TestCase):
                 self.assertNotIn("dns:", body)
                 self.assertNotIn("networks:", body)
 
-    def test_stage_12_keeps_a_network_as_an_exception_that_is_written_down(self):
-        """Captured 2026-12-15: the Kontrol image holds no compiler for its forge, which
-        fetches the release list and the compiler at run time. When the image carries
-        the pinned compiler, the network leaves this service and this test with it."""
-        self.assertIn("<<: *stage-online", self.services["stage-12"])
-        self.assertIn("Stage 12 keeps a network until its image carries the pinned compiler",
-                      COMPOSE.read_text())
+    def test_stage_12_runs_with_no_network_like_the_others(self):
+        """Its image carries every compiler docker/pins.env lists where its forge looks
+        (docker/kontrol.Dockerfile). Until 2026-12-15 it held none, and forge fetched one
+        at run time: with no network, `forge build` failed on the release list."""
+        self.assertIn("<<: *stage-offline", self.services["stage-12"])
+        self.assertIn("Stage 12 runs with no network", COMPOSE.read_text())
 
     def test_every_service_names_a_block_that_is_defined(self):
         defined = {name[2:] for name in self.top if name.startswith("x-stage-")}

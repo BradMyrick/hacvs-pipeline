@@ -44,15 +44,15 @@ Until then the stage is NO_GO.
   selected functions. Any other exit, a traceback on its stderr, a tolerated call and a killed
   call are errored or timed out. `kontrol build` must have exited 0 and printed its success
   line.
-- The compiler every sealed build-info records is put in the verdict, and one other than the
-  pin fails the gate (`build.compiler`; plan D58, since Stage 2 records the compiler of the
-  build). The Kontrol image holds no compiler for its forge (1.5.1), so forge downloads
-  one at run time: it picks by itself where `foundry.toml` names none, and on 2026-12-11 it
-  picked 0.8.33, where the pin is 0.8.38; where `foundry.toml` names the pin it downloads
-  that one. The gate reads the version the build-info records, not the hash of the binary.
-  So Stage 12 keeps a network, alone with Stages 1 and 7, until the image carries the
-  pinned compiler. Captured 2026-12-15: with no network, `forge build --build-info
-  --force` fails asking for the release list.
+- The compiler every sealed build-info records is put in the verdict, and one the pin does
+  not carry fails the gate (`build.compiler`; plan D58, since Stage 2 records the compiler of
+  the build). The Kontrol image carries every compiler `docker/pins.env` lists where its
+  forge (1.5.1) looks, `/home/user/.svm/<version>/` (`docker/kontrol.Dockerfile`), so the
+  stage runs with no network. The gate reads the version the build-info records, not the
+  hash of the binary. A build naming a compiler the image does not carry fails there, since
+  forge would have to fetch it. Until 2026-12-15 the image held none: forge fetched one at
+  run time (on 2026-12-11 it picked 0.8.33 by itself where `foundry.toml` named none), and
+  the stage kept a network for it.
 - Non-vacuity: `review/KONTROL_VACUITY.md` has to exist and to name every proof that passed.
   Its sha256 goes into the verdict's details, for the Stage 13 signature to bind. A proof whose
   record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether the

@@ -20,10 +20,20 @@ LOCK = json.loads((ROOT / "docker" / "solhint" / "package-lock.json").read_text(
 WHEEL_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._]*-[0-9][A-Za-z0-9.+]*(-[a-z0-9_]+){3}\.whl$")
 
 
-def run_blocks() -> list[str]:
-    """Every RUN instruction, from its keyword to the next line that starts a
-    comment or another instruction."""
-    return re.findall(r"(?ms)^RUN (.*?)(?=^\S|\Z)", DOCKERFILE)
+def run_blocks(text: str = DOCKERFILE) -> list[str]:
+    """Every RUN instruction of a definition, from its keyword to the next line that
+    starts a comment or another instruction."""
+    return re.findall(r"(?ms)^RUN (.*?)(?=^\S|\Z)", text)
+
+
+def mounts(block: str) -> dict:
+    """What a RUN step mounts, by the path it takes from the repository."""
+    return dict(re.findall(r"--mount=type=(?:bind|cache),source=(\S+),target=(\S+)", block))
+
+
+def code(text: str) -> str:
+    """The instructions of a file, without the comments, which name what they explain."""
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
 
 def shell_vars(block: str) -> dict:
@@ -159,26 +169,17 @@ class CompilersFromThePin(unittest.TestCase):
     def block(self, needle: str) -> str:
         return next(b for b in run_blocks() if needle in b)
 
-    @staticmethod
-    def code(text: str) -> str:
-        """The instructions of a file, without the comments, which name what they explain."""
-        return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
-
-    def mounts(self, block: str) -> dict:
-        """What a RUN step mounts, by the path it takes from the repository."""
-        return dict(re.findall(r"--mount=type=(?:bind|cache),source=(\S+),target=(\S+)", block))
-
     def test_the_definition_and_compose_name_no_compiler_build_or_hash_of_their_own(self):
         for word in ("ARG SOLC", "solc-linux-amd64", "SOLC_VERSION", "SOLC_COMMIT", "SOLC_SHA256"):
             with self.subTest(where="the definition", word=word):
-                self.assertNotIn(word, self.code(DOCKERFILE))
+                self.assertNotIn(word, code(DOCKERFILE))
         for word in ("SOLC", "solc"):
             with self.subTest(where="compose", word=word):
-                self.assertNotIn(word, self.code(COMPOSE))
+                self.assertNotIn(word, code(COMPOSE))
 
     def test_every_compiler_is_installed_from_the_pin_file_by_the_script(self):
         block = self.block("install_compilers.sh")
-        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+        self.assertEqual(mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
                                               "docker/compiler-check/install_compilers.sh":
                                                   "/tmp/install_compilers.sh"})
         self.assertIn("bash /tmp/install_compilers.sh /tmp/hacvsp-pins.env", block)
@@ -203,7 +204,7 @@ class CompilersFromThePin(unittest.TestCase):
     def test_mythrils_library_lists_exactly_the_carried_compilers_with_no_network(self):
         block = self.block("solcx_lists.py")
         self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
-        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+        self.assertEqual(mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
                                               "docker/compiler-check/solcx_lists.py":
                                                   "/tmp/compiler-check-solcx.py"})
         self.assertIn("/opt/venv-mythril/bin/python /tmp/compiler-check-solcx.py /tmp/hacvsp-pins.env",
@@ -227,7 +228,7 @@ class CompilersFromThePin(unittest.TestCase):
     def test_every_tool_is_proven_against_every_compiler_with_no_network(self):
         block = self.block("prove-all.sh")
         self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
-        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+        self.assertEqual(mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
                                               "docker/compiler-check": "/compiler-check",
                                               "lib": "/hacvsp-lib"})
         self.assertIn("--mount=type=cache,target=/forge-std", block)

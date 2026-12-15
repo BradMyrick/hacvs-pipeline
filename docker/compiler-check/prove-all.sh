@@ -2,13 +2,17 @@
 # The build-time proof for every compiler the pin lists. It runs in `make build`, with no
 # network, on the copy of docker/pins.env the image definition mounts.
 #
-#   usage: prove-all.sh PINS_ENV
+#   usage: prove-all.sh PINS_ENV [PROVE_SCRIPT]
+#
+# PROVE_SCRIPT names the proof of one compiler: prove.sh for the tools image, and
+# prove-kontrol.sh for the Kontrol image.
 #
 # Every compiler SOLC_VERSIONS lists is proven, in the pin's order. A compiler a tool cannot
 # follow stops the build. A name that is not a release stops it before any is proven: the
 # list at binaries.soliditylang.org holds pre-releases beside releases of the same version.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
+PROVE="${2:-prove.sh}"
 versions="$(sed -n 's/^SOLC_VERSIONS=//p' "$1" | tr -d '"')"
 [ -n "$versions" ] || { echo "!! SOLC_VERSIONS lists no compiler in $1"; exit 1; }
 for v in $versions; do
@@ -17,7 +21,7 @@ for v in $versions; do
 done
 failed=()
 for v in $versions; do
-  bash "$HERE/prove.sh" "$v" || failed+=("$v")
+  bash "$HERE/$PROVE" "$v" || failed+=("$v")
 done
 if [ ${#failed[@]} -ne 0 ]; then
   echo "!! a tool could not follow solc ${failed[*]}: the image is not built"
