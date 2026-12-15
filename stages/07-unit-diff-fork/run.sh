@@ -7,13 +7,20 @@ cd "$WORK" || fail "work copy missing"
 
 FORK_REQUIRED="$(python3 -B -c "import json,sys; print((json.load(open(sys.argv[1])).get('applicability') or {}).get('fork_tests_required', False))" "$ENG/engagement.json")"
 
-# --- Full unit suite (JSON for the gate, text + gas report for review)
-note "forge test (unit suite JSON + text summary)"
+# --- Unit suite, once: forge's JSON is the evidence the gate reads. The text for
+#     reading is written from that JSON (summarize.py). forge coverage runs the
+#     tests a second time under its instrumentation; forge 1.9.0 has no
+#     `forge test --coverage` (captured 2026-12-14). Until that day a bare
+#     `forge test -vvv --gas-report --summary` ran the suite a third time, and
+#     no tools.ndjson recorded it.
+note "forge test (unit suite, JSON)"
 run_tool_tolerate forge-unit "unit test results judged by stage 7 gate" \
   bash -c 'forge test --no-match-path "test/{differential,fork,invariant,proofs}/*" --json > "$1" 2> "$2"' \
   _ "$ART/unit-results.ndjson" "$ART/unit-stderr.txt" \
   || note "forge unit test exited non-zero (gate evaluates unit-results.ndjson)"
-forge test -vvv --gas-report --summary > "$ART/unit-results.txt" 2>&1 || true
+run_tool unit-summary env PYTHONPATH="$PIPELINE/lib" python3 -B \
+  "$PIPELINE/stages/07-unit-diff-fork/summarize.py" "$ART/unit-results.ndjson" "$ART/unit-results.txt" \
+  || fail "could not write unit-results.txt from unit-results.ndjson"
 
 # --- Differential suite. A suite is a directory with a test file in it: the
 # scaffold ships test/differential/README.md, and running forge on no test is

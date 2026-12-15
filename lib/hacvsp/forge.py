@@ -22,10 +22,16 @@ SKIPPED = "Skipped"
 
 
 def parse_results_full(raw: str, name: str = "test results") -> list[dict]:
-    """One record per test, with everything a gate may need:
-    file, contract, test (without parentheses), status, kind (Unit, Fuzz,
-    Invariant), and for an invariant test its campaign numbers: runs, calls,
-    reverts and `metrics`, the calls, reverts and discards per handler.
+    """One record per test, with everything a gate may need: file, contract,
+    test, status, kind (Unit, Fuzz, Invariant), and for an invariant test its
+    campaign numbers: runs, calls, reverts and `metrics`, the calls, reverts and
+    discards per handler.
+
+    `test` is the name forge gives it. A test without arguments forge names
+    `test_increment()`; the record holds `test_increment`. One with arguments it
+    names `test_fuzz_double(uint256)`, and the record holds that, parentheses
+    and all: until 2026-12-14 the reader cut the closing one off every such
+    name, which the Stage 7 text then printed.
     An empty object is an empty list, which the caller must treat as nothing run."""
     try:
         data = json.loads(raw)
@@ -46,12 +52,18 @@ def parse_results_full(raw: str, name: str = "test results") -> list[dict]:
             records.append({
                 "file": file,
                 "contract": contract,
-                "test": str(test_name).rstrip("()"),
+                "test": _test_name(test_name),
                 "status": result["status"],
                 "kind": kind,
                 "numbers": numbers,
             })
     return records
+
+
+def _test_name(test_name) -> str:
+    """The name forge gives a test, without the `()` of one that takes no argument."""
+    name = str(test_name)
+    return name[:-2] if name.endswith("()") else name
 
 
 def _kind(kind, where: str) -> tuple[str, dict]:
