@@ -1,13 +1,19 @@
 """The checks every gate shares: one complete run, at the pinned commit, on the
 pinned toolchain, with every tool exit accounted for. Stage 1's fixture stands in
 for any stage; these checks do not depend on the stage."""
+import argparse
+import contextlib
+import io
+import os
+import stat
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import evidence as ev, gatecore
+from hacvsp import docker, engagement as eng_mod, evidence as ev, gatecore, main as cli, sig
 from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
 from test_gates import FIXTURES
 
@@ -328,6 +334,222 @@ class DoctorCast(unittest.TestCase):
     def test_the_pin_is_the_pinned_foundry_version(self):
         from hacvsp import sig
         self.assertEqual(sig.pinned_cast(), support.spec.load_pins()["FOUNDRY_VERSION"].lstrip("v"))
+
+
+class FakeDocker:
+    """Answers the commands doctor runs, without Docker. The probe container's file is
+    made by the test's own user, so a test says which uid to read it as."""
+
+    def __init__(self, probe_fails: bool = False):
+        self.pins = support.spec.load_pins()
+        self.probe_fails = probe_fails
+        self.calls: list[list[str]] = []
+        self.probe_dir: Path | None = None
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append(list(cmd))
+        if cmd[1] == "info":
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[1:3] == ["image", "inspect"]:
+            wanted = {self.pins.get("TOOLS_IMAGE"): self.pins.get("TOOLS_IMAGE_DIGEST"),
+                      self.pins.get("KONTROL_IMAGE"): self.pins.get("KONTROL_IMAGE_DIGEST")}
+            if cmd[3] in wanted and wanted[cmd[3]] not in (None, "UNPINNED"):
+                return subprocess.CompletedProcess(cmd, 0, wanted[cmd[3]] + "\n", "")
+            return subprocess.CompletedProcess(cmd, 1, "", "No such image")
+        if cmd[1] == "run":
+            self.probe_dir = Path(cmd[cmd.index("--volume") + 1].split(":")[0])
+            if self.probe_fails:
+                return subprocess.CompletedProcess(cmd, 125, "", "docker: Error response from daemon: denied")
+            (self.probe_dir / "owner").write_text("")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        raise AssertionError(f"nothing in doctor runs {cmd}")
+
+
+OTHER = (65534, 65534)
+OWN = (os.geteuid(), os.getegid())
+
+
+class DoctorContainersUid(unittest.TestCase):
+    """Plan: the owner ruled on 2026-12-14 that doctor detects a host where the
+    containers run as another uid than the CLI and "should give the user all the info
+    they'll need". Captured on such a host that day: what the containers wrote showed as
+    owned by 65534, every stage failed at its first write under umask 0022, and Stage 14
+    failed on the engagement's own directories even under umask 0."""
+
+    def setUp(self):
+        self.reset()
+        self.addCleanup(self.reset)
+
+    @staticmethod
+    def reset():
+        docker._identity.update(asked=False, who=None, problem=None)
+
+    def failures(self, who, umask: int = 0o022, probe_fails: bool = False, **flags):
+        old = os.umask(umask)
+        self.addCleanup(os.umask, old)
+        fake = FakeDocker(probe_fails)
+        with mock.patch.object(docker.subprocess, "run", side_effect=fake), \
+             mock.patch.object(docker, "_owner", return_value=who), \
+             mock.patch.object(sig, "cast_status", return_value=("1.9.0", None)):
+            found = docker.doctor(allow_unpinned=True, **flags)
+        return [f for f in found if "cast" not in f], fake
+
+    def test_the_probe_container_has_no_network_and_leaves_nothing_behind(self):
+        _, fake = self.failures(OTHER)
+        probe = next(c for c in fake.calls if c[1] == "run")
+        self.assertEqual(probe[probe.index("--network") + 1], "none")
+        self.assertIn("--read-only", probe)
+        self.assertEqual(probe[probe.index("--entrypoint") + 1], "/bin/sh")
+        self.assertIn(support.spec.load_pins()["TOOLS_IMAGE"], probe)
+        self.assertFalse(fake.probe_dir.exists(), "the probe's directory stayed")
+
+    def test_another_uid_under_a_umask_that_closes_the_directories_fails_doctor(self):
+        said, _ = self.failures(OTHER, umask=0o022)
+        self.assertEqual(len(said), 1)
+        for needed in ("the tools image's containers write as uid 65534 (gid 65534)",
+                       f"the CLI runs as uid {os.geteuid()} (gid {os.getegid()})",
+                       "This shell's umask is 0022",
+                       "the directory each run makes, its copy of the checkout and its scratch",
+                       "would fail at its first write",
+                       "Start the CLI from a shell with `umask 0`",
+                       "chmod a+rwX engagements/<slug> engagements/<slug>/artifacts",
+                       "docs/OPERATIONS.md, section 8"):
+            with self.subTest(needed=needed):
+                self.assertIn(needed, said[0])
+
+    def test_the_cli_s_own_uid_raises_no_failure(self):
+        self.assertEqual(self.failures(OWN)[0], [])
+
+    def test_another_uid_under_umask_0_raises_no_failure_there(self):
+        """The engagement's own directories are then the stage check's to judge."""
+        self.assertEqual(self.failures(OTHER, umask=0o000)[0], [])
+
+    def test_a_probe_that_cannot_answer_fails_doctor_and_says_why(self):
+        said, _ = self.failures(OTHER, probe_fails=True)
+        self.assertEqual(len(said), 1)
+        self.assertIn("cannot say which uid the tools image's containers write as", said[0])
+        self.assertIn("could not write a file on this host", said[0])
+        self.assertIn("denied", said[0])
+
+    def test_doctor_does_not_probe_when_the_images_were_not_checked(self):
+        said, fake = self.failures(OTHER, allow_missing_images=True)
+        self.assertEqual(said, [])
+        self.assertFalse([c for c in fake.calls if c[1] == "run"])
+
+    def test_a_container_of_the_cli_s_primary_group_needs_only_the_group_bits(self):
+        """umask 0007 closes a directory to others and leaves it to the group."""
+        self.assertEqual(self.failures((65534, os.getegid()), umask=0o007)[0], [])
+        if os.getegid() != 65534:
+            said, _ = self.failures(OTHER, umask=0o007)
+            self.assertEqual(len(said), 1)
+            self.assertIn("This shell's umask is 0007", said[0])
+
+    def test_the_hint_names_the_host_and_both_settings(self):
+        with mock.patch.object(docker, "_owner", return_value=OTHER):
+            old = os.umask(0o022)
+            self.addCleanup(os.umask, old)
+            docker._identity.update(asked=False)
+            said = docker.host_hint()
+        self.assertIn("the tools image's containers write as uid 65534 (gid 65534), and the CLI runs as "
+                      f"uid {os.geteuid()}", said)
+        self.assertIn("this shell's umask is 0022: start the CLI from a shell with `umask 0`", said)
+        self.assertIn("once, before Stage 14: chmod a+rwX engagements/<slug> engagements/<slug>/artifacts", said)
+        with mock.patch.object(docker, "_owner", return_value=OTHER):
+            old = os.umask(0o000)
+            self.addCleanup(os.umask, old)
+            docker._identity.update(asked=False)
+            self.assertIn("this shell's umask is 0000, which is what the stages need", docker.host_hint())
+        with mock.patch.object(docker, "_owner", return_value=OWN):
+            docker._identity.update(asked=False)
+            self.assertIsNone(docker.host_hint())
+        with mock.patch.object(docker, "_run_probe", return_value=(None, "docker is down")):
+            docker._identity.update(asked=False)
+            self.assertIsNone(docker.host_hint())
+
+
+class StageDirectories(support.FixtureCase):
+    """Before any run record is made, the CLI asks whether the stage's container can
+    reach what it must write in the engagement, by the modes of the directories that
+    are there. `hacvsp audit` copies the engagement from the template, 0755 here."""
+
+    def setUp(self):
+        super().setUp()
+        self.eng = Engagement(self.root / "e")
+        self.dir = self.eng.dir
+        # The template's modes, whatever umask the test's shell has.
+        for path in (self.dir, self.dir / "artifacts"):
+            path.chmod(0o755)
+
+    def test_only_a_container_s_primary_gid_opens_the_group_bits(self):
+        """Captured 2026-12-14: the CLI user belonged to gid 65534 among its supplementary
+        groups, and the containers wrote as 65534. A 0775 directory looked open to them by
+        its group bits, and Stage 14's first real run failed on it."""
+        if os.getegid() == 65534:
+            self.skipTest("the CLI's primary group is 65534 on this host")
+        for path in (self.dir, self.dir / "artifacts"):
+            path.chmod(0o775)
+        of_its_group = (os.geteuid() + 1, self.dir.stat().st_gid)
+        self.assertEqual(docker.stage_directories(self.dir, 14, of_its_group), [])
+        self.assertEqual(docker.stage_directories(self.dir, 14, OTHER),
+                         [(self.dir, True), (self.dir / "artifacts", True)])
+
+    def test_every_stage_that_only_passes_through_is_fine_with_the_templates_modes(self):
+        for n in range(1, 14):
+            with self.subTest(stage=n):
+                self.assertEqual(docker.stage_directories(self.dir, n, OTHER), [])
+
+    def test_stage_14_needs_the_engagement_root_and_artifacts_writable(self):
+        self.assertEqual(docker.stage_directories(self.dir, 14, OTHER), [(self.dir, True), (self.dir / "artifacts", True)])
+
+    def test_the_cli_s_own_uid_is_never_blocked(self):
+        for n in range(1, 15):
+            with self.subTest(stage=n):
+                self.assertEqual(docker.stage_directories(self.dir, n, OWN), [])
+
+    def test_stage_12_is_judged_as_any_other_uid(self):
+        """Its container runs as the Kontrol image's uid, a third one."""
+        self.assertEqual(docker.stage_directories(self.dir, 12, OWN), [])
+        (self.dir / "artifacts").chmod(0o700)
+        self.assertEqual(docker.stage_directories(self.dir, 12, OWN), [(self.dir / "artifacts", False)])
+
+    def test_no_identity_no_answer(self):
+        (self.dir / "artifacts").chmod(0o700)
+        self.assertEqual(docker.stage_directories(self.dir, 14, None), [])
+
+
+class StageStopsBeforeTheRun(support.FixtureCase):
+    def setUp(self):
+        super().setUp()
+        self.eng = Engagement(self.root / "e")
+        self.args = argparse.Namespace(stage=14, engagement="demo", force=True, no_doctor=True,
+                                       allow_unpinned=False, detach=False)
+        self.stderr = io.StringIO()
+
+    def stage(self) -> None:
+        with mock.patch.object(eng_mod, "ENGAGEMENTS", self.root / "e" / "engagements"), \
+             mock.patch.object(cli.evidence, "target_state", return_value={"commit": COMMIT, "clean": True, "ignored": ""}), \
+             mock.patch.object(docker, "container_identity", return_value=(OTHER, None)), \
+             contextlib.redirect_stderr(self.stderr):
+            cli.cmd_stage(self.args)
+
+    def test_stage_14_stops_before_any_run_record_and_names_the_chmod(self):
+        """The first real run on 2026-12-14 failed inside Stage 14's container instead,
+        after thirteen stages, with PermissionError on /engagement/AUDIT_REPORT.md."""
+        with self.assertRaises(SystemExit):
+            self.stage()
+        said = self.stderr.getvalue()
+        self.assertIn("stage 14 cannot write in this engagement on this host", said)
+        self.assertIn("needs write and search there", said)
+        self.assertIn("Run: chmod a+rwX " + " ".join(
+            _ for _ in (str(self.eng.dir), str(self.eng.dir / "artifacts"))), said)
+        self.assertFalse((self.eng.dir / "artifacts" / "runs").exists(), "a run record was made")
+
+    def test_once_they_are_writable_the_stage_proceeds_to_its_run(self):
+        for path in (self.eng.dir, self.eng.dir / "artifacts"):
+            path.chmod(path.stat().st_mode | stat.S_IRWXO)
+        with mock.patch.object(cli.evidence, "start", side_effect=RuntimeError("reached the run")):
+            with self.assertRaisesRegex(RuntimeError, "reached the run"):
+                self.stage()
 
 
 if __name__ == "__main__":

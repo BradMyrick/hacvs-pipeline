@@ -157,19 +157,21 @@ works. HACVSP mitigates both sides in `docker/compose.yaml`:
 The cleaner global fix (all containers, no per-project config) is
 `/etc/docker/daemon.json`: `{"dns": ["1.1.1.1", "9.9.9.9"]}` + daemon restart.
 
-**`Permission denied` in the first step of every stage, or in Stage 14 on
-`/engagement/AUDIT_REPORT.md`**, on a host where Docker's containers run as
-another uid than the CLI. `stat -c %u engagements/<slug>/artifacts/runs/*/*`
-prints the owner of what the runs wrote: on such a host it is another uid than
-`id -u`. Such a container can write only into a world-writable directory, and
-two settings give it those:
-1. Start the CLI from a shell with `umask 0` (`umask 0` in the profile of the
-   user that runs it). Each run's directory, its copy of the checkout and its
-   scratch directory are made under the shell's umask.
+**A host where Docker's containers run as another uid than the CLI.** `hacvsp doctor`
+detects it: a container of the tools image writes one file, and doctor reads who owns
+it. `stat -c %u engagements/<slug>/artifacts/runs/*/*` shows the same on what earlier
+runs wrote. Such a container can write only into a directory open to that uid, and two
+settings give it those:
+1. Start the CLI from a shell with `umask 0` (`umask 0` in the profile of the user
+   that runs it). Each run's directory, its copy of the checkout and its scratch
+   directory are made under the shell's umask. Doctor fails before a stage when the
+   umask closes them, and says which uid the containers write as.
 2. Once, after `hacvsp audit`: `chmod a+rwX engagements/<slug>
    engagements/<slug>/artifacts`. The engagement is copied from
-   `engagements/_template/` and keeps that directory's modes, and Stage 14
-   writes `AUDIT_REPORT.md` and the bundle manifest there.
+   `engagements/_template/` and keeps that directory's modes, and Stage 14 writes
+   `AUDIT_REPORT.md` and the bundle manifest there. `hacvsp audit` prints this line
+   on such a host, and `hacvsp stage 14` stops before it makes a run record, naming
+   the directories and the command, until it has been run.
 
 A `chmod` run after a stage reaches the directories that stage made: the next
 run makes its own, under the umask. Before stage 12 the CLI widens the

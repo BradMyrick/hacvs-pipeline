@@ -12,7 +12,8 @@ Commands:
   status [--engagement SLUG]       gate ledger table + cadence rollup
   logs N --engagement SLUG         follow a (detached) stage log
   doctor [--allow-unpinned] [--allow-missing-images]
-                                   fail-closed hermetic-environment check
+                                   check the host before a stage: docker, pins, image
+                                   digests, cast, and the uid the containers write as
   sign ratifications|signoff|bundle --engagement SLUG --wallet W [--account NAME]
                                    the reviewer signs: EIP-712 through cast, on a
                                    Ledger, a Trezor, a browser wallet or a keystore
@@ -59,6 +60,14 @@ def cmd_init(args) -> None:
 def cmd_audit(args) -> None:
     name = args.name or Path(args.repo.rstrip("/")).name
     eng_mod.create(name, args.repo, args.commit, subdir=args.subdir)
+    # The engagement is made: on a host where the containers write as another uid,
+    # this is the moment to say what the stages will need there.
+    try:
+        hint = docker.host_hint()
+    except Exception:  # noqa: BLE001 - a hint never stops an engagement being made
+        hint = None
+    if hint:
+        print(hint)
 
 
 def _gate_eval(eng_dir: Path, n: int, run_id: str | None = None) -> dict:
@@ -119,6 +128,14 @@ def cmd_stage(args) -> None:
         before = evidence.target_state(eng_dir)
     except evidence.EvidenceError as exc:
         die(f"cannot read client checkout state before stage {n}: {exc}")
+
+    # Before any run record is made: can this stage's container write in the engagement?
+    who, _ = docker.container_identity()
+    blocked = docker.stage_directories(eng_dir, n, who)
+    if blocked:
+        die(f"stage {n} cannot write in this engagement on this host: "
+            + "; ".join(docker.why_blocked(path, write) for path, write in blocked)
+            + ". Run: chmod a+rwX " + " ".join(docker.shown(path) for path, _ in blocked))
 
     allow = []
     if args.allow_unpinned:
