@@ -1,7 +1,7 @@
 """Governance the auditor controls: suppressions and exceptions.
 
 An entry is data. Whether it is ratified is a signature question, and `ratified()`
-answers it from one: a HacsspRatification (lib/hacvsp/sig.py) by a registered auditor
+answers it from one: a HacvspRatification (lib/hacvsp/sig.py) by a registered auditor
 over this engagement, this commit and the two roots defined here. An entry that exists
 and is not covered by that signature suppresses nothing. No entry needs a signature of
 its own: each is covered through the root, which is why an entry changed, added or
@@ -245,7 +245,7 @@ def ratification_fields(run: ev.Run, suppressions: list[dict], exceptions: list[
 
 
 def ratified(c, run: ev.Run, entries: list[dict], kind: str = "suppression") -> bool:
-    """Whether the auditor ratified these entries for this commit: a HacsspRatification
+    """Whether the auditor ratified these entries for this commit: a HacvspRatification
     by a registered auditor over this engagement, this commit, the root of every valid
     suppression and the root of every valid exception. The signature is read through
     `sig.signed`, which adds the checks that say why one does not hold."""

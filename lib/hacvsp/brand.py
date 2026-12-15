@@ -23,11 +23,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Retired names, titles and assurance words, as AGENTS.md's vocabulary lists them,
-# and one misspelling: the project's name with two letters transposed. It entered
-# with commit 59bfa55, in the four EIP-712 type names, and reached fourteen files
-# before the owner had it corrected (2026-12-14). The same slip had made a stray
-# package directory before. The name is HACVSP, Hacvsp in a type name, hacvsp as
-# the package and the command.
+# and the project's name misspelled: hac followed by three of the letters s, v and p
+# in any order but the right one. Two forms have been written. Hacsvp, in the four
+# EIP-712 type names from commit 59bfa55, reaching fourteen files before the owner
+# had it corrected (2026-12-14). Hacssp, twice in the docstrings of governance.py,
+# found and corrected 2026-12-15. The same slips made a stray package directory once
+# and wrong paths in the agent's own commands. The name is HACVSP, Hacvsp in a type
+# name, hacvsp as the package and the command.
 RETIRED = [
     r"proven safe",
     r"certif",
@@ -39,7 +41,7 @@ RETIRED = [
     r"security review",
     r"audited",
     r"guaranteed",
-    r"hacsvp",
+    r"\bhac(?!vsp)[svp]{3}",
 ]
 PATTERN = re.compile("|".join(RETIRED), re.IGNORECASE)
 EXEMPT_FILES = ("AGENTS.md", "lib/hacvsp/brand.py", "tests/test_brand.py")

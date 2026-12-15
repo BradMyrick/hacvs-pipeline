@@ -116,15 +116,19 @@ class TheNameOfTheProject(unittest.TestCase):
     corrected everywhere". Two letters transposed entered with commit 59bfa55, in the
     four EIP-712 type names, and reached fourteen files. The same slip had made a
     stray package directory before (tools/ui-dashboard/test_pkg_guard.py records it).
-    brand fails on the transposed form now, in either case."""
+    A second form, Hacssp, was found twice in governance.py's docstrings on 2026-12-15,
+    and the same hand wrote wrong paths in its own commands that day. So brand fails
+    on the family: hac and then three of s, v and p in any order but the right one."""
 
-    TRANSPOSED = re.compile(r"hacsvp", re.IGNORECASE)
+    MISSPELLED = re.compile(r"\bhac(?!vsp)[svp]{3}", re.IGNORECASE)
 
-    def test_the_transposed_name_is_a_hit_in_either_case_and_the_right_ones_are_not(self):
-        for text in ("contract HacsvpRatification", "hacsvp ui", "the HACSVP pipeline"):
+    def test_a_misspelled_name_is_a_hit_in_either_case_and_the_right_one_is_not(self):
+        for text in ("contract HacsvpRatification", "hacsvp ui", "the HACSVP pipeline",
+                     "contract HacsspRatification", "a hacvps directory", "HACSPV"):
             with self.subTest(text=text):
                 self.assertEqual(len(brand.line_hits("x.md", text)), 1, text)
-        for text in ("HacvspRatification", "HACVSP is a 14-stage gated audit pipeline", "hacvsp stage 1"):
+        for text in ("HacvspRatification", "HACVSP is a 14-stage gated audit pipeline", "hacvsp stage 1",
+                     "the package lib/hacvsp and the command hacvsp"):
             with self.subTest(text=text):
                 self.assertEqual(brand.line_hits("x.md", text), [], text)
 
@@ -132,9 +136,17 @@ class TheNameOfTheProject(unittest.TestCase):
         text = "Born from a real incident: a transposed package name (hacsvp/hacvsp) created a"
         self.assertEqual(brand.line_hits("tools/ui-dashboard/test_pkg_guard.py", text), [])
 
-    def test_the_repository_holds_no_transposed_name(self):
-        hits = [hit for hit in brand.scan() if self.TRANSPOSED.search(hit[2])]
-        self.assertEqual(hits, [])
+    def test_the_repository_holds_no_misspelled_name(self):
+        """Reads the files itself, so it does not depend on brand's own list: on the code
+        before 2026-12-15 brand could not see Hacssp, and this test can."""
+        for path in brand.scanned_files():
+            if path in brand.EXEMPT_FILES:
+                continue
+            text = (brand.REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
+            for number, line in enumerate(text.splitlines(), start=1):
+                if brand.EXEMPT_LINES.search(line):
+                    continue
+                self.assertIsNone(self.MISSPELLED.search(line), f"{path}:{number}: {line.strip()}")
 
 
 class TheLongName(unittest.TestCase):
