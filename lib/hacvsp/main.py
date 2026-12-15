@@ -103,8 +103,13 @@ def _int_env(key: str) -> int:
 
 def _stage_params(n: int) -> dict:
     params: dict = {}
-    if n == 9 and os.environ.get("HACVSP_MUTATION_LIMIT"):
-        params["mutation_limit"] = _int_env("HACVSP_MUTATION_LIMIT")
+    if n == 9:
+        # A full run records its limit too: 0 is every mutant, the runner's own
+        # convention and what the gate's hand-written evidence holds. Until
+        # 2026-12-15 nothing was recorded when the shell set no cap, and the gate
+        # refused every full run with "params.mutation_limit is None, not a count".
+        params["mutation_limit"] = (_int_env("HACVSP_MUTATION_LIMIT")
+                                    if os.environ.get("HACVSP_MUTATION_LIMIT") else 0)
     if n == 10:
         for env_key, param_key in (("HACVSP_INV_RUNS", "inv_runs"), ("HACVSP_INV_DEPTH", "inv_depth")):
             if os.environ.get(env_key):
