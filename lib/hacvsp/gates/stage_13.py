@@ -2,7 +2,7 @@
 
 Checks the three review documents and their mandatory sections directly, checks
 artifacts/ACCESS_CONTROL_MATRIX.json, verifies governance ratification when any
-suppression or exception is present, rebuilds HacsvpStageSignoff from the
+suppression or exception is present, rebuilds HacvspStageSignoff from the
 engagement's own digests, and verifies the EIP-712 wallet signature through
 cast 1.9.0 against review/REVIEWERS.json (role 'auditor').
 

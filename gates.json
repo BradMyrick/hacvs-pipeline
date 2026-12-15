@@ -126,7 +126,7 @@
       "stage": "cryptographic_attestation_and_proof_packaging",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "Manifest digests recomputed from disk, HacsvpBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present.",
+      "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present.",
       "artifacts_expected": []
     }
   ]

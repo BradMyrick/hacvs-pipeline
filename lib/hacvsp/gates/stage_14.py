@@ -5,7 +5,7 @@ headings, and published bundle file list. Recomputes the SHA-256 of every file i
 artifacts/bundle-manifest.json from disk and recomputes bundle_digest. Checks that
 the report names the pinned commit and every mandatory section, checks
 artifacts/provenance.intoto.jsonl for an in-toto statement at the pinned commit,
-and verifies HacsvpBundleAttestation through cast 1.9.0 against review/REVIEWERS.json.
+and verifies HacvspBundleAttestation through cast 1.9.0 against review/REVIEWERS.json.
 """
 from __future__ import annotations
 

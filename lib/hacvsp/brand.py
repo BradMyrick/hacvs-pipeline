@@ -19,7 +19,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Retired names, titles and assurance words, as AGENTS.md's vocabulary lists them.
+# Retired names, titles and assurance words, as AGENTS.md's vocabulary lists them,
+# and one misspelling: the project's name with two letters transposed. It entered
+# with commit 59bfa55, in the four EIP-712 type names, and reached fourteen files
+# before the owner had it corrected (2026-12-14). The same slip had made a stray
+# package directory before. The name is HACVSP, Hacvsp in a type name, hacvsp as
+# the package and the command.
 RETIRED = [
     r"proven safe",
     r"certif",
@@ -31,11 +36,18 @@ RETIRED = [
     r"security review",
     r"audited",
     r"guaranteed",
+    r"hacsvp",
 ]
 PATTERN = re.compile("|".join(RETIRED), re.IGNORECASE)
 EXEMPT_FILES = ("AGENTS.md", "lib/hacvsp/brand.py", "tests/test_brand.py")
 EXEMPT_DIRS = ("old",)
-EXEMPT_LINES = re.compile(r"ca-certificates", re.IGNORECASE)
+# ca-certificates: the "certif" of a package name, not a claim. The other line is
+# the tripwire that records the incident it was born from.
+EXEMPT_LINES = re.compile(r"ca-certificates|hacsvp/hacvsp", re.IGNORECASE)
+# The long name is written once, as the README's title, and nowhere else: the owner,
+# 2026-12-14 ("just don't use the long name everywhere, that doesn't mean remove it
+# completely"). "security pipeline" stays retired in every other line of every file.
+EXEMPT_TITLE = {"README.md": "# HACVSP: High Accuracy Contract Verification & Security Pipeline"}
 
 
 def scanned_files(root: Path = REPO_ROOT) -> list[str]:
@@ -55,6 +67,8 @@ def line_hits(path: str, text: str) -> list[tuple[str, int, str]]:
         return []
     found = []
     for number, line in enumerate(text.splitlines(), start=1):
+        if path in EXEMPT_TITLE and number == 1 and line == EXEMPT_TITLE[path]:
+            continue
         if PATTERN.search(line) and not EXEMPT_LINES.search(line):
             found.append((path, number, line))
     return found

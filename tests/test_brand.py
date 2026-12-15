@@ -1,6 +1,7 @@
 """hacvsp brand: the retired words, and where they still are."""
 import contextlib
 import io
+import re
 import subprocess
 import tempfile
 import unittest
@@ -85,6 +86,63 @@ class Retired(unittest.TestCase):
         for path, number, line in hits:
             self.assertIn(path, known)
             self.assertGreaterEqual(number, 1)
+
+
+class TheNameOfTheProject(unittest.TestCase):
+    """The owner, 2026-12-14: "the types and all references to this project should be
+    HACVSP. not hacsvp. ... where did this hacsvp error come from, it needs to be
+    corrected everywhere". Two letters transposed entered with commit 59bfa55, in the
+    four EIP-712 type names, and reached fourteen files. The same slip had made a
+    stray package directory before (tools/ui-dashboard/test_pkg_guard.py records it).
+    brand fails on the transposed form now, in either case."""
+
+    TRANSPOSED = re.compile(r"hacsvp", re.IGNORECASE)
+
+    def test_the_transposed_name_is_a_hit_in_either_case_and_the_right_ones_are_not(self):
+        for text in ("contract HacsvpRatification", "hacsvp ui", "the HACSVP pipeline"):
+            with self.subTest(text=text):
+                self.assertEqual(len(brand.line_hits("x.md", text)), 1, text)
+        for text in ("HacvspRatification", "HACVSP is a 14-stage gated audit pipeline", "hacvsp stage 1"):
+            with self.subTest(text=text):
+                self.assertEqual(brand.line_hits("x.md", text), [], text)
+
+    def test_the_one_line_that_records_the_incident_may_name_it(self):
+        text = "Born from a real incident: a transposed package name (hacsvp/hacvsp) created a"
+        self.assertEqual(brand.line_hits("tools/ui-dashboard/test_pkg_guard.py", text), [])
+
+    def test_the_repository_holds_no_transposed_name(self):
+        hits = [hit for hit in brand.scan() if self.TRANSPOSED.search(hit[2])]
+        self.assertEqual(hits, [])
+
+
+class TheLongName(unittest.TestCase):
+    """The owner, 2026-12-14: the README's title is "HACVSP High Accuracy Contract
+    Verification & Security Pipeline"; then "I didn't make that rule so remove it" (the
+    rule that retired the long name everywhere), and "just don't use the long name
+    everywhere, that doesn't mean remove it completely". So it is written once, as the
+    README's title, and "security pipeline" stays retired in every other line."""
+
+    TITLE = "# HACVSP: High Accuracy Contract Verification & Security Pipeline"
+
+    def test_the_readme_s_title_is_the_long_name_and_it_is_its_first_line(self):
+        lines = (brand.REPO_ROOT / "README.md").read_text().splitlines()
+        self.assertEqual(lines[0], self.TITLE)
+        self.assertEqual(brand.EXEMPT_TITLE, {"README.md": self.TITLE})
+
+    def test_the_title_line_is_left_alone_in_the_readme_and_nowhere_else(self):
+        self.assertEqual(brand.line_hits("README.md", self.TITLE + "\n"), [])
+        self.assertEqual(len(brand.line_hits("docs/x.md", self.TITLE + "\n")), 1)
+        self.assertEqual(len(brand.line_hits("README.md", self.TITLE + "\n" + self.TITLE + "\n")), 1)
+
+    def test_the_long_name_in_the_body_is_still_retired(self):
+        for text in ("The High Accuracy Contract Verification & Security Pipeline runs 14 stages.\n",
+                     "HACVSP (High Accuracy Contract Verification & Security Pipeline)\n"):
+            with self.subTest(text=text.strip()):
+                self.assertEqual(len(brand.line_hits("README.md", text)), 1)
+
+    def test_the_readme_spells_it_out_once(self):
+        readme = (brand.REPO_ROOT / "README.md").read_text()
+        self.assertEqual(readme.count("Security Pipeline"), 1)
 
 
 if __name__ == "__main__":

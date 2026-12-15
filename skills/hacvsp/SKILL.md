@@ -53,7 +53,7 @@ tests at the bytecode level, with per-proof vacuity rationale in `review/KONTROL
   then `hacvsp gate N --run <run_id>` when finished.
 * **Rule 5 (Suppressions).** `governance/suppressions.json` entries specify
   tool, finding_id, file, line_range/function/package, commit, justification,
-  and reviewer. Entries take effect only under an EIP-712 `HacsvpRatification`
+  and reviewer. Entries take effect only under an EIP-712 `HacvspRatification`
   signed with `hacvsp sign ratifications --engagement <slug> --wallet ...`.
 * **Rule 6 (Secrets discipline).** RPC URLs live in `engagements/<slug>/.env`
   (0600, gitignored). Log names, never values.

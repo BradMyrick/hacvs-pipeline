@@ -8,7 +8,7 @@ run_tool attest-assemble python3 "$PIPELINE/tools/attest/attest.py" assemble --e
   || fail "bundle assembly failed"
 
 # Copy manifest snapshot into the run for the seal record; the Stage 14 gate
-# recomputes every file's SHA-256 from disk and verifies HacsvpBundleAttestation
+# recomputes every file's SHA-256 from disk and verifies HacvspBundleAttestation
 # in signatures/bundle-attestation.{eip712.json,sig} via cast 1.9.0.
 if [ -f "$ENG/artifacts/bundle-manifest.json" ]; then
   cp "$ENG/artifacts/bundle-manifest.json" "$ART/bundle-manifest.json"

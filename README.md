@@ -1,4 +1,4 @@
-# HACVSP: kodr.pro's smart contract audit pipeline
+# HACVSP: High Accuracy Contract Verification & Security Pipeline
 
 **v0.2.0 · EVM · fail-closed · two cadences · the auditor in the loop**
 

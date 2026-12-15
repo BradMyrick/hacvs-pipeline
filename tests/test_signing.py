@@ -139,7 +139,7 @@ class WithAStub(SignCase):
 
     def test_the_command_names_the_file_and_the_command_that_verifies_it_again(self):
         _, said = self.run_sign()
-        self.assertIn("HacsvpRatification written: ratifications.eip712.json and ratifications.sig", said)
+        self.assertIn("HacvspRatification written: ratifications.eip712.json and ratifications.sig", said)
         self.assertIn("cast wallet verify --data --from-file ", said)
 
     def test_an_account_needs_a_name_and_cast_gets_it(self):
