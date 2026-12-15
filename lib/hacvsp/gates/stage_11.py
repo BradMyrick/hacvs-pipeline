@@ -44,6 +44,8 @@ and whether a proof's symbolic inputs are the ones its property is about.
 Artifacts the runner must seal for this gate (names are this gate's contract). The
 runner on this branch does not do any of this yet:
   out/build-info/*.json          forge build --build-info --force: the build all of this is about
+  forge-build-command.json       the forge build the runner ran, with forge's dynamic test
+                                 linking off (build.forge_command reads it)
   smt/<source>.in.json           the standard-JSON input solc was given for that source
   smt/<source>.out.json          what solc wrote
   smt/<source>.command.json      the command solc was given: the binary of the compiler the
@@ -85,6 +87,12 @@ SPEC_MYTHRIL = "Mythril"
 SMT_DIR, MYTHRIL_DIR = "smt/", "mythril/"
 HEVM_REPORT, HEVM_COMMAND = "hevm-report.txt", "hevm-command.json"
 HEVM_ASKED = ["hevm", "test", "--prefix", solast.PROOF_PREFIX]
+BUILD_COMMAND = "forge-build-command.json"
+# forge 1.9.0's dynamic test linking rewrites a test's `new X()` into a call to vm.deployCode,
+# which hevm 0.58.0 does not know: a proof that holds then fails with "all branches reverted"
+# (captured 2026-12-15). Stage 11 builds with the linking off, and this is the command.
+FORGE_BUILD_ASKED = ["env", "FOUNDRY_DYNAMIC_TEST_LINKING=false", "forge", "build", "--build-info",
+                     "--ast", "--force"]
 SOLVER = "z3"
 SMT_TOOL, MYTHRIL_TOOL = "solc-smtchecker", "mythril"
 # myth exits 1 when its report holds an issue and 0 when it holds none. That exit
@@ -462,6 +470,15 @@ def evaluate(c: Collector, run: ev.Run) -> None:
         return
     if not c.files(solast.BUILD_INFO):
         return
+    if not c.artifact(BUILD_COMMAND):
+        c.add("build.forge_command", False,
+              f"{BUILD_COMMAND} is missing: the run does not say how its build was made")
+    else:
+        argv = c.parse("build.forge_command", lambda: _command(run.text(BUILD_COMMAND), BUILD_COMMAND))
+        if argv is not None:
+            c.add("build.forge_command", argv == FORGE_BUILD_ASKED,
+                  f"the build ran {argv}, and this gate reads {FORGE_BUILD_ASKED}: with forge's "
+                  "dynamic test linking on, hevm cannot follow a proof's own `new`")
     files = c.parse("build.sources", lambda: solast.load_build_info_files(run))
     if files is None:
         return

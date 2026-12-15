@@ -214,6 +214,23 @@ class HevmReader(unittest.TestCase):
             hevm.parse_report(text)
 
 
+    def test_the_cheat_code_hevm_does_not_know_is_kept_under_the_warning_line(self):
+        """hevm 0.58.0 on a proof that deploys its target with `new`, as forge 1.9.0 builds it
+        (dynamic test linking on)."""
+        report = hevm.parse_report(hevm_text("deploy-code-not-recognized.txt"))
+        self.assertEqual(report["passed"], ["test_Proof_setThenRead"])
+        self.assertEqual(report["failed"], ["test_Proof_deployAndSet"])
+        self.assertEqual(len(report["warnings"]), 2)
+        self.assertTrue(any("Cheat code not recognized: 0x9a8325a0" in w for w in report["warnings"]),
+                        report["warnings"])
+
+    def test_with_the_linking_off_the_same_proof_passes(self):
+        report = hevm.parse_report(hevm_text("deploy-with-linking-off.txt"))
+        self.assertEqual(report["passed"], ["test_Proof_deployAndSet", "test_Proof_setThenRead"])
+        self.assertEqual(report["failed"], [])
+        self.assertEqual(report["warnings"], [])
+
+
 class MythrilReader(unittest.TestCase):
     def test_a_clean_report(self):
         self.assertEqual(mythril.parse_report(mythril_text("clean-probe.json")),
@@ -349,6 +366,34 @@ class Stage11(support.FixtureCase):
         self.assertEqual(self.check(verdict, "analysis.compiler").detail,
                          "the sealed build-info names 2 compiler(s) (0.8.38, 0.8.39); this "
                          "stage analyses with the one the client's build used")
+
+    # ---- the build the runner ran ----
+
+    def test_a_run_that_does_not_say_how_it_was_built_is_no_go(self):
+        files = clean_run()
+        del files["forge-build-command.json"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, "build.forge_command").detail,
+                         "forge-build-command.json is missing: the run does not say how its "
+                         "build was made")
+
+    def test_a_build_with_the_linking_on_is_no_go_and_says_what_hevm_cannot_follow(self):
+        files = clean_run()
+        files["forge-build-command.json"] = ["env", "forge", "build", "--build-info", "--ast", "--force"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("FOUNDRY_DYNAMIC_TEST_LINKING=false", self.check(verdict, "build.forge_command").detail)
+        self.assertIn("hevm cannot follow a proof's own `new`", self.check(verdict, "build.forge_command").detail)
+
+    def test_a_proof_hevm_could_not_explore_is_no_go_and_the_cheat_code_is_named(self):
+        """Captured 2026-12-15: the gate refused this run before the runner changed, and one
+        of its checks said why. That is what keeps a wrong build from passing silently."""
+        files = clean_run()
+        files["hevm-report.txt"] = hevm_text("deploy-code-not-recognized.txt")
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("Cheat code not recognized: 0x9a8325a0", self.check(verdict, "hevm.finished").detail)
 
     # ---- a run with nothing to report ----
 

@@ -13,7 +13,14 @@ OUT_DIR="$(forge config --json 2>/dev/null | python3 -B -c 'import json,sys; pri
 [ "$OUT_DIR" = "out" ] || fail "foundry.toml sets out = '${OUT_DIR}': hevm reads out/ at the project root, so this repository's artifacts cannot be read"
 
 note "building build-info with AST"
-run_tool forge-build forge build --build-info --ast --force || fail "forge build failed"
+# forge 1.9.0's dynamic test linking (on by default) rewrites a test's `new X()` into a
+# call to vm.deployCode through a generated helper contract, and hevm 0.58.0 does not know
+# that cheat code: a proof that holds then fails with "all branches reverted" (captured
+# 2026-12-15). So this stage's build has the linking off, and hevm sees the proof's own
+# `new`. The command is one array: written to the artifacts from it, and run from it.
+FORGE_BUILD=(env FOUNDRY_DYNAMIC_TEST_LINKING=false forge build --build-info --ast --force)
+python3 -B -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${FORGE_BUILD[@]}" > "$ART/forge-build-command.json"
+run_tool forge-build "${FORGE_BUILD[@]}" || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
 cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null || fail "no build-info JSON produced"
 

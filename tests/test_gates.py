@@ -56,11 +56,13 @@ MYTHRIL_ASKED_11 = ["myth", "analyze", SOURCE_11, "--solv", "0.8.38", "-o", "jso
 # The build-info of this evidence names 0.8.38, so both analyses name 0.8.38: the compiler
 # the client's build used, which is what the gate holds them to.
 SOLC_ASKED_11 = ["/root/.svm/0.8.38/solc-0.8.38", "--standard-json", "--base-path", ".", "--allow-paths", "/work"]
+FORGE_BUILD_ASKED_11 = ["env", "FOUNDRY_DYNAMIC_TEST_LINKING=false", "forge", "build", "--build-info", "--ast", "--force"]
 
 
 def stage11_files() -> dict:
     return {
         "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
+        "forge-build-command.json": list(FORGE_BUILD_ASKED_11),
         f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.in.json"),
         f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.json"),
         f"smt/{SOURCE_11}.command.json": list(SOLC_ASKED_11),

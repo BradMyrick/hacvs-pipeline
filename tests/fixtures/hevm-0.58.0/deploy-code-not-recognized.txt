@@ -1,0 +1,12 @@
+Checking 1 function(s) in contract test/proofs/ProofDeploy.t.sol:ProofDeploy
+[96m[RUNNING][0m test_Proof_deployAndSet(uint256)
+   [31m[FAIL][0m test_Proof_deployAndSet
+   [33m[WARNING][0m test_Proof_deployAndSet all branches reverted
+
+   [33m[WARNING][0m hevm was only able to partially explore the test test_Proof_deployAndSet due to: 
+      2x -> Cheat code not recognized: 0x9a8325a0 in file "test/proofs/ProofDeploy.t.sol" on line 13
+
+Checking 1 function(s) in contract test/proofs/ProofProbe.t.sol:ProofProbe
+[96m[RUNNING][0m test_Proof_setThenRead(uint256)
+   [32m[PASS][0m test_Proof_setThenRead
+
