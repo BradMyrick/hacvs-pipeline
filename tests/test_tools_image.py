@@ -140,64 +140,111 @@ class SolhintLock(unittest.TestCase):
         self.assertIn('test "$(solhint --version)" = "${SOLHINT_VERSION}"', DOCKERFILE)
 
 
-class CompilerRegistered(unittest.TestCase):
-    """Mythril and forge each look for a compiler by version, and download one where
-    they find none. Neither checks the download against SOLC_SHA256, and a Mythril
-    that cannot download one reports an empty analysis and exits 0. The verified
-    binary is copied to both places.
+class CompilersFromThePin(unittest.TestCase):
+    """The solc pull request (D63, D65). The owner, 2026-12-14: "docker/pins.env is the one
+    place that says which compilers the tools image carries. Adding or swapping one there
+    realigns everything else; nothing else names a version."
 
-    forge prints nothing when it installs a compiler: on 2026-12-11 it installed one
-    into /root/.svm and its log held three lines, none about it. So the proof that
-    forge used the copy is that the step runs with no network, and its forge build
-    succeeds there. A first version of the step looked for an `installing solc`
-    line instead, and passed with forge having installed one."""
+    The definition names no compiler, no build and no hash. Its last four steps install the
+    pin file's own table, hold Mythril's library to it, take forge-std at a pinned commit,
+    and prove every tool at work with each compiler, with no network. The scripts they run
+    are executed by tests/test_compiler_check.py.
 
-    def block(self) -> str:
-        return next(b for b in run_blocks() if "/root/.solcx" in b)
+    forge prints nothing when it installs a compiler: on 2026-12-11 it installed one into
+    /root/.svm and its log held three lines, none about it. So the proof that forge used the
+    installed copies is that the check runs with no network and succeeds there. A first
+    version of the step before these looked for an `installing solc` line instead, and
+    passed with forge having installed one."""
 
-    def test_the_pinned_binary_is_copied_where_mythril_and_forge_look(self):
-        pins = spec.load_pins()
-        block = self.block()
-        for path in ("/root/.solcx/solc-v${SOLC_VERSION}",
-                     "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"):
-            self.assertIn(f'cp /usr/local/bin/solc "{path}"', block)
-        expanded = expand(block, pins)
-        self.assertIn(f'cp /usr/local/bin/solc "/root/.solcx/solc-v{pins["SOLC_VERSION"]}"', expanded)
-        self.assertIn(f'cp /usr/local/bin/solc "/root/.svm/{pins["SOLC_VERSION"]}'
-                      f'/solc-{pins["SOLC_VERSION"]}"', expanded)
+    def block(self, needle: str) -> str:
+        return next(b for b in run_blocks() if needle in b)
 
-    def test_it_fetches_nothing_and_has_no_network(self):
-        block = self.block()
-        self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
-        for word in ("curl", "pip install", "foundryup", "apt-get"):
-            self.assertNotIn(word, block)
+    @staticmethod
+    def code(text: str) -> str:
+        """The instructions of a file, without the comments, which name what they explain."""
+        return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
 
-    def test_the_build_stops_unless_both_copies_name_the_pinned_version(self):
-        block = self.block()
-        for path in ("/root/.solcx/solc-v${SOLC_VERSION}", "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"):
-            self.assertIn(f'"{path}" --version | grep "Version: ${{SOLC_VERSION}}+${{SOLC_COMMIT}}"', block)
-        self.assertIn("solcx.get_installed_solc_versions()", block)
-        self.assertIn("== ['${SOLC_VERSION}']", block)
+    def mounts(self, block: str) -> dict:
+        """What a RUN step mounts, by the path it takes from the repository."""
+        return dict(re.findall(r"--mount=type=(?:bind|cache),source=(\S+),target=(\S+)", block))
 
-    def test_forge_is_shown_to_use_the_copy_by_having_no_other_way(self):
-        block = self.block()
-        self.assertIn('solc_version = "%s"\\n\' "${SOLC_VERSION}" > /tmp/compiler-check/foundry.toml', block)
-        self.assertIn("(cd /tmp/compiler-check && forge build --force > /tmp/compiler-check.log 2>&1)", block)
-        self.assertIn('grep -q "Compiler run successful" /tmp/compiler-check.log', block)
-        self.assertIn('echo "${SOLC_SHA256}  /root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" | sha256sum -c -', block)
-        # What forge logs says nothing about whether it installed a compiler.
-        self.assertNotIn("installing solc", block)
+    def test_the_definition_and_compose_name_no_compiler_build_or_hash_of_their_own(self):
+        for word in ("ARG SOLC", "solc-linux-amd64", "SOLC_VERSION", "SOLC_COMMIT", "SOLC_SHA256"):
+            with self.subTest(where="the definition", word=word):
+                self.assertNotIn(word, self.code(DOCKERFILE))
+        for word in ("SOLC", "solc"):
+            with self.subTest(where="compose", word=word):
+                self.assertNotIn(word, self.code(COMPOSE))
 
-    def test_it_comes_after_the_verified_download_and_after_mythrils_venv(self):
+    def test_every_compiler_is_installed_from_the_pin_file_by_the_script(self):
+        block = self.block("install_compilers.sh")
+        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+                                              "docker/compiler-check/install_compilers.sh":
+                                                  "/tmp/install_compilers.sh"})
+        self.assertIn("bash /tmp/install_compilers.sh /tmp/hacvsp-pins.env", block)
+
+    def test_the_pin_file_is_in_no_layer(self):
+        """A re-pin records an image digest in docker/pins.env. Were the file copied into
+        the image, every step after the copy would build again."""
+        self.assertNotIn("COPY docker/pins.env", DOCKERFILE)
+        self.assertNotIn("ADD docker/pins.env", DOCKERFILE)
+
+    def test_the_compilers_are_installed_after_every_tool(self):
         blocks = run_blocks()
-        at = blocks.index(self.block())
-        download = next(i for i, b in enumerate(blocks) if "solc-linux-amd64-v${SOLC_VERSION}" in b)
-        venv = next(i for i, b in enumerate(blocks) if "python3 -m venv /opt/venv-mythril" in b)
-        self.assertLess(download, at)
-        self.assertLess(venv, at)
+        at = blocks.index(self.block("install_compilers.sh"))
+        for tool, marker in (("z3", "venv-z3"), ("forge", "foundryup"), ("slither", "venv-slither"),
+                             ("mythril", "venv-mythril"), ("crytic-compile", "venv-crytic"),
+                             ("solhint", "npm ci"), ("node", "/opt/node"), ("gambit", "gambit"),
+                             ("hevm", "hevm"), ("echidna", "echidna"), ("medusa", "medusa"),
+                             ("cosign", "cosign"), ("syft", "syft"), ("trivy", "trivy")):
+            with self.subTest(tool=tool):
+                self.assertLess(next(i for i, b in enumerate(blocks) if marker in b), at)
 
-    def test_nothing_of_the_check_stays_in_the_image(self):
-        self.assertTrue(self.block().rstrip().endswith("rm -rf /tmp/compiler-check /tmp/compiler-check.log"))
+    def test_mythrils_library_lists_exactly_the_carried_compilers_with_no_network(self):
+        block = self.block("solcx_lists.py")
+        self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
+        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+                                              "docker/compiler-check/solcx_lists.py":
+                                                  "/tmp/compiler-check-solcx.py"})
+        self.assertIn("/opt/venv-mythril/bin/python /tmp/compiler-check-solcx.py /tmp/hacvsp-pins.env",
+                      block)
+        blocks = run_blocks()
+        self.assertLess(blocks.index(self.block("install_compilers.sh")), blocks.index(block))
+
+    def test_forge_std_is_taken_at_the_pinned_commit_and_the_build_stops_while_it_is_unpinned(self):
+        pins = spec.load_pins()
+        self.assertRegex(pins["FORGE_STD_COMMIT"], r"^[0-9a-f]{40}$")
+        self.assertRegex(DOCKERFILE, r"(?m)^ARG FORGE_STD_COMMIT=UNPINNED$")
+        self.assertIn("        FORGE_STD_COMMIT: ${FORGE_STD_COMMIT}\n", COMPOSE)
+        clones = [b for b in run_blocks() if "github.com/foundry-rs/forge-std" in b]
+        self.assertEqual(len(clones), 1, "forge-std is cloned in one step")
+        clone = clones[0]
+        self.assertIn('test "${FORGE_STD_COMMIT}" != "UNPINNED"', clone)
+        self.assertIn('git -C /forge-std checkout -q --detach "${FORGE_STD_COMMIT}"', clone)
+        self.assertIn('test "$(git -C /forge-std rev-parse HEAD)" = "${FORGE_STD_COMMIT}"', clone)
+        self.assertIn("--mount=type=cache,target=/forge-std", clone)
+
+    def test_every_tool_is_proven_against_every_compiler_with_no_network(self):
+        block = self.block("prove-all.sh")
+        self.assertTrue(block.startswith("--network=none "), "the step runs with no network")
+        self.assertEqual(self.mounts(block), {"docker/pins.env": "/tmp/hacvsp-pins.env",
+                                              "docker/compiler-check": "/compiler-check",
+                                              "lib": "/hacvsp-lib"})
+        self.assertIn("--mount=type=cache,target=/forge-std", block)
+        self.assertIn("HACVSP_LIB=/hacvsp-lib bash /compiler-check-run/prove-all.sh /tmp/hacvsp-pins.env",
+                      block)
+        self.assertEqual(block, run_blocks()[-1], "nothing is installed after the proof")
+        self.assertTrue(block.rstrip().endswith("rm -rf /compiler-check-run"))
+
+    def test_nothing_of_the_last_four_steps_is_in_a_layer(self):
+        """A file copied in and removed in a later step is out of the image's filesystem and
+        still in its layers. These steps mount what they read."""
+        copied = re.findall(r"(?m)^(?:COPY|ADD) (\S+)", DOCKERFILE)
+        self.assertTrue(copied, "the definition copies its lock files in")
+        for source in copied:
+            with self.subTest(source=source):
+                self.assertFalse(source.startswith(("docker/pins.env", "docker/compiler-check", "lib")),
+                                 source)
 
 
 if __name__ == "__main__":

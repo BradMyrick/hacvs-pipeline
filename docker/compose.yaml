@@ -54,9 +54,7 @@ services:
       network: host
       args:
         TOOLS_BASE: ${BASE_TOOLS_IMAGE}@${BASE_TOOLS_DIGEST}
-        SOLC_VERSION: ${SOLC_VERSION}
-        SOLC_COMMIT: ${SOLC_COMMIT}
-        SOLC_SHA256: ${SOLC_SHA256}
+        FORGE_STD_COMMIT: ${FORGE_STD_COMMIT}
         Z3_VERSION: ${Z3_VERSION}
         Z3_SHA256: ${Z3_SHA256}
         FOUNDRY_VERSION: ${FOUNDRY_VERSION}

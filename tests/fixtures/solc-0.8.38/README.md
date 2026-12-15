@@ -3,7 +3,7 @@
 `solc 0.8.38` (`0.8.38+commit.1835d247.Linux.g++`), the compiler `docker/pins.env`
 pins, with z3 5.5.0 on its path, run through `--standard-json` on the synthetic
 sources under `sources/`. Both are the tools image's own binaries, and their sha256 are
-the ones `SOLC_SHA256` and `Z3_SHA256` give in `docker/pins.env`. No stage was run to
+the ones `SOLC_0_8_38_SHA256` and `Z3_SHA256` give in `docker/pins.env`. No stage was run to
 get these files.
 
 ## What the SMTChecker reports, and what it does not

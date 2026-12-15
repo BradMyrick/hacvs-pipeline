@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-pragma solidity >=0.8.38 <0.9.0;
+pragma solidity >=0.8.38 <0.10.0;
 
 import {Actors} from "./Actors.sol";
 import {ReentrancyReceiver} from "./ReentrancyReceiver.sol";

@@ -302,7 +302,6 @@ class BuildCompiler(support.FixtureCase):
         with mock.patch.object(ev, "toolchain", return_value={**TOOLCHAIN, "solc": "0.9.0"}):
             self.assertEqual(gatecore.carried_compilers(), [c["version"] for c in spec.compilers()])
         table = {**spec.load_pins(), "SOLC_VERSION": "0.8.37", "SOLC_VERSIONS": "0.8.37 0.9.0",
-                 "SOLC_COMMIT": "commit.00000000", "SOLC_SHA256": "0" * 64,
                  "SOLC_0_8_37_COMMIT": "commit.00000000", "SOLC_0_8_37_SHA256": "0" * 64,
                  "SOLC_0_9_0_COMMIT": "commit.11111111", "SOLC_0_9_0_SHA256": "1" * 64}
         with mock.patch.object(spec, "load_pins", return_value=table):

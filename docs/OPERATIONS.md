@@ -143,11 +143,16 @@ signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
 - Solhint's packages are locked in `docker/solhint/`. To move them, generate
   the lock again with the pinned Node's npm (`npm install --package-lock-only`)
   and rebuild.
-- solc is in the tools image at three paths: `/usr/local/bin/solc`, and the copy
-  the Dockerfile makes to `/root/.solcx` and `/root/.svm/<version>/`, where
-  Mythril and forge look for a compiler. All three come from `SOLC_VERSION` and
-  `SOLC_SHA256` in `docker/pins.env`, and the build stops unless each tool finds
-  its copy.
+- solc is in the tools image as every compiler `SOLC_VERSIONS` in
+  `docker/pins.env` lists, each the release's own build, checked against its
+  `SOLC_<version>_SHA256`. The first listed (`SOLC_VERSION`) is at
+  `/usr/local/bin/solc`; each is where Mythril and forge look for a compiler,
+  `/root/.solcx/solc-v<version>` and `/root/.svm/<version>/solc-<version>`. To
+  carry another compiler, add its version to `SOLC_VERSIONS` there, with a
+  `SOLC_<version>_COMMIT` line and a `SOLC_<version>_SHA256` line, and its
+  version to `pinned_tool_versions.solc` in SPEC.json, in the same order. The
+  build proves every tool against each carried compiler and stops if one cannot
+  follow it (`docker/compiler-check/README.md`).
 - z3 and Node are artifacts with hashes in `docker/pins.env`, as solc is. z3
   5.5.0 goes in as the wheel of its release: its Linux binary needs glibc 2.43
   and bookworm has 2.36.

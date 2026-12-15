@@ -1,0 +1,5 @@
+{
+  "fuzzing": {"workers": 2, "timeout": 120, "testLimit": 600, "callSequenceLength": 4,
+              "targetContracts": ["PropertyCounter"], "maxTxRetries": 10},
+  "compilation": {"platform": "crytic-compile", "platformConfig": {"target": ".", "solcVersion": ""}}
+}

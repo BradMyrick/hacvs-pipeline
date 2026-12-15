@@ -306,7 +306,7 @@ class Stage11(support.FixtureCase):
         return files
 
     def table_with(self, version: str) -> dict:
-        """A pin table that carries the default and one more, as the solc pull request will."""
+        """A pin table that carries the default and one more."""
         pins = dict(spec.load_pins())
         key = "SOLC_" + version.replace(".", "_")
         return {**pins, "SOLC_VERSIONS": f"{pins['SOLC_VERSION']} {version}",
