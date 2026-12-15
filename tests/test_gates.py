@@ -53,6 +53,9 @@ SOURCE_11 = "src/CleanProbe.sol"
 HEVM_ASKED_11 = ["hevm", "test", "--prefix", "test_Proof"]
 MYTHRIL_ASKED_11 = ["myth", "analyze", SOURCE_11, "--solv", "0.8.38", "-o", "json",
                     "--execution-timeout", "600", "--solver-timeout", "30000", "--strategy", "bfs"]
+# The build-info of this evidence names 0.8.38, so both analyses name 0.8.38: the compiler
+# the client's build used, which is what the gate holds them to.
+SOLC_ASKED_11 = ["/root/.svm/0.8.38/solc-0.8.38", "--standard-json", "--base-path", ".", "--allow-paths", "/work"]
 
 
 def stage11_files() -> dict:
@@ -60,6 +63,7 @@ def stage11_files() -> dict:
         "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
         f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.in.json"),
         f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.json"),
+        f"smt/{SOURCE_11}.command.json": list(SOLC_ASKED_11),
         "hevm-report.txt": fixture_text("hevm-0.58.0", "holds-only.txt"),
         "hevm-command.json": list(HEVM_ASKED_11),
         f"mythril/{SOURCE_11}.json": fixture_text("mythril-0.24.8", "clean-probe.json"),

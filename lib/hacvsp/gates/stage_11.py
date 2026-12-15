@@ -46,6 +46,8 @@ runner on this branch does not do any of this yet:
   out/build-info/*.json          forge build --build-info --force: the build all of this is about
   smt/<source>.in.json           the standard-JSON input solc was given for that source
   smt/<source>.out.json          what solc wrote
+  smt/<source>.command.json      the command solc was given: the binary of the compiler the
+                                 client's build used, which the output does not name
   hevm-report.txt                hevm test --prefix test_Proof, its stdout
   hevm-command.json              the arguments hevm was given, as a JSON list
   mythril/<source>.json          myth analyze <source> ... -o json, its stdout
@@ -75,7 +77,7 @@ from .. import solast
 from .. import spec
 # Stage 7's rule for which files are the protocol's own, used as it stands.
 from .stage_07 import DEFAULT_SOURCE_DIRS, _protocol
-from ..gatecore import Collector
+from ..gatecore import Collector, compilers_of
 
 STAGE = 11
 SPEC_SMT = "solc SMTChecker"
@@ -208,7 +210,24 @@ def _asked_wrongly(given: dict, file: str, engine: str, targets: list[str], time
     return wrong
 
 
-def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -> None:
+def _smt_command_wrongly(argv: list[str], compiler: str) -> list[str]:
+    """Why the command the SMTChecker was given is not one this gate reads. The SMTChecker's
+    output says nothing of its compiler, so the command is what the gate has: the binary of
+    the compiler the client's build used, where the tools image carries it, and the runner's
+    flags."""
+    where = spec.solc_path(compiler)
+    wrong = []
+    if argv[0] != where:
+        wrong.append(f"it runs {argv[0]}, not solc {compiler} at {where}, the compiler the "
+                     "client's build used")
+    if argv[1:4] != ["--standard-json", "--base-path", "."]:
+        wrong.append(f"its arguments begin {argv[1:4]}, not --standard-json --base-path .")
+    if "--allow-paths" not in argv[4:]:
+        wrong.append("it names no --allow-paths")
+    return wrong
+
+
+def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool, compiler) -> None:
     asked = c.parse("smt.spec", smt_target)
     if asked is None:
         return
@@ -228,6 +247,17 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -
         if record.get("exit") != 0:
             c.add(f"{id}.exit", False, f"solc exited {record.get('exit')}")
             continue
+        command_path = f"{SMT_DIR}{file}.command.json"
+        if not c.artifact(command_path):
+            c.add(f"{id}.command", False,
+                  f"{command_path} is missing: the run does not say which compiler ran the "
+                  "SMTChecker")
+        else:
+            command = c.parse(f"{id}.command",
+                              lambda: _command(run.text(command_path), command_path))
+            if command is not None:
+                wrong = ([] if compiler is None else _smt_command_wrongly(command, compiler))
+                c.add(f"{id}.command", compiler is not None and not wrong, "; ".join(wrong))
         given = c.parse(f"{id}.input",
                         lambda: smtchecker.parse_input(run.text(in_path), in_path))
         result = c.parse(f"{id}.output",
@@ -348,16 +378,15 @@ def _command_wrongly(argv: list[str], file: str, execution: int, solver: int, st
         if not (_count(value) and int(value) >= least):
             wrong.append(f"{flag} is {value!r}, and SPEC asks for at least {least}")
     if options.get("--solv") != compiler:
-        wrong.append(f"--solv is {options.get('--solv')!r}, and the pinned compiler is {compiler}")
+        wrong.append(f"--solv is {options.get('--solv')!r}, and the build was made with {compiler}")
     return wrong
 
 
-def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool) -> None:
+def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool, compiler) -> None:
     asked = c.parse("mythril.spec", mythril_target)
     if asked is None:
         return
     execution, solver, strategy = asked
-    compiler = ev.toolchain()["solc"]
     analyzed, issues, errored, unfinished = 0, [], [], []
     for file in files:
         id = f"mythril:{file}"
@@ -382,8 +411,11 @@ def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: boo
                   f"myth was tolerated ({record.get('reason')}); an invocation that did not "
                   f"finish is not evidence for this stage")
             continue
-        wrong = _command_wrongly(command, file, execution, solver, strategy, compiler)
-        c.add(f"{id}.asked", not wrong, "; ".join(wrong))
+        if compiler is None:
+            c.add(f"{id}.asked", False, "the sealed build names no single compiler to analyse with")
+        else:
+            wrong = _command_wrongly(command, file, execution, solver, strategy, compiler)
+            c.add(f"{id}.asked", not wrong, "; ".join(wrong))
         if code not in (0, 1):
             c.add(f"{id}.exit", False, f"myth exited {code}")
         elif not report["success"]:
@@ -439,6 +471,19 @@ def evaluate(c: Collector, run: ev.Run) -> None:
     entries = governance.load_suppressions(c, run)
     ratified = governance.ratified(c, run, entries or [])
     if sources:
-        _smt(c, run, sources, entries, ratified)
-        _mythril(c, run, sources, entries, ratified)
+        try:
+            used = compilers_of(run)
+        except ev.EvidenceError as exc:
+            compiler = None
+            c.add("analysis.compiler", False, f"the sealed build-info cannot be read, so its "
+                                             f"compilers are unknown: {exc}")
+        else:
+            compiler = used[0] if len(used) == 1 else None
+            c.add("analysis.compiler", compiler is not None,
+                  (f"the sealed build-info names {len(used)} compiler(s) "
+                   f"({', '.join(used) or 'none'}); this stage analyses with the one the "
+                   "client's build used") if compiler is None else
+                  f"the client's build used solc {compiler}, and every analysis names it")
+        _smt(c, run, sources, entries, ratified, compiler)
+        _mythril(c, run, sources, entries, ratified, compiler)
     _hevm(c, run, solast.functions_named([data for _, data in files], solast.PROOF_PREFIX))

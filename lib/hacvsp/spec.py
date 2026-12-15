@@ -155,6 +155,13 @@ def compilers(pins: dict[str, str] | None = None) -> list[dict[str, str]]:
     return out
 
 
+def solc_path(version: str) -> str:
+    """Where the tools image carries a compiler for forge, as docker/hacvsp-tools.Dockerfile
+    installs each: the binary anything that names a compiler runs, the SMTChecker among
+    them, so that a client is analysed by the compiler its build used."""
+    return f"/root/.svm/{version}/solc-{version}"
+
+
 def stage_slug(n: int) -> str:
     """e.g. 1 -> '01-dependency-hygiene' (the directory name)."""
     d = stage_dir(n)

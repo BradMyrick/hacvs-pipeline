@@ -9,8 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import governance, hevm, mythril, sig, smtchecker
+from hacvsp import evidence as ev, gatecore, governance, hevm, mythril, sig, smtchecker
 from hacvsp.evidence import EvidenceError
+from hacvsp import spec
 from hacvsp.gates import stage_11 as gate
 from support import evaluate, failed_ids
 from test_gates import forge_text, stage11_files, stage11_tools
@@ -273,6 +274,81 @@ class Stage11(support.FixtureCase):
     def probes(self, **more) -> dict:
         """A build whose src holds three sources, two with something to find."""
         return {BUILD_INFO: forge_text("build-info-probes.json"), **more}
+
+    # ---- the compiler the client's build used ----
+
+    def built_by(self, version: str) -> dict:
+        """The clean run, with its sealed build made by `version` and both analyses naming it."""
+        files = clean_run()
+        files[BUILD_INFO] = forge_text("build-info-proofs-holds.json").replace(
+            '"solcVersion":"0.8.38"', f'"solcVersion":"{version}"')
+        files[f"mythril/{CLEAN}.command.json"] = [a if a != "0.8.38" else version
+                                                  for a in files[f"mythril/{CLEAN}.command.json"]]
+        files[f"smt/{CLEAN}.command.json"] = [spec.solc_path(version), "--standard-json",
+                                              "--base-path", ".", "--allow-paths", "/work"]
+        return files
+
+    def table_with(self, version: str) -> dict:
+        """A pin table that carries the default and one more, as the solc pull request will."""
+        pins = dict(spec.load_pins())
+        key = "SOLC_" + version.replace(".", "_")
+        return {**pins, "SOLC_VERSIONS": f"{pins['SOLC_VERSION']} {version}",
+                f"{key}_COMMIT": "commit.01234567", f"{key}_SHA256": "a" * 64}
+
+    def test_a_run_without_the_smtchecker_s_command_is_no_go(self):
+        """The SMTChecker's output says nothing of its compiler. Without the command, the gate
+        cannot know which ran."""
+        files = clean_run()
+        del files[f"smt/{CLEAN}.command.json"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"smt:{CLEAN}.command").detail,
+                         f"smt/{CLEAN}.command.json is missing: the run does not say which "
+                         "compiler ran the SMTChecker")
+
+    def test_a_build_by_a_second_carried_compiler_passes_when_both_analyses_name_it(self):
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(self.built_by("0.8.39"))
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertTrue(self.check(verdict, "analysis.compiler").ok)
+
+    def test_mythril_asked_for_the_default_instead_of_the_build_s_compiler_is_no_go(self):
+        files = self.built_by("0.8.39")
+        files[f"mythril/{CLEAN}.command.json"] = [a if a != "0.8.39" else "0.8.38"
+                                                  for a in files[f"mythril/{CLEAN}.command.json"]]
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"mythril:{CLEAN}.asked").detail,
+                         "--solv is '0.8.38', and the build was made with 0.8.39")
+
+    def test_the_smtchecker_run_with_the_default_instead_of_the_build_s_compiler_is_no_go(self):
+        files = self.built_by("0.8.39")
+        files[f"smt/{CLEAN}.command.json"] = [spec.solc_path("0.8.38"), "--standard-json",
+                                              "--base-path", ".", "--allow-paths", "/work"]
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"smt:{CLEAN}.command").detail,
+                         f"it runs {spec.solc_path('0.8.38')}, not solc 0.8.39 at "
+                         f"{spec.solc_path('0.8.39')}, the compiler the client's build used")
+
+    def test_a_sealed_build_that_cannot_be_read_raises_rather_than_name_no_compiler(self):
+        """An empty list would read as "no compiler". The truth is that it is unknown."""
+        eng, run_id = self.build(STAGE, {BUILD_INFO: "{ not json"}, tools=[dict(t) for t in CLEAN_TOOLS])
+        with self.assertRaises(EvidenceError):
+            gatecore.compilers_of(ev.open_run(eng.dir, STAGE, run_id))
+
+    def test_a_sealed_build_by_two_compilers_is_no_go(self):
+        files = clean_run()
+        files["out/build-info/other.json"] = forge_text("build-info-proofs-holds.json").replace(
+            '"solcVersion":"0.8.38"', '"solcVersion":"0.8.39"')
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, "analysis.compiler").detail,
+                         "the sealed build-info names 2 compiler(s) (0.8.38, 0.8.39); this "
+                         "stage analyses with the one the client's build used")
 
     # ---- a run with nothing to report ----
 

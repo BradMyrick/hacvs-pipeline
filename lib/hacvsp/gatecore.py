@@ -268,6 +268,19 @@ def _compiler(run: ev.Run, carried: list) -> tuple[bool, str, list]:
                 f"{', '.join(carried) if carried else 'no pinned compiler'}"), used
 
 
+def compilers_of(run: ev.Run) -> list[str]:
+    """The compilers the run's sealed build-info records, read without judging them: the
+    shared check build.compiler judges them against the pin. Stage 11 analyses with the one
+    the client's build used. A sealed build that cannot be read raises the reader's error:
+    an empty list would read as "no compiler", and the truth is that it is unknown."""
+    found = set()
+    for _, data in solast.load_build_info_files(run):
+        version = data.get("solcVersion")
+        if isinstance(version, str) and version.strip():
+            found.add(version.strip())
+    return sorted(found)
+
+
 def integrity(c: Collector, run: ev.Run, pin) -> None:
     """The checks every stage shares. They bind the evidence to one complete run at
     the pinned commit on the pinned toolchain, run in a disposable copy of the
