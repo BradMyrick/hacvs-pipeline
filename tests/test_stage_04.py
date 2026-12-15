@@ -23,10 +23,13 @@ def finding(kind="missing_events"):
 
 class Stage4(support.FixtureCase):
     def audit(self, missing=(), warnings=(), suppressed=(), contracts=1, functions=3,
-              say=None):
-        return {"summary": {"contracts": contracts, "functions_audited": functions,
-                            "missing_event_failures": (say or {}).get("missing", len(missing)),
-                            "indexing_warnings": (say or {}).get("warnings", len(warnings))},
+              say=None, count=True):
+        summary = {"contracts": contracts, "functions_checked": functions,
+                   "missing_event_failures": (say or {}).get("missing", len(missing)),
+                   "indexing_warnings": (say or {}).get("warnings", len(warnings))}
+        if not count:
+            del summary["functions_checked"]
+        return {"summary": summary,
                 "missing_events": list(missing), "indexing_warnings": list(warnings),
                 "mutation_graph": {"src/Vault.sol::Vault": {}}, "suppressed": list(suppressed)}
 
@@ -35,6 +38,13 @@ class Stage4(support.FixtureCase):
         verdict = evaluate(eng, STAGE, run_id)
         self.assertEqual(verdict.decision(), "NO_GO", verdict.failures)
         return {c.id for c in verdict.checks if not c.ok}
+
+    def test_a_summary_that_does_not_count_the_functions_is_no_go(self):
+        """The gate cannot tell whether any function was checked, so it does not pass the
+        audit. An audit written before the count had this name reads the same way."""
+        self.assertIn("events.functions", self.failed(self.audit(count=False)))
+        self.assertIn("events.functions", self.failed(self.audit(functions="3")))
+        self.assertIn("events.functions", self.failed(self.audit(functions=-1)))
 
     def test_a_missing_event_is_no_go(self):
         self.assertIn("events.missing", self.failed(self.audit(missing=[finding()])))

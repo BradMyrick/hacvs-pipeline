@@ -5,11 +5,14 @@ untracked but not ignored, and prints every line that holds one. It exits 1
 when there is any. A client engagement directory is ignored by git, so it is
 never scanned.
 
-Three things are left out on purpose. AGENTS.md, this file and its test name
+Four things are left out on purpose. AGENTS.md, this file and its test name
 the words because they are the rule, the check and the check's test. A
 directory named `old` holds
 client-era fixtures, so the import of an old suppressions file has a test.
-`ca-certificates` is a package name in the two Dockerfiles.
+`ca-certificates` is a package name in the two Dockerfiles. The name a client
+repository gives its own suppressions file is the client's: governance imports
+it once and Stage 3's runner reads it, and in those two files that name alone
+is not a hit.
 """
 from __future__ import annotations
 
@@ -48,6 +51,12 @@ EXEMPT_LINES = re.compile(r"ca-certificates|hacsvp/hacvsp", re.IGNORECASE)
 # 2026-12-14 ("just don't use the long name everywhere, that doesn't mean remove it
 # completely"). "security pipeline" stays retired in every other line of every file.
 EXEMPT_TITLE = {"README.md": "# HACVSP: High Accuracy Contract Verification & Security Pipeline"}
+# The name a client repository gives its own suppressions file. It cannot be renamed here:
+# governance imports that file once and Stage 3's runner reads it. In those two files the
+# name is taken out of a line before the retired phrases are looked for, so anything else
+# retired on the same line is still a hit, and the name is still a hit in every other file.
+CLIENT_SUPPRESSIONS_FILE = re.compile(r"\.security-suppressions\.json")
+READS_CLIENT_SUPPRESSIONS = ("lib/hacvsp/governance.py", "stages/03-static-analysis/run.sh")
 
 
 def scanned_files(root: Path = REPO_ROOT) -> list[str]:
@@ -69,7 +78,8 @@ def line_hits(path: str, text: str) -> list[tuple[str, int, str]]:
     for number, line in enumerate(text.splitlines(), start=1):
         if path in EXEMPT_TITLE and number == 1 and line == EXEMPT_TITLE[path]:
             continue
-        if PATTERN.search(line) and not EXEMPT_LINES.search(line):
+        judged = CLIENT_SUPPRESSIONS_FILE.sub("", line) if path in READS_CLIENT_SUPPRESSIONS else line
+        if PATTERN.search(judged) and not EXEMPT_LINES.search(line):
             found.append((path, number, line))
     return found
 

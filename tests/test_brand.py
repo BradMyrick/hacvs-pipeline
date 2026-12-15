@@ -43,6 +43,28 @@ class Retired(unittest.TestCase):
         self.assertEqual(brand.line_hits("docker/hacvsp-tools.Dockerfile", "apt-get install ca-certificates\n"), [])
         self.assertEqual(brand.line_hits("docs/image.bin", "audited\0audited\n"), [])
 
+    def test_the_clients_own_suppressions_file_is_named_only_where_it_is_read(self):
+        """The owner, 2026-12-14: "clear them all in one commit". A client's file name cannot
+        be renamed here. In the two files that read it that name alone is not a hit; anything
+        else retired on the same line still is; and the name is a hit in every other file."""
+        named = 'LEGACY_SUPPRESSIONS = "target/.security-suppressions.json"\n'
+        self.assertEqual(set(brand.READS_CLIENT_SUPPRESSIONS),
+                         {"lib/hacvsp/governance.py", "stages/03-static-analysis/run.sh"})
+        for path in brand.READS_CLIENT_SUPPRESSIONS:
+            with self.subTest(path=path):
+                self.assertTrue((brand.REPO_ROOT / path).is_file(), path)
+                self.assertEqual(brand.line_hits(path, named), [])
+                self.assertEqual(len(brand.line_hits(path, named.rstrip() + "  # fully audited\n")), 1)
+                self.assertEqual(len(brand.line_hits(path, "# the security-suppressions file\n")), 1)
+        for path in ("docs/x.md", "README.md", "lib/hacvsp/other.py",
+                     "stages/03-static-analysis/RUNBOOK.md", "stages/03-static-analysis/gate.py"):
+            with self.subTest(path=path):
+                self.assertEqual(len(brand.line_hits(path, named)), 1)
+
+    def test_the_repository_holds_no_retired_wording(self):
+        """The owner, 2026-12-14: "clear them all in one commit". `make brand` passes."""
+        self.assertEqual(brand.scan(), [])
+
     def test_the_report_names_each_hit_and_fails_on_any(self):
         said = io.StringIO()
         code = brand.report([("README.md", 3, "  fully audited  ")], out=said.write)

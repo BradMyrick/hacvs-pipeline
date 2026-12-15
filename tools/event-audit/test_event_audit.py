@@ -102,6 +102,13 @@ class TestEventAudit(unittest.TestCase):
         self.assertEqual(audit["summary"]["indexing_warnings"], 0)
         self.assertTrue(audit["mutation_graph"]["src/Vault.sol::Vault"]["setOwner"]["critical_writes"])
 
+    def test_the_summary_counts_the_functions_it_checked(self):
+        """The key had a retired word in it until 2026-12-14. Stage 4's gate reads this one,
+        and fails an audit whose summary does not hold it."""
+        summary = ea.Audit(build_info(SAFE_AST)).audit()["summary"]
+        self.assertIsInstance(summary["functions_checked"], int)
+        self.assertGreater(summary["functions_checked"], 0)
+
     def test_unsafe_contract_missing_event(self):
         bdir = build_info(UNSAFE_AST)
         audit = ea.Audit(bdir).audit()

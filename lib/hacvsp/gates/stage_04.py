@@ -32,7 +32,14 @@ def evaluate(c: Collector, run: ev.Run) -> None:
           "summary counts do not match the finding lists")
     contracts = summary.get("contracts")
     c.check("events.contracts", lambda: _contracts(contracts))
-    if summary.get("functions_audited") == 0:
+    functions = summary.get("functions_checked")
+    if not isinstance(functions, int) or isinstance(functions, bool) or functions < 0:
+        # Without the count the gate cannot tell whether any function was checked, and
+        # until 2026-12-14 such a summary raised nothing here. An audit written before the
+        # count had this name reads the same way, and does not pass.
+        c.add("events.functions", False,
+              "the event audit's summary does not count the functions it checked (functions_checked)")
+    elif functions == 0:
         c.add("events.functions", False, "no public or external state-changing function was found",
               blocking=False)
 
