@@ -1,5 +1,6 @@
 import shutil
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -204,6 +205,46 @@ class TestRealAstShapes(unittest.TestCase):
     def test_a_test_name_is_the_same_wherever_the_test_lives(self):
         self.assertEqual(am.row_test_name("Vault", "setFee"), "test_matrix_Vault_setFee")
         self.assertEqual(am.row_test_name("Vault", "transfer[2]"), "test_matrix_Vault_transfer_2")
+
+
+class TheHarnessCompiler(unittest.TestCase):
+    """The solc pull request (D63, D65): with several compilers carried, a harness written
+    for another compiler does not compile in the client's project. So the harness is written
+    for the one the client's build used."""
+
+    ROWS = am.extract(fake_build_info([contract_node("Vault", [
+        fn_node("setFee", "external", ["uint256"], ["onlyOwner"])])]))
+
+    def test_the_pragma_is_the_build_s_compiler_up_to_the_next_minor_line(self):
+        self.assertEqual(am.harness_pragma("0.8.38"), "pragma solidity >=0.8.38 <0.9.0;")
+        self.assertEqual(am.harness_pragma("0.8.39"), "pragma solidity >=0.8.39 <0.9.0;")
+        self.assertEqual(am.harness_pragma("0.9.0"), "pragma solidity >=0.9.0 <0.10.0;")
+
+    def test_the_harness_is_written_for_the_compiler_given_and_the_pin_s_default_without_one(self):
+        self.assertIn("pragma solidity >=0.9.0 <0.10.0;", am.generate_harness(self.ROWS, "Vault", "0.9.0"))
+        sys.path.insert(0, str(ROOT / "lib"))
+        from hacvsp import spec
+        default = spec.compilers()[0]["version"]
+        self.assertIn(am.harness_pragma(default), am.generate_harness(self.ROWS, "Vault"))
+
+    REAL = ROOT / "tests" / "fixtures" / "forge-1.9.0" / "build-info.json"
+
+    def test_the_build_s_compiler_is_read_from_the_sealed_build_info(self):
+        """The real build-info of one build by forge 1.9.0 and solc 0.8.38."""
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "build-info.json").write_bytes(self.REAL.read_bytes())
+            self.assertEqual(am.build_compiler(Path(td)), "0.8.38")
+
+    def test_a_sealed_build_by_two_compilers_is_refused_naming_both(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "a.json").write_bytes(self.REAL.read_bytes())
+            (d / "b.json").write_text(self.REAL.read_text().replace(
+                '"solcVersion":"0.8.38"', '"solcVersion":"0.9.0"'))
+            self.assertNotEqual((d / "a.json").read_text(), (d / "b.json").read_text())
+            with self.assertRaises(ValueError) as caught:
+                am.build_compiler(d)
+        self.assertIn("the sealed build-info names 2 compiler(s) (0.8.38, 0.9.0)", str(caught.exception))
 
 
 if __name__ == "__main__":
