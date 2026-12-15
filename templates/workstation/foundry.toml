@@ -24,8 +24,9 @@ engine = "all"
 targets = ["assert", "underflow", "overflow", "divByZero", "balance"]
 timeout = 120000
 
-# Release-tier override example (stage 10 runs with explicit flags):
-#   forge test --match-contract Invariant --fuzz-runs 100000 --depth 500
+# The pipeline's Stage 10 runs the invariant campaign at the runs and depth its SPEC
+# names, through FOUNDRY_INVARIANT_RUNS and FOUNDRY_INVARIANT_DEPTH. The values above
+# stay the repository's own.
 
 [profile.ci]
 fuzz = { runs = 5000 }

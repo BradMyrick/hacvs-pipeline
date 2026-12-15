@@ -611,5 +611,43 @@ class Stage10(support.FixtureCase):
         self.assertIn("run.tree_clean_after", failed_ids(verdict))
 
 
+class RunnerAsksForTheCampaignSpecNames(unittest.TestCase):
+    """The owner, 2026-12-14: "Stage 10 still doesn't set FOUNDRY_INVARIANT_RUNS".
+    Captured with forge 1.9.0 that day, on an invariant that holds: a campaign's run
+    count is the `invariant.runs` config key of foundry.toml (256 there); the runner's
+    `--fuzz-runs 1000` left it at 256 runs; `--invariant-runs` is not an argument;
+    `FOUNDRY_INVARIANT_RUNS=1000` gave 1000 runs, and `FOUNDRY_INVARIANT_DEPTH=70`
+    gave 70 calls a run. The gate reads the runs forge reports, so before this the
+    stage could only ever be a dry run."""
+
+    def setUp(self):
+        text = (Path(__file__).resolve().parents[1] / "stages" / "10-stateful-fuzzing" / "run.sh").read_text()
+        self.runner = text
+        # The commands, without the comments: a comment names the flag that failed.
+        self.commands = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+    def test_the_campaign_is_asked_for_through_the_variables_forge_reads(self):
+        self.assertIn('env FOUNDRY_INVARIANT_RUNS="$INV_RUNS" FOUNDRY_INVARIANT_DEPTH="$INV_DEPTH"', self.commands)
+        self.assertNotIn("--fuzz-runs", self.commands)
+
+    def test_the_runs_and_depth_are_specs_read_by_the_gates_own_reader(self):
+        self.assertIn("from hacvsp.gates import stage_10; print(*stage_10.targets())", self.runner)
+        self.assertIn('INV_RUNS="${HACVSP_INV_RUNS:-$SPEC_RUNS}"', self.runner)
+        self.assertIn('INV_DEPTH="${HACVSP_INV_DEPTH:-$SPEC_DEPTH}"', self.runner)
+        for literal in ("100000", ":-500}", ":-256}"):
+            self.assertNotIn(literal, self.runner)
+
+    def test_the_client_s_foundry_toml_is_not_written(self):
+        self.assertNotIn("sed -i", self.runner)
+        self.assertNotIn("> foundry.toml", self.runner)
+
+    def test_the_scaffold_no_longer_teaches_the_flag_that_does_nothing(self):
+        root = Path(__file__).resolve().parents[1] / "templates" / "workstation"
+        for rel in ("foundry.toml", "test/invariant/InvariantTest.t.sol"):
+            with self.subTest(file=rel):
+                text = (root / rel).read_text()
+                self.assertNotIn("--fuzz-runs", text)
+
+
 if __name__ == "__main__":
     unittest.main()
