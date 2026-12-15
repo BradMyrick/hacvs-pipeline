@@ -102,24 +102,35 @@ def parse_output(text: str, name: str = "solc output") -> dict:
       violations          {engine, what, file, line, start, end} for each "happens here"
       proved_safe         how many verification conditions solc says it proved safe
       solver_unavailable  the entries that say no analysis was possible
-      misconfigured       the entries that say the checker was pointed at nothing
-      compile_errors      "<type>: <message>" for each entry of severity "error"
+      misconfigured       the entries that say the checker was pointed at nothing, and
+                          the compiler's refusal of the request itself
+      compile_errors      "<type>: <message>" for each entry of severity "error" that is
+                          the source's own fault
       compiler_warnings   how many located entries are the compiler's own
       notices             entries without a location about how the checker was set up
       contracts           the contracts solc emitted, as [file, name]
       sources             the files solc compiled
+      no_errors_array     solc left the array out, as 0.9.0 does when it has no entry to
+                          write; such a result holds no violation and nothing proved safe
 
     An output that is empty, that is not JSON, or that holds an entry in a shape this
     reader has not captured, is an error naming the output."""
     data = _load(text, name)
     errors, sources, contracts = data.get("errors"), data.get("sources"), data.get("contracts")
+    # solc 0.9.0 leaves the array out when it has no entry to write (captured 2026-12-15,
+    # tests/fixtures/solc-0.9.0/stdmath-all.json). Such an output still names the files it
+    # compiled. One that names none is refused, as before. The result says which is which:
+    # a gate reads a result that evaluated nothing for what it is.
+    no_errors_array = errors is None and isinstance(sources, dict) and bool(sources)
+    if no_errors_array:
+        errors = []
     if not isinstance(errors, list):
         raise EvidenceError(f"{name} holds no errors array")
     if sources is not None and not isinstance(sources, dict):
         raise EvidenceError(f"{name}: sources is not an object")
     out = {"violations": [], "proved_safe": 0, "solver_unavailable": [], "misconfigured": [],
            "compile_errors": [], "compiler_warnings": 0, "notices": [], "contracts": [],
-           "sources": sorted(sources or {})}
+           "sources": sorted(sources or {}), "no_errors_array": no_errors_array}
     for file, names in (contracts or {}).items():
         out["contracts"] += [f"{file}:{name}" for name in sorted(names or {})]
     for n, entry in enumerate(errors, 1):
@@ -129,7 +140,12 @@ def parse_output(text: str, name: str = "solc output") -> dict:
         message, kind, severity = entry["message"], entry.get("type"), entry.get("severity")
         code, location = str(entry.get("errorCode")), entry.get("sourceLocation")
         if severity == "error":
-            out["compile_errors"].append(f"{kind}: {message}")
+            if kind == "JSONError":
+                # The compiler refused the request itself, and compiled nothing: solc 0.9.0
+                # for the bmc engine (captured 2026-12-15, tests/fixtures/solc-0.9.0/smtprobe-bmc.json).
+                out["misconfigured"].append(message)
+            else:
+                out["compile_errors"].append(f"{kind}: {message}")
             continue
         if kind not in ("Warning", "Info") or severity not in ("warning", "info"):
             raise EvidenceError(f"{where} is of type {kind!r} and severity {severity!r}, "

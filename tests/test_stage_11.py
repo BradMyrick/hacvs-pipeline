@@ -142,6 +142,33 @@ class SmtcheckerReader(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceError, "is an entry this reader does not know"):
             smtchecker.parse_output(json.dumps(out))
 
+    def test_an_output_with_no_entry_to_write_holds_no_errors_array(self):
+        """solc 0.9.0 leaves the array out when it has nothing to report (captured 2026-12-15,
+        tests/fixtures/solc-0.9.0/stdmath-all.json). The files it compiled are still named,
+        and an output naming none is refused as before."""
+        out = smtchecker.parse_output((FIX / "solc-0.9.0" / "stdmath-all.json").read_text())
+        self.assertEqual({k: out[k] for k in ("violations", "proved_safe", "notices", "compile_errors",
+                                              "misconfigured", "solver_unavailable")},
+                         {"violations": [], "proved_safe": 0, "notices": [], "compile_errors": [],
+                          "misconfigured": [], "solver_unavailable": []})
+        self.assertEqual((out["contracts"], out["sources"]),
+                         (["lib/forge-std/src/StdMath.sol:stdMath"], ["lib/forge-std/src/StdMath.sol"]))
+        # The result says so, and it is not a pass: it holds no violation and nothing proved
+        # safe, which the gate reads as having evaluated nothing.
+        self.assertTrue(out["no_errors_array"])
+        self.assertFalse(smtchecker.parse_output(solc_text("cleanprobe-all.json"))["no_errors_array"])
+        with self.assertRaisesRegex(EvidenceError, "holds no errors array"):
+            smtchecker.parse_output(json.dumps({"sources": {}}))
+
+    def test_the_compiler_refusing_the_request_is_a_misconfiguration(self):
+        """solc 0.9.0 refuses the bmc engine with a JSONError and compiles nothing (captured
+        2026-12-15, tests/fixtures/solc-0.9.0/smtprobe-bmc.json). Nothing in the source is at fault."""
+        out = smtchecker.parse_output((FIX / "solc-0.9.0" / "smtprobe-bmc.json").read_text())
+        self.assertEqual(out["misconfigured"], ["Invalid model checker engine requested."])
+        for key in ("compile_errors", "contracts", "sources", "violations", "notices"):
+            with self.subTest(key=key):
+                self.assertEqual(out[key], [])
+
     def test_a_checker_warning_in_a_shape_this_reader_does_not_know_is_an_error(self):
         out = json.loads(solc_text("cleanprobe-all.json"))
         out["errors"].append({"component": "general", "errorCode": "6328", "formattedMessage": "Warning: x",
