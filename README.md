@@ -1,11 +1,11 @@
-# HACVSP: kodr.pro's smart contract audit pipeline
+# HACVSP: High Accuracy Contract Verification & Security Pipeline
 
 **v0.2.0 · EVM · fail-closed · two cadences · the auditor in the loop**
 
 HACVSP runs 14 stages over an EVM repository at one pinned commit and produces
 evidence a client can check. A stage is GO only when its gate, reading the
 artifacts of one complete run, says so. Stage 13 is the auditor's own threat
-model and sign-off. **AiWrangler** (0.1.5) is the agent's check gate: it reads
+model and sign-off. **AiWrangler** (0.1.7) is the agent's check gate: it reads
 the plan before code is written and the diff before work is called done, and
 it records the owner's acknowledgement when a check asks for human review.
 
@@ -38,7 +38,10 @@ build, set `TOOLS_IMAGE_DIGEST` and `KONTROL_IMAGE_DIGEST` to the ids that
 is. The tools image builds on a rootful or a rootless daemon. Solhint's
 packages are locked in `docker/solhint/`. The pinned solc is in the tools image
 where Mythril and forge look for a compiler (`/root/.solcx` and `/root/.svm`),
-and the build stops unless each finds it there.
+and the build stops unless each finds it there. SPEC's `pinned_tool_versions` names the
+same versions, and `make verify` fails when the two disagree. The one tool outside the
+images is AiWrangler: SPEC names its version, and `make verify` reads the installed
+package's manifest and fails when the two differ.
 
 ## Signatures
 
@@ -102,3 +105,8 @@ after the run, ignored files included (`run.tree_clean_after`). The tests that
 hold these checks to the code are `tests/test_workcopy.py`, `WorkCopy` in
 `tests/test_integrity.py`, and `DockerRunStage` and `AllRunnersContract` in
 `tests/test_runner_lib.py`.
+
+Every run that seals a build names the compiler that made it, and the
+compiler must be one `docker/pins.env` names (`build.compiler`). The test
+that holds the check to the code is `BuildCompiler` in
+`tests/test_integrity.py`.

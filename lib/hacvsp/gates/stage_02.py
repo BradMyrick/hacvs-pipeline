@@ -17,13 +17,9 @@ compiler's own record of what it was given (input.settings). Every sealed file
 must record them and they must agree. compiler-settings.json, which the runner
 writes, is not trusted: when it is sealed, it must say the same.
 
-The compiler is read from the same files, as `solcVersion`, and it must be one
-the tools image carries. forge builds with whatever foundry.toml names, and
-fetches a compiler the image lacks over the network, with no check against the
-pin. On 2026-12-14 a repository with `solc_version = "0.8.37"` was built by
-0.8.37 with nothing printed, and one with no `solc_version` and a pragma only
-0.8.29 satisfies was built by 0.8.29 after "installing solc version "0.8.29"".
-Both sealed a build-info naming the other compiler, and this gate passed them.
+The compiler is read from the same files, as `solcVersion`, by the check every
+gate shares (`build.compiler`, gatecore.integrity), and it must be one the tools
+image carries.
 """
 from __future__ import annotations
 
@@ -183,31 +179,6 @@ def _settings(c: Collector, run: ev.Run, build: list) -> None:
           "does: " + "; ".join(wrong[:3]))
 
 
-def _compiler(c: Collector, build: list) -> None:
-    """The compiler of the build, from every sealed build-info file. It must be one
-    the tools image carries: docker/pins.env names it, the run's toolchain records
-    it, and the shared checks bind the two. What was compiled is kept in the
-    verdict, as the owner ruled for compiler settings (D20)."""
-
-    def versions():
-        found = []
-        for name, data in build:
-            version = data.get("solcVersion")
-            if not isinstance(version, str) or not version.strip():
-                raise ev.EvidenceError(f"{name}: build-info does not record solcVersion")
-            found.append(version.strip())
-        return sorted(set(found))
-
-    used = c.parse("build.compiler", versions)
-    if used is None:
-        return
-    carried = [v for v in (ev.toolchain()["solc"],) if v]
-    c.note("compiler", {"used": used, "carried": carried})
-    c.add("build.compiler", all(v in carried for v in used),
-          f"compiled with solc {', '.join(used)}; the tools image carries "
-          f"{', '.join(carried) if carried else 'no pinned compiler'}")
-
-
 def evaluate(c: Collector, run: ev.Run) -> None:
     for rel in REQUIRED:
         c.artifact(rel)
@@ -276,4 +247,3 @@ def evaluate(c: Collector, run: ev.Run) -> None:
 
     if build is not None:
         _settings(c, run, build)
-        _compiler(c, build)

@@ -399,21 +399,24 @@ class Stage12(support.FixtureCase):
         """forge in the Kontrol image picked 0.8.33 where foundry.toml named no compiler.
         What was compiled is kept in the details (D20). The gate fails on it: plan D58
         has Stage 12 block once Stage 2 records the compiler of the build, which it
-        does since D63. Until then this was a warning beside a GO."""
+        does since D63. Until then this was a warning beside a GO. The check is the one
+        every gate shares (D64)."""
         built = forge_text("build-info-proofs-holds.json").replace('"solcVersion":"0.8.38"',
                                                                    '"solcVersion":"0.8.33"')
         self.assertNotEqual(built, forge_text("build-info-proofs-holds.json"))
         verdict = self.verdict({"out/build-info/probe.json": built})
         self.assertEqual(verdict.decision(), "NO_GO")
-        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.33"], "pinned": "0.8.38"})
+        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.33"], "carried": ["0.8.38"]})
         failed = self.check(verdict, "build.compiler")
         self.assertEqual((failed.ok, failed.detail),
-                         (False, "Stage 12 compiled with solc 0.8.33; the pin is 0.8.38"))
+                         (False, "compiled with solc 0.8.33; the tools image carries 0.8.38"))
 
     def test_the_pinned_compiler_is_recorded_and_raises_no_warning(self):
         verdict = self.verdict()
-        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "pinned": "0.8.38"})
-        self.assertNotIn("build.compiler", {c.id for c in verdict.checks})
+        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+        # The check is there and passes; no warning comes of it.
+        self.assertTrue(self.check(verdict, "build.compiler").ok)
+        self.assertNotIn("build.compiler", [c.id for c in verdict.checks if not c.ok])
 
     def test_a_build_info_that_records_no_compiler_is_no_go(self):
         built = forge_text("build-info-proofs-holds.json").replace('"solcVersion":"0.8.38"',

@@ -242,7 +242,7 @@ class Audit:
         return {
             "summary": {
                 "contracts": len(self.contracts),
-                "functions_audited": fn_count,
+                "functions_checked": fn_count,
                 "critical_writes": crit_count,
                 "missing_event_failures": len(missing),
                 "indexing_warnings": len(warnings),
@@ -301,7 +301,7 @@ def main(argv=None) -> int:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(audit, indent=2) + "\n")
     s = audit["summary"]
-    print(f"[event-audit] contracts={s['contracts']} functions={s['functions_audited']} "
+    print(f"[event-audit] contracts={s['contracts']} functions={s['functions_checked']} "
           f"critical_writes={s['critical_writes']} missing={s['missing_event_failures']} "
           f"index_warnings={s['indexing_warnings']} suppressed={s['suppressed']}")
     return 0

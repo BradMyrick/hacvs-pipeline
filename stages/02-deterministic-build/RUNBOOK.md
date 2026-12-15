@@ -1,7 +1,7 @@
 # Stage 2 Runbook: Deterministic Build and Bytecode Size Validation
 
 **Cadence:** PR tier · **Gate:** GO/NO-GO
-**Spec criteria:** _Bytecode matches bit-for-bit in clean hermetic container; zero contracts violate EIP-170 or EIP-3860 size boundaries._
+**Spec criteria:** _Two builds of the run's copy match byte for byte; no contract under the source directories is over the EIP-170 runtime limit or the EIP-3860 initcode limit; every sealed build-info file records the same compiler settings and names a compiler docker/pins.env names._
 
 ## Objective
 Produce byte-for-byte reproducible build artifacts and validate EVM runtime bytecode and initcode boundaries.

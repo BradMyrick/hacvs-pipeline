@@ -5,9 +5,10 @@ import {Test} from "forge-std/Test.sol";
 import {Handler} from "./Handler.sol";
 import {ReentrancyReceiver} from "./ReentrancyReceiver.sol";
 
-/// @title InvariantTest — spec Stage 10 invariant domains:
-///        conservation of capital, solvency, strict access control.
-///        Release tier runs: --fuzz-runs 100000 --depth 500.
+/// @title InvariantTest: the Stage 10 invariant domains, conservation of capital,
+///        solvency and strict access control. The pipeline runs each campaign at the
+///        runs and depth its SPEC names, through FOUNDRY_INVARIANT_RUNS and
+///        FOUNDRY_INVARIANT_DEPTH.
 contract InvariantTest is Test {
     Handler handler;
 

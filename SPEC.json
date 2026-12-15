@@ -52,7 +52,7 @@
       "syft": "1.57.0",
       "trivy": "0.76.2",
       "aiwrangler_mcp": {
-        "version": "0.1.5",
+        "version": "0.1.7",
         "runtime": "MCP server (@kodr/aiwrangler), invoked by the pipeline agent over the Model Context Protocol. It is the agent's check gate: it reads the plan before code is written and the diff before work is declared done, and it records the owner's acknowledgement when a check asks for human review."
       },
       "hevm": "0.58.0"
@@ -92,7 +92,7 @@
       "order": 2,
       "stage": "deterministic_build_and_bytecode_size_validation",
       "cadence": "pr_commit_tier",
-      "objective": "Produce byte-for-byte reproducible build artifacts, lock compiler flags, and validate EVM runtime bytecode and initcode boundaries.",
+      "objective": "Produce the build twice and require byte-for-byte identical artifacts, refuse any compiler docker/pins.env does not name, record the compiler settings from the sealed build-info, and validate EVM runtime bytecode and initcode boundaries.",
       "software": [
         {
           "name": "Foundry",
@@ -100,26 +100,28 @@
             "forge build",
             "forge --build-info"
           ],
-          "version_constraint": "pinned in foundry.toml and docker/pins.env"
+          "version_constraint": "pinned in docker/pins.env (FOUNDRY_VERSION)"
         },
         {
           "name": "solc",
-          "version_constraint": "0.8.38 exact pragma lock"
+          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSION); the gate reads it from the sealed build-info and refuses any other"
         },
         {
           "name": "Docker",
           "components": [
             "buildx"
           ],
-          "version_constraint": "Hermetic container runtime (digest-pinned)"
+          "version_constraint": "container runtime whose tools image is digest-pinned in docker/pins.env; hacvsp doctor verifies the digest before a stage runs"
         }
       ],
       "requirements": {
-        "compiler_settings": {
-          "via_ir": true,
-          "optimizer_runs": 200,
-          "metadata_hash": "ipfs"
-        },
+        "compiler_settings_recorded": [
+          "via_ir",
+          "optimizer_runs",
+          "metadata_hash",
+          "evm_version"
+        ],
+        "compiler_settings_policy": "Read from the sealed build-info, which is the compiler's own record of what it was given. Every sealed file must record them and they must agree, and the verdict keeps them. The repository's own settings stand.",
         "limits": {
           "max_runtime_bytecode_size_bytes": 24576,
           "max_initcode_size_bytes": 49152,
@@ -137,7 +139,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Bytecode matches bit-for-bit in clean hermetic container; zero contracts violate EIP-170 or EIP-3860 size boundaries."
+        "criteria": "Two builds of the run's copy match byte for byte; no contract under the source directories is over the EIP-170 runtime limit or the EIP-3860 initcode limit; every sealed build-info file records the same compiler settings and names a compiler docker/pins.env names."
       }
     },
     {
@@ -181,7 +183,7 @@
           "Unprotected state changes and reentrancy paths",
           "Arbitrary send / delegatecall exposure"
         ],
-        "suppression_policy": "Every suppressed finding must specify tool, finding_id, file, line_range or function, commit, justification, and reviewer in governance/suppressions.json and sit under a wallet-signed HacsvpRatification for the pinned commit.",
+        "suppression_policy": "Every suppressed finding must specify tool, finding_id, file, line_range or function, commit, justification, and reviewer in governance/suppressions.json and sit under a wallet-signed HacvspRatification for the pinned commit.",
         "pass_criteria": {
           "unreviewed_critical": 0,
           "unreviewed_high": 0,
@@ -201,7 +203,7 @@
       "software": [
         {
           "name": "AiWrangler MCP",
-          "runtime": "MCP server (@kodr/aiwrangler 0.1.5), driven by the pipeline agent over MCP",
+          "runtime": "MCP server (@kodr/aiwrangler, at the version toolchain_environment.pinned_tool_versions names), driven by the pipeline agent over MCP",
           "purpose": "The agent's check gate while it works on this stage's findings: it reviews the triage text against the corpus before the work is declared done, and it records the owner's acknowledgement when a check asks for human review."
         },
         {
@@ -643,7 +645,7 @@
       "software": [
         {
           "name": "Foundry cast (EIP-712 Wallet Attestation)",
-          "purpose": "EIP-712 wallet signing and verification of HacsvpBundleAttestation against review/REVIEWERS.json via pinned cast 1.9.0."
+          "purpose": "EIP-712 wallet signing and verification of HacvspBundleAttestation against review/REVIEWERS.json via pinned cast 1.9.0."
         },
         {
           "name": "GitHub Actions / Attestation",
@@ -687,7 +689,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Manifest digests recomputed from disk, HacsvpBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present."
+        "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present."
       }
     }
   ]

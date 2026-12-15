@@ -8,7 +8,7 @@ Verify that all critical state mutations emit strongly typed events with appropr
 
 ## Tools
 - **Event Audit Engine** (`tools/event-audit`, stdlib Python over foundry build-info ASTs): extracts the state-mutation graph and verifies a matching event emission for every critical mutation.
-- **AiWrangler** (0.1.5): the agent's check gate while it works on this stage's findings. `wrangler_plan` before it writes triage text, `wrangler_check` before it calls the work done, and `wrangler_ack` when a check asks for human review, which the owner confirms. Today it reads this repository's corpus. An engagement's own corpus is PR 4.
+- **AiWrangler** (0.1.7): the agent's check gate while it works on this stage's findings. `wrangler_plan` before it writes triage text, `wrangler_check` before it calls the work done, and `wrangler_ack` when a check asks for human review, which the owner confirms. Today it reads this repository's corpus. An engagement's own corpus is PR 4.
 - Slither: cross-check with its event detectors (recorded to `artifacts/slither-events.json`).
 
 ## Spec rules encoded

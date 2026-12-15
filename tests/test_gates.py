@@ -349,7 +349,7 @@ FIXTURES = {
     4: {
         "run": {
             "EVENT_EMISSION_AUDIT.json": {
-                "summary": {"contracts": 1, "functions_audited": 3, "critical_writes": 1,
+                "summary": {"contracts": 1, "functions_checked": 3, "critical_writes": 1,
                             "missing_event_failures": 0, "indexing_warnings": 0, "suppressed": 0},
                 "missing_events": [], "indexing_warnings": [],
                 "mutation_graph": {"src/Vault.sol::Vault": {}}, "suppressed": []},

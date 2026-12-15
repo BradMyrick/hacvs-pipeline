@@ -55,10 +55,10 @@ ROLES = (ROLE,)
 # The EIP-712 domain (plan D9). Provisional until a real client report is signed (D52).
 DOMAIN = {"name": "Kodr.pro HACVSP", "version": "1", "chainId": 1}
 
-RATIFICATION = "HacsvpRatification"
-SIGNOFF = "HacsvpStageSignoff"
-BUNDLE = "HacsvpBundleAttestation"
-REPORT = "HacsvpReportSignoff"
+RATIFICATION = "HacvspRatification"
+SIGNOFF = "HacvspStageSignoff"
+BUNDLE = "HacvspBundleAttestation"
+REPORT = "HacvspReportSignoff"
 
 # The four types (plan D9, section 5.5). Every one binds the engagement, the repository
 # and the full commit. Each bytes32 is a SHA-256 digest, or the commit left-padded to

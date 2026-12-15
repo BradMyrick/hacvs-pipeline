@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 
 import support
+from hacvsp import spec
+from hacvsp.gates import stage_02
 from support import evaluate
 from test_gates import FIXTURES, SHA, forge_text
 
@@ -450,3 +452,43 @@ class MeasureBuild(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpecAndGate(support.FixtureCase):
+    """SPEC's Stage 2 entry, corrected 2026-12-14 for D20 and D63, says what the gate
+    checks and no more. A setting the gate reads that SPEC does not name, or a claim
+    of the gate's with no check behind it, fails here."""
+
+    def test_the_settings_spec_names_are_the_settings_the_gate_reads(self):
+        """SPEC names them as a reader would (optimizer_runs, metadata_hash); the gate
+        names what build-info holds (optimizer and runs, bytecode_hash). Both lists
+        cover the same settings, and nothing else."""
+        spec_names = {"via_ir": ("via_ir",), "optimizer_runs": ("optimizer", "runs"),
+                      "metadata_hash": ("bytecode_hash",), "evm_version": ("evm_version",)}
+        recorded = spec.load_spec()["stages"][1]["requirements"]["compiler_settings_recorded"]
+        self.assertEqual(sorted(recorded), sorted(spec_names))
+        self.assertEqual(sorted(name for flat in recorded for name in spec_names[flat]),
+                         sorted(flat for flat, _ in stage_02.SETTINGS))
+
+    def test_spec_names_no_setting_the_stage_asserts_and_no_compiler_version(self):
+        """D20: the repository's settings are its own. The old entry listed three as
+        requirements, which the stage stopped asserting in 45babc1. And the owner
+        (2026-12-14): the compiler is whatever docker/pins.env names, so the entry
+        names no version of its own."""
+        entry = json.dumps(spec.load_spec()["stages"][1])
+        self.assertNotIn(spec.load_pins()["SOLC_VERSION"], entry)
+        for retired in ("compiler_settings\":", "exact pragma lock", "lock compiler flags", "Hermetic"):
+            self.assertNotIn(retired, entry)
+
+    def test_every_claim_of_the_criteria_has_its_check(self):
+        eng, run_id = self.build(STAGE, copy.deepcopy(FIXTURES[STAGE]["run"]))
+        verdict = evaluate(eng, STAGE, run_id)
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        ids = {c.id for c in verdict.checks}
+        for claim, checks in (("two builds match byte for byte", ("build.twice", "build.reproducible", "build.manifest")),
+                              ("no contract over a size limit", ("bytecode.size_limits",)),
+                              ("the same compiler settings in every sealed file", ("settings.agree",)),
+                              ("the compiler docker/pins.env names", ("build.compiler",))):
+            with self.subTest(claim=claim):
+                self.assertTrue(set(checks) <= ids, sorted(ids))
+

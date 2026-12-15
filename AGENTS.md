@@ -41,8 +41,9 @@ Where code and these rules disagree, the rules win. Fix the code, or change the 
   Never "audited", "fully audited", "audit-certified", "certified safe".
 - An audit is not a warranty, certification or insurance policy.
 - OpenCode is how Brad runs HACVSP. Never say AI replaces the auditor.
-- HACVSP is "kodr.pro's smart contract audit pipeline", or "a 14-stage gated audit pipeline".
-  The long name is retired.
+- HACVSP stands for High Accuracy Contract Verification & Security Pipeline. The README's
+  title spells that out, and that is where the long name is written. In prose it is
+  "kodr.pro's smart contract audit pipeline", or "a 14-stage gated audit pipeline".
 - Say what was checked and by which tool. Never "proven safe". Never "certify" or "certified".
 - The person who signs is "the auditor". No titles.
 - Say how a thing is used. A sentence that says what a thing is not used for ("not a

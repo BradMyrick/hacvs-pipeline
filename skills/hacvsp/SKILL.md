@@ -37,7 +37,10 @@ tests at the bytecode level, with per-proof vacuity rationale in `review/KONTROL
 ### 3. Operational Rules
 
 * **Rule 1 (Doctor before stages).** `hacvsp doctor` verifies docker, frozen
-  pins (`docker/pins.env`), image digests, and pinned `cast 1.9.0` on PATH.
+  pins (`docker/pins.env`), image digests, pinned `cast 1.9.0` on PATH, and which
+  uid the tools image's containers write as. Where that is another uid than the
+  CLI's, it fails under a umask that closes the directories a run makes and names
+  the two settings the host needs (docs/OPERATIONS.md, section 8).
 * **Rule 2 (Ordering).** `hacvsp stage N` refuses to run if an earlier stage
   in the same cadence is missing or NO_GO. `--force` overrides and marks the
   run `DRY_RUN`.
@@ -50,7 +53,7 @@ tests at the bytecode level, with per-proof vacuity rationale in `review/KONTROL
   then `hacvsp gate N --run <run_id>` when finished.
 * **Rule 5 (Suppressions).** `governance/suppressions.json` entries specify
   tool, finding_id, file, line_range/function/package, commit, justification,
-  and reviewer. Entries take effect only under an EIP-712 `HacsvpRatification`
+  and reviewer. Entries take effect only under an EIP-712 `HacvspRatification`
   signed with `hacvsp sign ratifications --engagement <slug> --wallet ...`.
 * **Rule 6 (Secrets discipline).** RPC URLs live in `engagements/<slug>/.env`
   (0600, gitignored). Log names, never values.

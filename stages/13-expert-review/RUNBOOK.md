@@ -27,6 +27,6 @@ hacvsp sign signoff --engagement <slug> --wallet ledger
 # 4. Run Stage 13 and evaluate its gate:
 hacvsp stage 13 --engagement <slug>
 ```
-`hacvsp.gates.stage_13` rebuilds the `HacsvpStageSignoff` typed data from the engagement's files and verifies `signatures/signoff.{eip712.json,sig}` via pinned `cast 1.9.0` against `review/REVIEWERS.json`.
+`hacvsp.gates.stage_13` rebuilds the `HacvspStageSignoff` typed data from the engagement's files and verifies `signatures/signoff.{eip712.json,sig}` via pinned `cast 1.9.0` against `review/REVIEWERS.json`.
 
 ## The `/hacvsp-signoff` command drives this flow conversationally.

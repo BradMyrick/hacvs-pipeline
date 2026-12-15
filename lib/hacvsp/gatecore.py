@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from . import engagement as eng_mod
 from . import evidence as ev
+from . import solast
 from .spec import GATES_DIR
 
 GO = "GO"
@@ -232,10 +233,43 @@ def _work_copy(work, run_id: str, commit) -> tuple[bool, str]:
     return not wrong, "the run's work copy is not one this gate reads: " + "; ".join(wrong)
 
 
+def carried_compilers() -> list[str]:
+    """The compilers the tools image carries, as docker/pins.env names them. Today
+    one. The owner ruled on 2026-12-14 that the pins are the one place that says so."""
+    return [v for v in (ev.toolchain()["solc"],) if v]
+
+
+def _compiler(run: ev.Run, carried: list) -> tuple[bool, str, list]:
+    """(ok, detail, the compilers named) of a run's sealed build-info. Every file must
+    record solcVersion, and each must be one the tools image carries.
+
+    forge builds with whatever foundry.toml names and fetches a compiler the image
+    lacks over the network, with no check against the pin. On 2026-12-14 a repository
+    with `solc_version = "0.8.37"` was built by 0.8.37 with nothing printed, and one
+    with no `solc_version` and a pragma only 0.8.29 satisfies was built by 0.8.29
+    after "installing solc version "0.8.29"". Both sealed a build-info naming the
+    other compiler. So the version in the sealed build-info decides, in every stage
+    that seals one (2, 9, 10, 11 and 12): each of them judges bytecode."""
+    try:
+        build = solast.load_build_info_files(run)
+    except ev.EvidenceError as exc:
+        return False, f"the sealed build-info cannot be read, so its compiler is unknown: {exc}", []
+    used = []
+    for name, data in build:
+        version = data.get("solcVersion")
+        if not isinstance(version, str) or not version.strip():
+            return False, f"{name}: build-info does not record solcVersion", used
+        used.append(version.strip())
+    used = sorted(set(used))
+    ok = all(v in carried for v in used)
+    return ok, (f"compiled with solc {', '.join(used)}; the tools image carries "
+                f"{', '.join(carried) if carried else 'no pinned compiler'}"), used
+
+
 def integrity(c: Collector, run: ev.Run, pin) -> None:
     """The checks every stage shares. They bind the evidence to one complete run at
     the pinned commit on the pinned toolchain, run in a disposable copy of the
-    checkout."""
+    checkout and, where the run sealed a build, by a compiler the tools image carries."""
     meta = run.meta
 
     def seal_intact():
@@ -263,6 +297,17 @@ def integrity(c: Collector, run: ev.Run, pin) -> None:
     if meta.get("stage") in ev.WORK_STAGES:
         c.add("run.work", *_work_copy(meta.get("work"), run.run_id, run_commit))
         c.note("work", meta.get("work"))
+    try:
+        sealed_build = run.names(solast.BUILD_INFO)
+    except ev.EvidenceError:
+        # A run that is not sealed cannot say what it sealed. The check on the seal
+        # fails the verdict; this one has nothing to read.
+        sealed_build = []
+    if sealed_build:
+        carried = carried_compilers()
+        ok, detail, used = _compiler(run, carried)
+        c.note("compiler", {"used": used, "carried": carried})
+        c.add("build.compiler", ok, detail)
 
     now = ev.toolchain()
     unpinned = ev.toolchain_pinned(now)

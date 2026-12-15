@@ -6,9 +6,20 @@ hacvsp_init 10 copy
 cd "$WORK" || fail "work copy missing"
 
 ENGINES="$(python3 -B -c "import json,sys; print(' '.join((json.load(open(sys.argv[1])).get('applicability') or {}).get('fuzz_engines', ['forge'])))" "$ENG/engagement.json")"
-INV_RUNS="${HACVSP_INV_RUNS:-100000}"
-INV_DEPTH="${HACVSP_INV_DEPTH:-500}"
-note "engines: ${ENGINES} | invariant runs=${INV_RUNS} depth=${INV_DEPTH}"
+# The campaign's runs and depth are SPEC's, under "Foundry Invariant Engine". In
+# Foundry 1.9.0 the run count is the `invariant.runs` config key and no flag sets
+# it: `--invariant-runs` is not an argument, and `--fuzz-runs 1000` left a campaign
+# at the 256 runs of foundry.toml (captured 2026-12-14). So the runner sets the two
+# variables forge reads, and the client's foundry.toml stays as it is. The gate
+# reads the runs forge reports, not what was asked for: an override below SPEC's
+# makes the run a dry run.
+SPEC_TARGET="$(PYTHONPATH="$PIPELINE/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -B -c \
+  'from hacvsp.gates import stage_10; print(*stage_10.targets())')" \
+  || fail "SPEC.json gives the forge invariant engine no runs and depth"
+read -r SPEC_RUNS SPEC_DEPTH <<<"$SPEC_TARGET"
+INV_RUNS="${HACVSP_INV_RUNS:-$SPEC_RUNS}"
+INV_DEPTH="${HACVSP_INV_DEPTH:-$SPEC_DEPTH}"
+note "engines: ${ENGINES} | invariant runs=${INV_RUNS} depth=${INV_DEPTH} (SPEC: ${SPEC_RUNS} at ${SPEC_DEPTH})"
 
 run_tool forge-build forge build --build-info --force || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
@@ -17,8 +28,8 @@ cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null \
 
 if [[ " $ENGINES " == *" forge "* ]]; then
   note "forge invariant engine"
-  run_tool forge bash -c 'forge test --match-contract Invariant --fuzz-runs "$1" --invariant-depth "$2" --json > "$3" 2> "$4"' \
-    _ "$INV_RUNS" "$INV_DEPTH" "$ART/invariant-results.ndjson" "$ART/invariant-stderr.txt" \
+  run_tool forge env FOUNDRY_INVARIANT_RUNS="$INV_RUNS" FOUNDRY_INVARIANT_DEPTH="$INV_DEPTH" \
+    forge test --match-contract Invariant --json > "$ART/invariant-results.ndjson" 2> "$ART/invariant-stderr.txt" \
     || note "forge invariant run exited non-zero (gate evaluates invariant-results.ndjson)"
 fi
 

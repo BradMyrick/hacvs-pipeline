@@ -44,7 +44,7 @@ signature was made with Anvil's first public test key. No reviewer signed anythi
 |---|---|---|
 | `version.txt` | `cast --version` | 0 |
 | `sign-help.txt`, `verify-help.txt` | `cast wallet sign --help`, `cast wallet verify --help` | 0 |
-| `payload.json` | the typed data every case below reads: one `HacsvpRatification` | |
+| `payload.json` | the typed data every case below reads: one `HacvspRatification` | |
 | `signature.txt` | `cast wallet sign --data --from-file payload.json --private-key <Anvil key 0>` | 0 |
 | `verify-ok.txt` | `cast wallet verify` with that signature and Anvil key 0's address | 0 |
 | `verify-lowercase-address.txt` | the same, the address in lower case | 0 |

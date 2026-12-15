@@ -73,7 +73,7 @@ Every suppression entry in `governance/suppressions.json` carries:
   "reviewer": "brad"
 }
 ```
-The auditor ratifies `governance/suppressions.json` and `governance/EXCEPTIONS.json` together with `hacvsp sign ratifications --engagement <slug> --wallet ...` (EIP-712 `HacsvpRatification` verified by `cast 1.9.0` against `review/REVIEWERS.json`). Any entry added or edited afterwards voids the ratification.
+The auditor ratifies `governance/suppressions.json` and `governance/EXCEPTIONS.json` together with `hacvsp sign ratifications --engagement <slug> --wallet ...` (EIP-712 `HacvspRatification` verified by `cast 1.9.0` against `review/REVIEWERS.json`). Any entry added or edited afterwards voids the ratification.
 
 ## Gate evaluation
 `hacvsp.gates.stage_03` parses `slither-report.json`, `solhint-report.json`, and `solhint-directives.json` directly from the sealed run and requires zero unsuppressed critical/high/medium findings and zero invalid or unratified suppressions.

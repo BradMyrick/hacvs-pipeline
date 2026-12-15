@@ -7,7 +7,7 @@
 Verify concrete behavior across unit, differential (reference-model comparison), and mainnet-fork suites, and enforce >= 95% line and branch coverage over protocol sources.
 
 ## What the runner does
-1. `forge test --json` for unit suite -> `unit-results.ndjson` (plus text + gas summary in `unit-results.txt`).
+1. `forge test --json` for the unit suite -> `unit-results.ndjson`. The suite runs once. `unit-results.txt` is written from that JSON for reading (`summarize.py`); the gate reads the JSON.
 2. Differential suite (`test/differential/*`) -> `differential-results.ndjson` when present.
 3. Fork suite (`test/fork/*`) -> `fork-results.ndjson` against `HACVSP_FORK_RPC` from the engagement `.env` (0600) when present.
 4. Writes `suites.json` recording which suites ran.

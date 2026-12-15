@@ -83,22 +83,22 @@ class TypedData(unittest.TestCase):
         and cannot be made by accident."""
         self.assertEqual(sig.DOMAIN, {"name": "Kodr.pro HACVSP", "version": "1", "chainId": 1})
         self.assertEqual({k: sig.fields_of(k) for k in sig.TYPES}, {
-            "HacsvpRatification": ["engagement", "repo", "commit", "suppressionRoot",
+            "HacvspRatification": ["engagement", "repo", "commit", "suppressionRoot",
                                    "exceptionsRoot", "issuedAt"],
-            "HacsvpStageSignoff": ["engagement", "repo", "commit", "threatModel", "specAudit",
+            "HacvspStageSignoff": ["engagement", "repo", "commit", "threatModel", "specAudit",
                                    "signoffDoc", "suppressionRoot", "exceptionsRoot",
                                    "accessMatrix", "aiwranglerAcks", "toolchain", "issuedAt"],
-            "HacsvpBundleAttestation": ["engagement", "repo", "commit", "bundleDigest",
+            "HacvspBundleAttestation": ["engagement", "repo", "commit", "bundleDigest",
                                         "toolchain", "specVersion", "issuedAt"],
-            "HacsvpReportSignoff": ["engagement", "repo", "commit", "reportDigest", "findingsRoot",
+            "HacvspReportSignoff": ["engagement", "repo", "commit", "reportDigest", "findingsRoot",
                                     "reportKind", "toolchain", "issuedAt"]})
         for primary, fields in sig.TYPES.items():
             self.assertEqual([f["type"] for f in fields].count("uint64"), 1, primary)
             self.assertEqual(fields[-1]["name"], "issuedAt", primary)
-        self.assertEqual(sig.STEMS, {"HacsvpRatification": "ratifications",
-                                     "HacsvpStageSignoff": "signoff",
-                                     "HacsvpBundleAttestation": "bundle-attestation",
-                                     "HacsvpReportSignoff": "report"})
+        self.assertEqual(sig.STEMS, {"HacvspRatification": "ratifications",
+                                     "HacvspStageSignoff": "signoff",
+                                     "HacvspBundleAttestation": "bundle-attestation",
+                                     "HacvspReportSignoff": "report"})
 
     def test_the_message_is_written_in_the_types_order(self):
         shuffled = {k: FIELDS[k] for k in reversed(list(FIELDS))}
@@ -131,7 +131,7 @@ class TypedData(unittest.TestCase):
 
     def test_an_unknown_type_is_an_error(self):
         with self.assertRaisesRegex(ev.EvidenceError, "not one of"):
-            sig.typed_data("HacsvpSomething", {})
+            sig.typed_data("HacvspSomething", {})
 
     def test_a_commit_is_left_padded_to_32_bytes(self):
         self.assertEqual(sig.commit32(COMMIT), "0x" + "0" * 24 + COMMIT)
@@ -453,7 +453,7 @@ class WithCast(unittest.TestCase):
         other = json.loads(json.dumps(ratification()))
         other["domain"]["chainId"] = 5
         typed = json.loads(json.dumps(ratification()))
-        typed["types"]["HacsvpRatification"][2]["type"] = "string"
+        typed["types"]["HacvspRatification"][2]["type"] = "string"
         for name, payload in (("message", changed), ("domain", other), ("type", typed)):
             with self.subTest(changed=name):
                 self.assertFalse(sig.verify(payload, ANVIL, signature)[0])
@@ -472,6 +472,31 @@ class WithCast(unittest.TestCase):
         who, said = sig.signer(ratification(), signature)
         self.assertIsNone(who)
         self.assertIn("no registered auditor signed this", said)
+
+
+@unittest.skipUnless(CAST, "cast is not on the PATH: the real cast is in the tools image, or Foundry 1.9.0 on the host")
+class CapturedPair(unittest.TestCase):
+    """tests/fixtures/cast-1.9.0/payload.json and signature.txt, with the real cast.
+    The README there says the signature is cast's over that payload. Until 2026-12-14
+    it was the signature of a payload whose type name was spelled as it is now, while
+    the payload beside it had two of its letters the other way round: cast refused the
+    pair, and no test had compared them. The owner had the name corrected everywhere."""
+
+    HERE = Path(__file__).resolve().parent / "fixtures" / "cast-1.9.0"
+
+    def cast(self, *args):
+        return subprocess.run([CAST, *args], capture_output=True, text=True)
+
+    def test_the_captured_signature_verifies_over_the_captured_payload(self):
+        res = self.cast("wallet", "verify", "--data", "--from-file", str(self.HERE / "payload.json"),
+                        "--address", ANVIL, (self.HERE / "signature.txt").read_text().strip())
+        self.assertEqual(res.returncode, 0, (res.stdout + res.stderr).strip()[:300])
+
+    def test_signing_the_captured_payload_again_gives_the_captured_signature(self):
+        res = self.cast("wallet", "sign", "--data", "--from-file", str(self.HERE / "payload.json"),
+                        "--private-key", ANVIL_KEY)
+        self.assertEqual(res.returncode, 0, res.stderr[:300])
+        self.assertEqual(res.stdout.strip(), (self.HERE / "signature.txt").read_text().strip())
 
 
 if __name__ == "__main__":

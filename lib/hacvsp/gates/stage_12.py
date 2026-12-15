@@ -25,10 +25,11 @@ where it reverts.
 
 The exit of each `kontrol prove` call is read: 0, or 1 with a FAILED or PENDING record
 among the selected functions. `kontrol build` must have exited 0 and printed its
-success line. The compiler every sealed build-info records is put in the details, and
-one other than the pin is reported in a warning (plan D20: record what was compiled
-and report the deviation). forge in the Kontrol image picks a compiler by itself where
-foundry.toml names none, and on 2026-12-11 it picked 0.8.33, where the pin is 0.8.38.
+success line. The compiler every sealed build-info records is put in the details by
+the check every gate shares (`build.compiler`), and one the tools image does not carry
+fails the gate (plan D58, since Stage 2 reads the compiler; D63). forge in the Kontrol
+image picks a compiler by itself where foundry.toml names none, and on 2026-12-11 it
+picked 0.8.33, where the pin is 0.8.38.
 
 Non-vacuity: Kontrol 1.0.255 has no command that measures coverage, so none is read.
 Each record's `vacuous` is how many nodes the engine found no state reaches, and a
@@ -93,32 +94,6 @@ def _build(c: Collector, run: ev.Run) -> None:
 
     if c.artifact(BUILD_LOG):
         c.check("build.succeeded", built)
-
-
-def _compiler(c: Collector, files: list) -> None:
-    """The compiler every sealed build-info records. One other than the pin fails the
-    gate: plan D58 has Stage 12 block on it once Stage 2 records the compiler of the
-    build, which Stage 2 does since D63. forge 1.5.1 in the Kontrol image picked
-    0.8.33 and downloaded it where foundry.toml named no compiler. The compiler
-    stays in the details, as D20 ruled."""
-
-    def versions():
-        found = []
-        for name, data in files:
-            version = data.get("solcVersion")
-            if not isinstance(version, str) or not version:
-                raise ev.EvidenceError(f"{name}: build-info does not record solcVersion")
-            found.append(version)
-        return sorted(set(found))
-
-    used = c.parse("build.compiler", versions)
-    if used is None:
-        return
-    pinned = ev.toolchain()["solc"]
-    c.note("compiler", {"used": used, "pinned": pinned})
-    if used != [pinned]:
-        c.add("build.compiler", False,
-              f"Stage 12 compiled with solc {', '.join(used)}; the pin is {pinned}")
 
 
 def _prove(c: Collector, run: ev.Run) -> tuple:
@@ -280,7 +255,6 @@ def evaluate(c: Collector, run: ev.Run) -> None:
     c.add("corpus.proofs", bool(proofs),
           f"the build has no function named {solast.PROOF_PREFIX}*: there is no proof to check")
     _build(c, run)
-    _compiler(c, files)
     log, stderr, wrong, killed, exits = _prove(c, run)
     listed = c.parse("list.ran", lambda: run.tool(LIST_TOOL))
     if listed is not None:
