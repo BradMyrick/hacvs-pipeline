@@ -54,8 +54,18 @@ Until then the stage is NO_GO.
   run time (on 2026-12-11 it picked 0.8.33 by itself where `foundry.toml` named none), and
   the stage kept a network for it.
 - Non-vacuity: `review/KONTROL_VACUITY.md` has to exist and to name every proof that passed.
-  Its sha256 goes into the verdict's details, for the Stage 13 signature to bind. A proof whose
-  record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether the
-  document's argument holds is the auditor's statement.
+  Its sha256 goes into the verdict's details. No signature binds that digest: Stage 13 signs
+  its three review documents, the access matrix, the ratifications, the acknowledgements and
+  the toolchain, and the published bundle holds neither the record nor the ledger. A proof
+  whose record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether
+  the document's argument holds is the auditor's statement.
+- Verifying the stage end to end on a synthetic engagement needs that record, and nobody
+  should have to write a review for it. `python3 tests/e2e_vacuity.py <slug>` writes a
+  synthetic record naming exactly the proofs the latest Stage 12 verdict passed, and
+  `hacvsp gate 12 --engagement <slug>` re-evaluates that run without running the stage. The
+  tool refuses where the engagement has no Stage 12 verdict, where that verdict passed no
+  proof, and where a record is already there. The synthetic record says what it is, and
+  Stage 13's gate refuses it: it takes a synthetic engagement through this stage and no
+  further.
 - `forge build --force` clears `out/`, and with it the semantics in `out/kompiled`. Take
   build-info into another output directory, or before `kontrol build`.

@@ -7,10 +7,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import e2e_vacuity
 import support
-from hacvsp import evidence as ev, governance, sig, signing
+from hacvsp import evidence as ev, governance, ledger, sig, signing
 from support import COMMIT, TOOLCHAIN, Engagement, evaluate, failed_ids
-from test_gates import ACCESS_MATRIX_13, SIGNOFF_DOC_13, SPEC_AUDIT_13, THREAT_MODEL_13, stage13_eng
+from test_gates import (ACCESS_MATRIX_13, SIGNOFF_DOC_13, SPEC_AUDIT_13, THREAT_MODEL_13, stage12_files,
+                        stage12_tools, stage13_eng)
 from test_sig import ANVIL, FakeCast, SIGNATURE, registry_file
 from test_signing import FORWARD, REAL_CAST
 
@@ -91,6 +93,37 @@ class Stage13Evaluator(support.FixtureCase):
         self.assertEqual(v.details["signer:signoff"]["address"], ANVIL)
         self.assertFalse(v.details["aiwrangler_acks"]["present"])
         self.assertTrue(any("aiwrangler.acks" in w for w in v.warnings), v.warnings)
+
+    def test_the_synthetic_vacuity_record_is_refused_and_a_written_one_changes_nothing(self):
+        """tests/e2e_vacuity.py writes a record that takes a synthetic engagement through
+        Stage 12. No signature binds that record, so the sign-off is where it stops."""
+        hand = "# Kontrol vacuity\n\n## test_Proof_setThenRead\n\n`value` is the proof's argument.\n"
+        eng, cast = self._signed_eng("hand-written-record", **{"review/KONTROL_VACUITY.md": hand})
+        v = self._eval(eng, cast)
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertNotIn("vacuity.synthetic", {check.id for check in v.checks})
+        synthetic = e2e_vacuity.record("demo", "20261216T000000Z-s12-abcdef", ["test_Proof_setThenRead"],
+                                       "2026-12-16T00:00:00Z")
+        eng, cast = self._signed_eng("synthetic-record", **{"review/KONTROL_VACUITY.md": synthetic})
+        v = self._eval(eng, cast)
+        self.assertEqual((v.decision(), failed_ids(v)), ("NO_GO", {"vacuity.synthetic"}))
+        self.assertIn("tests/e2e_vacuity.py", next(c for c in v.checks if c.id == "vacuity.synthetic").detail)
+        # The signature holds as before. The refusal is the record's alone.
+        self.assertEqual(v.details["signer:signoff"]["address"], ANVIL)
+
+    def test_the_record_the_tool_writes_after_a_stage_12_run_is_refused_here(self):
+        """End to end on fixtures: a synthetic engagement passes Stage 12 with the record,
+        and the sign-off will not have it."""
+        eng, cast = self._signed_eng("through-stage-12")
+        run_id = eng.run(12, stage12_files(), [dict(t) for t in stage12_tools()])
+        passed = evaluate(eng, 12, run_id).to_dict()
+        self.assertEqual(passed["details"]["kontrol"]["passed"], ["test_Proof_setThenRead"])
+        ledger.append(eng.dir, ledger.build_record(eng.dir, 12, passed))
+        self.assertEqual(e2e_vacuity.write(eng.dir, written="2026-12-16T00:00:00Z"),
+                         ["test_Proof_setThenRead"])
+        self.assertEqual(evaluate(eng, 12, run_id).decision(), "GO")
+        v = self._eval(eng, cast)
+        self.assertEqual((v.decision(), failed_ids(v)), ("NO_GO", {"vacuity.synthetic"}))
 
     def test_exported_aiwrangler_acks_clears_warning_and_is_bound_into_signoff(self):
         eng, cast = self._signed_eng("with-acks", acks={"checks": [], "acks": []})

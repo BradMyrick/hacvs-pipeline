@@ -34,9 +34,13 @@ picked 0.8.33, where the pin is 0.8.38.
 Non-vacuity: Kontrol 1.0.255 has no command that measures coverage, so none is read.
 Each record's `vacuous` is how many nodes the engine found no state reaches, and a
 proof with such nodes is named in a warning. review/KONTROL_VACUITY.md has to exist
-and to name every proof that passed, and its sha256 goes into the details for the
-Stage 13 signature to bind. Whether its argument holds is the auditor's statement: the
-gate checks that the document is there and names each proof that passed.
+and to name every proof that passed, and its sha256 goes into the details. No signature
+binds that digest: Stage 13 signs its three review documents, the access matrix, the
+ratifications, the acknowledgements and the toolchain, and the published bundle holds
+neither the record nor the ledger. Stage 13 refuses the synthetic record that
+tests/e2e_vacuity.py writes for development (stage_13.SYNTHETIC_VACUITY). Whether its
+argument holds is the auditor's statement: the gate checks that the document is there and
+names each proof that passed.
 
 Not checked here, because no artifact can show it: whether a proof's symbolic inputs
 are the ones its property is about, and whether a proof that passed says anything.

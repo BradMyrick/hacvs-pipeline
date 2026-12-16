@@ -6,6 +6,11 @@ suppression or exception is present, rebuilds HacvspStageSignoff from the
 engagement's own digests, and verifies the EIP-712 wallet signature through
 cast 1.9.0 against review/REVIEWERS.json (role 'auditor').
 
+It refuses the synthetic vacuity record that tests/e2e_vacuity.py writes for development.
+Stage 12's gate reads review/KONTROL_VACUITY.md for its presence and for the names of the
+proofs that passed, and no signature binds it. So the sign-off is where a synthetic one is
+told from an audit's: it takes a synthetic engagement through Stage 12 and no further.
+
 Legacy artifacts/expert-review-summary.json and artifacts/suppression-ratification.json
 are not consulted.
 """
@@ -18,6 +23,7 @@ from .. import governance
 from .. import sig
 from .. import signing
 from ..gatecore import Collector
+from .stage_12 import VACUITY_DOC
 
 REQUIRED_SECTIONS = {
     "THREAT_MODEL.md": ("Actor Matrix", "Trust Boundaries", "Economic Vectors", "MEV Exposure"),
@@ -27,6 +33,9 @@ REQUIRED_SECTIONS = {
 }
 ACCESS_MATRIX = signing.ACCESS_MATRIX
 ACKS = signing.ACKS
+# The first line of the vacuity record tests/e2e_vacuity.py writes. Defined here, where it is
+# refused, and imported by the tool that writes it.
+SYNTHETIC_VACUITY = "<!-- hacvsp:synthetic-vacuity-record -->"
 
 
 def _missing_sections(text: str, required: tuple[str, ...]) -> list[str]:
@@ -56,6 +65,14 @@ def evaluate(c: Collector, run: ev.Run) -> None:
             doc_digests[field_name] = digest
 
     c.note("deliverables", deliverables)
+
+    # Read without the collector's eng_text, which would make the record a file this stage
+    # requires. Stage 12 requires it; here only a synthetic one is refused.
+    vacuity = c.eng_path(VACUITY_DOC)
+    if vacuity.is_file() and SYNTHETIC_VACUITY in vacuity.read_text():
+        c.add("vacuity.synthetic", False,
+              f"{VACUITY_DOC} is the synthetic record tests/e2e_vacuity.py writes for development: "
+              "an engagement's vacuity record is the auditor's statement")
 
     matrix = c.eng_json(ACCESS_MATRIX)
     matrix_digest: str | None = None
