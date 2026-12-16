@@ -294,10 +294,16 @@ def _decision(meta: dict, section: str, key: str, default: bool) -> bool:
     return value
 
 
+def permission(eng_dir: Path) -> bool:
+    """Whether the client allowed third-party egress, which engagement.json records
+    (client.allows_third_party_egress). False when nothing is said."""
+    return _decision(eng_mod.load_meta(eng_dir), "client", "allows_third_party_egress", False)
+
+
 def egress(eng_dir: Path) -> dict:
-    """Whether the client allowed third-party egress, which engagement.json says, and what
-    the engagement's own AiWrangler config sends: None when there is no config."""
-    allowed = _decision(eng_mod.load_meta(eng_dir), "client", "allows_third_party_egress", False)
+    """The client's permission, and what the engagement's own AiWrangler config sends:
+    None when there is no config."""
+    allowed = permission(eng_dir)
     config = _config(eng_dir)
     if config is None:
         return {"allowed_by_client": allowed, "config": None}

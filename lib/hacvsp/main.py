@@ -330,9 +330,6 @@ def cmd_acks(args) -> None:
     except (OSError, ValueError, evidence.EvidenceError) as exc:
         die(str(exc))
     print(f"==> wrote {path.relative_to(eng_dir)} from {doc['ledger']} for {eng_dir.name}")
-    if doc["egress"]["config"] is None:
-        print(f"!! the engagement has no {acks.CONFIG} of its own. A check run here loads a config "
-              "from above it and records to that other corpus's ledger, not this one")
     reference = doc["reference"]
     if reference is None:
         print("!! the ledger holds no check. Run wrangler_check on the engagement's work first: "
@@ -350,8 +347,30 @@ def cmd_acks(args) -> None:
     said = "unsaid, as there is no config of its own" if config is None else ("on" if config else "off")
     print(f"    third-party egress: {'allowed by the client' if allowed else 'not allowed by the client'}; "
           f"the engagement's AiWrangler config has it {said}")
+    if config is None:
+        print(f"!! the engagement has no {acks.CONFIG} of its own. A check run here loads a config "
+              "from above it and records to that other corpus's ledger, not this one. "
+              "`hacvsp corpus --engagement <slug>` writes one")
+    elif config != allowed:
+        print(f"!! {acks.CONFIG} has egress {said} and engagement.json says the client "
+              f"{'allowed' if allowed else 'did not allow'} it. `hacvsp corpus` writes the config "
+              "from engagement.json")
     if not doc["agent_triage"]:
         print("    applicability.agent_triage is false in engagement.json")
+
+
+def cmd_corpus(args) -> None:
+    """`hacvsp corpus`: the engagement's AiWrangler config and corpus, from its own files."""
+    from . import acks, aiwrangler
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+        written = aiwrangler.write(eng_dir)
+    except (OSError, ValueError, KeyError, TypeError, evidence.EvidenceError) as exc:
+        die(str(exc))
+    print(f"==> wrote {', '.join(p.relative_to(eng_dir).as_posix() for p in written)}")
+    print(f"    third-party egress: "
+          f"{'allowed' if acks.permission(eng_dir) else 'not allowed'} by the client, and the config says so")
+    print("    a check reads what is uncommitted, so run this before a check, not after it")
 
 
 def cmd_repin(args) -> None:
@@ -488,6 +507,10 @@ def main(argv=None) -> None:
     sp = sub.add_parser("fleet", help="all engagements + rollups (--json)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_fleet)
+
+    sp = sub.add_parser("corpus", help="write the engagement's AiWrangler config and corpus")
+    sp.add_argument("--engagement", required=True)
+    sp.set_defaults(fn=cmd_corpus)
 
     sp = sub.add_parser("acks", help="export the engagement's AiWrangler trail for the sign-off")
     sp.add_argument("--engagement", required=True)

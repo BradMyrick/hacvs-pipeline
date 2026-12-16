@@ -16,13 +16,15 @@
     "echidna_contract": null,
     "kontrol_match": "Proof*",
     "kontrol_coverage_min_pct": 90,
-    "event_audit_categories": null
+    "event_audit_categories": null,
+    "agent_triage": true
   },
   "deployment": {
     "addresses": {}
   },
   "client": {
     "name": null,
-    "whitepaper": null
+    "whitepaper": null,
+    "allows_third_party_egress": false
   }
 }

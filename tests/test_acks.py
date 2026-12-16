@@ -527,7 +527,8 @@ class TheCommandLine(LedgerCase):
         code, said, errors, eng = self.acks(lines(EGRESS_OFF))
         self.assertEqual((code, errors), (None, ""))
         self.assertIn("!! the engagement has no aiwrangler.config.json of its own. A check run here loads "
-                      "a config from above it and records to that other corpus's ledger, not this one", said)
+                      "a config from above it and records to that other corpus's ledger, not this one. "
+                      "`hacvsp corpus --engagement <slug>` writes one", said)
         self.assertIn("has it unsaid, as there is no config of its own", said)
 
     def test_a_ledger_without_a_check_is_exported_and_named(self):

@@ -43,6 +43,7 @@ hacvsp audit ~/dev/MyProtocol --name myprotocol   # local path is fine
 hacvsp audit https://github.com/client/protocol --commit <sha> --name <slug>
 $EDITOR engagements/<slug>/intake.md              # answer with the client
 $EDITOR engagements/<slug>/engagement.json        # mirror applicability
+hacvsp corpus --engagement <slug>                 # the engagement's AiWrangler config and corpus
 hacvsp stage 1 --engagement <slug>                # ... through stage 7
 hacvsp status --engagement <slug>
 # the auditor, when a suppression or an exception is in play (see "Signing"):
@@ -57,6 +58,28 @@ hacvsp stage 14 --engagement <slug>               # evidence bundle; its manifes
 ```
 
 The `/audit` command automates this conversationally.
+
+### The engagement's own repository and corpus
+
+`hacvsp audit` makes the engagement a git repository of its own, on `main`, and the
+pipeline commits nothing in it. Its ignore file keeps out the client's checkout, the
+secrets, AiWrangler's own state, and the pipeline's work copies and logs. AiWrangler's
+check measures what is uncommitted in that repository.
+
+AiWrangler loads the nearest `aiwrangler.config.json` at or above the directory it is
+given. Each engagement carries its own, so a check run in it never loads this
+repository's config or the user's, each another corpus with egress on.
+`hacvsp corpus --engagement <slug>` writes that config and the engagement's corpus under
+`aiwrangler/`: the scope, what the audit is held to, its rulings, its open questions and
+its plan, each from the engagement's own files (`engagement.json`, `intake.md`,
+`governance/`, `GATE_LEDGER.json`) and from `SPEC.json`. Run it again after any of those
+changes, and before a check, since a check reads what is uncommitted.
+
+Third-party egress is the client's to allow. `engagement.json` records it
+(`client.allows_third_party_egress`, false when nothing is said) and the config takes it
+from there, so the two cannot drift without `hacvsp acks` saying so. With it off,
+AiWrangler's semantic battery does not run: a check is degraded for that one reason and
+reports deterministic findings only.
 
 ### Where a stage runs
 
