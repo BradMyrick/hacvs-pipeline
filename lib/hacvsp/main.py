@@ -321,6 +321,39 @@ def cmd_report(args) -> None:
     print(f"==> draft rendered: {out}")
 
 
+def cmd_acks(args) -> None:
+    """`hacvsp acks`: the engagement's AiWrangler trail, written where the sign-off binds it."""
+    from . import acks
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+        path, doc = acks.write(eng_dir)
+    except (OSError, ValueError, evidence.EvidenceError) as exc:
+        die(str(exc))
+    print(f"==> wrote {path.relative_to(eng_dir)} from {doc['ledger']} for {eng_dir.name}")
+    if doc["egress"]["config"] is None:
+        print(f"!! the engagement has no {acks.CONFIG} of its own. A check run here loads a config "
+              "from above it and records to that other corpus's ledger, not this one")
+    reference = doc["reference"]
+    if reference is None:
+        print("!! the ledger holds no check. Run wrangler_check on the engagement's work first: "
+              "the sign-off binds this file's digest")
+        return
+    examined = "none, the semantic battery did not run" if reference["examined"] is None else reference["examined"]
+    open_ = doc["open"]
+    print(f"    latest check: {reference['ts']}, {reference['action']}, "
+          f"{len(reference['files'])} file(s) listed, files examined: {examined}")
+    if reference["overrides_active"]:
+        print("!! that check ran with runtime overrides active")
+    print(f"    open on it after the acknowledgements: block {open_['block']}, "
+          f"review {open_['review']}, human {open_['human']}")
+    allowed, config = doc["egress"]["allowed_by_client"], doc["egress"]["config"]
+    said = "unsaid, as there is no config of its own" if config is None else ("on" if config else "off")
+    print(f"    third-party egress: {'allowed by the client' if allowed else 'not allowed by the client'}; "
+          f"the engagement's AiWrangler config has it {said}")
+    if not doc["agent_triage"]:
+        print("    applicability.agent_triage is false in engagement.json")
+
+
 def cmd_repin(args) -> None:
     eng_mod.repin(args.engagement, args.commit)
 
@@ -455,6 +488,10 @@ def main(argv=None) -> None:
     sp = sub.add_parser("fleet", help="all engagements + rollups (--json)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_fleet)
+
+    sp = sub.add_parser("acks", help="export the engagement's AiWrangler trail for the sign-off")
+    sp.add_argument("--engagement", required=True)
+    sp.set_defaults(fn=cmd_acks)
 
     sp = sub.add_parser("findings", help="triage inbox for an engagement")
     sp.add_argument("--engagement", required=True)

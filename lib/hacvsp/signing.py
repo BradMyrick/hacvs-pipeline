@@ -330,8 +330,8 @@ def run(engagement: str, what: str, wallet: str, account: str | None = None,
     print(f"    re-verify it: "
           f"{sig.command_to_verify(str(done['payload']), address, str(done['signature']))}")
     if done["type"] == sig.SIGNOFF and done["fields"]["aiwranglerAcks"] == sig.digest(b""):
-        print(f"    {ACKS} is absent, so aiwranglerAcks is the digest of nothing. `hacvsp acks` "
-              "exports it (plan 5.11)")
+        print(f"    {ACKS} is absent, so aiwranglerAcks is the digest of nothing. "
+              "`hacvsp acks --engagement <slug>` exports it, and the sign-off covers it then")
     if who is None:
         print(f"!! {done['said']}", file=sys.stderr)
         print("!! no gate will take this signature. Sign with a wallet whose address is in "

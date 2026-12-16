@@ -88,6 +88,13 @@ entries. Sign it once they are as they will stay: an entry added, changed or rem
 afterwards changes the digest, and the ratification covers nothing then. The gate of every
 stage that can honour a suppression or an exception reads this one signature.
 
+Before the sign-off, `hacvsp acks --engagement <slug>` writes
+`review/aiwrangler-acks.json` from the engagement's own AiWrangler ledger,
+`.aiwrangler/ledger.jsonl`: every check and every acknowledgement, the latest check
+with its findings and what is still open, and a seal of the files that check listed.
+The sign-off binds the digest of that file (`aiwranglerAcks`). Run it after the last
+`wrangler_check` on the engagement's work, and sign after it.
+
 ## 4. Laptop <-> server (overnight tier)
 
 Engagements are plain files; git is the transport:
