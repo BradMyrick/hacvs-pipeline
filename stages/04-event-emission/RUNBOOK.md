@@ -25,3 +25,5 @@ Name/type-based, overridable per engagement in `engagement.json → event_audit.
 
 ## Gate evaluation
 `hacvsp.gates.stage_04` recounts directly from the unfiltered `EVENT_EMISSION_AUDIT.json` sealed by the run and requires zero unsuppressed missing-event failures and zero unsuppressed indexing warnings.
+
+The run also seals `TRIAGE_HANDOFF.json`, the record of what the audit handed to triage, one id a finding: `missing-event:<file>::<function>`, and `unindexed-event:<file>::<function>:<event>` for an event without an indexed identity topic. `lib/hacvsp/handoff.py` writes the record in the runner and derives it again in the gate: the record is required, must equal the audit's findings, and must name this engagement's inbox. `hacvsp findings --engagement <slug>` lists them from the latest run's record. A run recorded before the record existed is NO_GO until Stage 4 runs again.

@@ -9,8 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import governance, hevm, mythril, sig, smtchecker
+from hacvsp import evidence as ev, gatecore, governance, hevm, mythril, sig, smtchecker
 from hacvsp.evidence import EvidenceError
+from hacvsp import spec
 from hacvsp.gates import stage_11 as gate
 from support import evaluate, failed_ids
 from test_gates import forge_text, stage11_files, stage11_tools
@@ -141,6 +142,33 @@ class SmtcheckerReader(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceError, "is an entry this reader does not know"):
             smtchecker.parse_output(json.dumps(out))
 
+    def test_an_output_with_no_entry_to_write_holds_no_errors_array(self):
+        """solc 0.9.0 leaves the array out when it has nothing to report (captured 2026-12-15,
+        tests/fixtures/solc-0.9.0/stdmath-all.json). The files it compiled are still named,
+        and an output naming none is refused as before."""
+        out = smtchecker.parse_output((FIX / "solc-0.9.0" / "stdmath-all.json").read_text())
+        self.assertEqual({k: out[k] for k in ("violations", "proved_safe", "notices", "compile_errors",
+                                              "misconfigured", "solver_unavailable")},
+                         {"violations": [], "proved_safe": 0, "notices": [], "compile_errors": [],
+                          "misconfigured": [], "solver_unavailable": []})
+        self.assertEqual((out["contracts"], out["sources"]),
+                         (["lib/forge-std/src/StdMath.sol:stdMath"], ["lib/forge-std/src/StdMath.sol"]))
+        # The result says so, and it is not a pass: it holds no violation and nothing proved
+        # safe, which the gate reads as having evaluated nothing.
+        self.assertTrue(out["no_errors_array"])
+        self.assertFalse(smtchecker.parse_output(solc_text("cleanprobe-all.json"))["no_errors_array"])
+        with self.assertRaisesRegex(EvidenceError, "holds no errors array"):
+            smtchecker.parse_output(json.dumps({"sources": {}}))
+
+    def test_the_compiler_refusing_the_request_is_a_misconfiguration(self):
+        """solc 0.9.0 refuses the bmc engine with a JSONError and compiles nothing (captured
+        2026-12-15, tests/fixtures/solc-0.9.0/smtprobe-bmc.json). Nothing in the source is at fault."""
+        out = smtchecker.parse_output((FIX / "solc-0.9.0" / "smtprobe-bmc.json").read_text())
+        self.assertEqual(out["misconfigured"], ["Invalid model checker engine requested."])
+        for key in ("compile_errors", "contracts", "sources", "violations", "notices"):
+            with self.subTest(key=key):
+                self.assertEqual(out[key], [])
+
     def test_a_checker_warning_in_a_shape_this_reader_does_not_know_is_an_error(self):
         out = json.loads(solc_text("cleanprobe-all.json"))
         out["errors"].append({"component": "general", "errorCode": "6328", "formattedMessage": "Warning: x",
@@ -213,6 +241,23 @@ class HevmReader(unittest.TestCase):
             hevm.parse_report(text)
 
 
+    def test_the_cheat_code_hevm_does_not_know_is_kept_under_the_warning_line(self):
+        """hevm 0.58.0 on a proof that deploys its target with `new`, as forge 1.9.0 builds it
+        (dynamic test linking on)."""
+        report = hevm.parse_report(hevm_text("deploy-code-not-recognized.txt"))
+        self.assertEqual(report["passed"], ["test_Proof_setThenRead"])
+        self.assertEqual(report["failed"], ["test_Proof_deployAndSet"])
+        self.assertEqual(len(report["warnings"]), 2)
+        self.assertTrue(any("Cheat code not recognized: 0x9a8325a0" in w for w in report["warnings"]),
+                        report["warnings"])
+
+    def test_with_the_linking_off_the_same_proof_passes(self):
+        report = hevm.parse_report(hevm_text("deploy-with-linking-off.txt"))
+        self.assertEqual(report["passed"], ["test_Proof_deployAndSet", "test_Proof_setThenRead"])
+        self.assertEqual(report["failed"], [])
+        self.assertEqual(report["warnings"], [])
+
+
 class MythrilReader(unittest.TestCase):
     def test_a_clean_report(self):
         self.assertEqual(mythril.parse_report(mythril_text("clean-probe.json")),
@@ -273,6 +318,109 @@ class Stage11(support.FixtureCase):
     def probes(self, **more) -> dict:
         """A build whose src holds three sources, two with something to find."""
         return {BUILD_INFO: forge_text("build-info-probes.json"), **more}
+
+    # ---- the compiler the client's build used ----
+
+    def built_by(self, version: str) -> dict:
+        """The clean run, with its sealed build made by `version` and both analyses naming it."""
+        files = clean_run()
+        files[BUILD_INFO] = forge_text("build-info-proofs-holds.json").replace(
+            '"solcVersion":"0.8.38"', f'"solcVersion":"{version}"')
+        files[f"mythril/{CLEAN}.command.json"] = [a if a != "0.8.38" else version
+                                                  for a in files[f"mythril/{CLEAN}.command.json"]]
+        files[f"smt/{CLEAN}.command.json"] = [spec.solc_path(version), "--standard-json",
+                                              "--base-path", ".", "--allow-paths", "/work"]
+        return files
+
+    def table_with(self, version: str) -> dict:
+        """A pin table that carries the default and one more."""
+        pins = dict(spec.load_pins())
+        key = "SOLC_" + version.replace(".", "_")
+        return {**pins, "SOLC_VERSIONS": f"{pins['SOLC_VERSION']} {version}",
+                f"{key}_COMMIT": "commit.01234567", f"{key}_SHA256": "a" * 64}
+
+    def test_a_run_without_the_smtchecker_s_command_is_no_go(self):
+        """The SMTChecker's output says nothing of its compiler. Without the command, the gate
+        cannot know which ran."""
+        files = clean_run()
+        del files[f"smt/{CLEAN}.command.json"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"smt:{CLEAN}.command").detail,
+                         f"smt/{CLEAN}.command.json is missing: the run does not say which "
+                         "compiler ran the SMTChecker")
+
+    def test_a_build_by_a_second_carried_compiler_passes_when_both_analyses_name_it(self):
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(self.built_by("0.8.39"))
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertTrue(self.check(verdict, "analysis.compiler").ok)
+
+    def test_mythril_asked_for_the_default_instead_of_the_build_s_compiler_is_no_go(self):
+        files = self.built_by("0.8.39")
+        files[f"mythril/{CLEAN}.command.json"] = [a if a != "0.8.39" else "0.8.38"
+                                                  for a in files[f"mythril/{CLEAN}.command.json"]]
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"mythril:{CLEAN}.asked").detail,
+                         "--solv is '0.8.38', and the build was made with 0.8.39")
+
+    def test_the_smtchecker_run_with_the_default_instead_of_the_build_s_compiler_is_no_go(self):
+        files = self.built_by("0.8.39")
+        files[f"smt/{CLEAN}.command.json"] = [spec.solc_path("0.8.38"), "--standard-json",
+                                              "--base-path", ".", "--allow-paths", "/work"]
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, f"smt:{CLEAN}.command").detail,
+                         f"it runs {spec.solc_path('0.8.38')}, not solc 0.8.39 at "
+                         f"{spec.solc_path('0.8.39')}, the compiler the client's build used")
+
+    def test_a_sealed_build_that_cannot_be_read_raises_rather_than_name_no_compiler(self):
+        """An empty list would read as "no compiler". The truth is that it is unknown."""
+        eng, run_id = self.build(STAGE, {BUILD_INFO: "{ not json"}, tools=[dict(t) for t in CLEAN_TOOLS])
+        with self.assertRaises(EvidenceError):
+            gatecore.compilers_of(ev.open_run(eng.dir, STAGE, run_id))
+
+    def test_a_sealed_build_by_two_compilers_is_no_go(self):
+        files = clean_run()
+        files["out/build-info/other.json"] = forge_text("build-info-proofs-holds.json").replace(
+            '"solcVersion":"0.8.38"', '"solcVersion":"0.8.39"')
+        with mock.patch.object(spec, "load_pins", return_value=self.table_with("0.8.39")):
+            verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, "analysis.compiler").detail,
+                         "the sealed build-info names 2 compiler(s) (0.8.38, 0.8.39); this "
+                         "stage analyses with the one the client's build used")
+
+    # ---- the build the runner ran ----
+
+    def test_a_run_that_does_not_say_how_it_was_built_is_no_go(self):
+        files = clean_run()
+        del files["forge-build-command.json"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertEqual(self.check(verdict, "build.forge_command").detail,
+                         "forge-build-command.json is missing: the run does not say how its "
+                         "build was made")
+
+    def test_a_build_with_the_linking_on_is_no_go_and_says_what_hevm_cannot_follow(self):
+        files = clean_run()
+        files["forge-build-command.json"] = ["env", "forge", "build", "--build-info", "--ast", "--force"]
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("FOUNDRY_DYNAMIC_TEST_LINKING=false", self.check(verdict, "build.forge_command").detail)
+        self.assertIn("hevm cannot follow a proof's own `new`", self.check(verdict, "build.forge_command").detail)
+
+    def test_a_proof_hevm_could_not_explore_is_no_go_and_the_cheat_code_is_named(self):
+        """Captured 2026-12-15: the gate refused this run before the runner changed, and one
+        of its checks said why. That is what keeps a wrong build from passing silently."""
+        files = clean_run()
+        files["hevm-report.txt"] = hevm_text("deploy-code-not-recognized.txt")
+        verdict = self.verdict(files)
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("Cheat code not recognized: 0x9a8325a0", self.check(verdict, "hevm.finished").detail)
 
     # ---- a run with nothing to report ----
 

@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,20 @@ def die(msg: str, code: int = 1) -> None:
 
 # ---------------------------------------------------------------- commands --
 
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def scaffold_compiler() -> tuple[str, str]:
+    """(solc_version, the pragma range) a scaffold is written with, both from the pin: the
+    default compiler, and from the oldest compiler carried to below the next minor line of
+    the newest. The owner ruled on 2026-12-14 that docker/pins.env is the one place that
+    names them, so that adding a compiler there is all it takes for a new scaffold to admit it."""
+    carried = [c["version"] for c in spec.compilers()]
+    major, minor, _ = max(carried, key=_version_key).split(".")
+    return carried[0], f">={min(carried, key=_version_key)} <{major}.{int(minor) + 1}.0"
+
+
 def cmd_init(args) -> None:
     tpl = spec.REPO_ROOT / "templates" / "workstation"
     if not tpl.is_dir():
@@ -52,6 +67,15 @@ def cmd_init(args) -> None:
         die(f"destination already exists: {dest}")
     subprocess.run(["cp", "-r", str(tpl), str(dest)], check=True)
     subprocess.run(["git", "init", "-q", str(dest)], check=True)
+    # The compiler the scaffold builds with, and the compilers its sources admit, come
+    # from the pin, not from the template's text.
+    default, span = scaffold_compiler()
+    toml = dest / "foundry.toml"
+    toml.write_text(re.sub(r'(?m)^solc_version = "[^"]*"$', f'solc_version = "{default}"',
+                           toml.read_text()))
+    for path in sorted(dest.rglob("*.sol")):
+        path.write_text(re.sub(r"(?m)^pragma solidity [^;]*;", f"pragma solidity {span};",
+                               path.read_text()))
     print(f"==> pipeline-compliant Foundry scaffold created at {dest}")
     print("    next: add contracts under src/, wire test/* suites, commit,")
     print("    then audit via: hacvsp audit <repo> (or the /audit command)")
@@ -103,8 +127,13 @@ def _int_env(key: str) -> int:
 
 def _stage_params(n: int) -> dict:
     params: dict = {}
-    if n == 9 and os.environ.get("HACVSP_MUTATION_LIMIT"):
-        params["mutation_limit"] = _int_env("HACVSP_MUTATION_LIMIT")
+    if n == 9:
+        # A full run records its limit too: 0 is every mutant, the runner's own
+        # convention and what the gate's hand-written evidence holds. Until
+        # 2026-12-15 nothing was recorded when the shell set no cap, and the gate
+        # refused every full run with "params.mutation_limit is None, not a count".
+        params["mutation_limit"] = (_int_env("HACVSP_MUTATION_LIMIT")
+                                    if os.environ.get("HACVSP_MUTATION_LIMIT") else 0)
     if n == 10:
         for env_key, param_key in (("HACVSP_INV_RUNS", "inv_runs"), ("HACVSP_INV_DEPTH", "inv_depth")):
             if os.environ.get(env_key):
@@ -144,6 +173,11 @@ def cmd_stage(args) -> None:
         allow.append("no-doctor")
     if args.force:
         allow.append("force")
+
+    try:
+        spec.compilers()
+    except ValueError as exc:
+        die(f"docker/pins.env does not name the compilers the tools image carries whole: {exc}")
 
     meta = evidence.start(
         eng_dir, n,
@@ -321,6 +355,58 @@ def cmd_report(args) -> None:
     print(f"==> draft rendered: {out}")
 
 
+def cmd_acks(args) -> None:
+    """`hacvsp acks`: the engagement's AiWrangler trail, written where the sign-off binds it."""
+    from . import acks
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+        path, doc = acks.write(eng_dir)
+    except (OSError, ValueError, evidence.EvidenceError) as exc:
+        die(str(exc))
+    print(f"==> wrote {path.relative_to(eng_dir)} from {doc['ledger']} for {eng_dir.name}")
+    reference = doc["reference"]
+    if reference is None:
+        print("!! the ledger holds no check. Run wrangler_check on the engagement's work first: "
+              "the sign-off binds this file's digest")
+        return
+    examined = "none, the semantic battery did not run" if reference["examined"] is None else reference["examined"]
+    open_ = doc["open"]
+    print(f"    latest check: {reference['ts']}, {reference['action']}, "
+          f"{len(reference['files'])} file(s) listed, files examined: {examined}")
+    if reference["overrides_active"]:
+        print("!! that check ran with runtime overrides active")
+    print(f"    open on it after the acknowledgements: block {open_['block']}, "
+          f"review {open_['review']}, human {open_['human']}")
+    allowed, config = doc["egress"]["allowed_by_client"], doc["egress"]["config"]
+    said = "unsaid, as there is no config of its own" if config is None else ("on" if config else "off")
+    print(f"    third-party egress: {'allowed by the client' if allowed else 'not allowed by the client'}; "
+          f"the engagement's AiWrangler config has it {said}")
+    if config is None:
+        print(f"!! the engagement has no {acks.CONFIG} of its own. A check run here loads a config "
+              "from above it and records to that other corpus's ledger, not this one. "
+              "`hacvsp corpus --engagement <slug>` writes one")
+    elif config != allowed:
+        print(f"!! {acks.CONFIG} has egress {said} and engagement.json says the client "
+              f"{'allowed' if allowed else 'did not allow'} it. `hacvsp corpus` writes the config "
+              "from engagement.json")
+    if not doc["agent_triage"]:
+        print("    applicability.agent_triage is false in engagement.json")
+
+
+def cmd_corpus(args) -> None:
+    """`hacvsp corpus`: the engagement's AiWrangler config and corpus, from its own files."""
+    from . import acks, aiwrangler
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+        written = aiwrangler.write(eng_dir)
+    except (OSError, ValueError, KeyError, TypeError, evidence.EvidenceError) as exc:
+        die(str(exc))
+    print(f"==> wrote {', '.join(p.relative_to(eng_dir).as_posix() for p in written)}")
+    print(f"    third-party egress: "
+          f"{'allowed' if acks.permission(eng_dir) else 'not allowed'} by the client, and the config says so")
+    print("    a check reads what is uncommitted, so run this before a check, not after it")
+
+
 def cmd_repin(args) -> None:
     eng_mod.repin(args.engagement, args.commit)
 
@@ -337,7 +423,10 @@ def cmd_fleet(args) -> None:
 
 def cmd_findings(args) -> None:
     from . import insights
-    items = insights.findings_data(args.engagement)
+    try:
+        items = insights.findings_data(args.engagement)
+    except evidence.EvidenceError as exc:
+        die(str(exc))
     if args.json:
         print(json.dumps(items, indent=2)); return
     for f in items:
@@ -455,6 +544,14 @@ def main(argv=None) -> None:
     sp = sub.add_parser("fleet", help="all engagements + rollups (--json)")
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_fleet)
+
+    sp = sub.add_parser("corpus", help="write the engagement's AiWrangler config and corpus")
+    sp.add_argument("--engagement", required=True)
+    sp.set_defaults(fn=cmd_corpus)
+
+    sp = sub.add_parser("acks", help="export the engagement's AiWrangler trail for the sign-off")
+    sp.add_argument("--engagement", required=True)
+    sp.set_defaults(fn=cmd_acks)
 
     sp = sub.add_parser("findings", help="triage inbox for an engagement")
     sp.add_argument("--engagement", required=True)

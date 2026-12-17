@@ -77,7 +77,8 @@ class Compiler(support.FixtureCase):
     def test_the_pinned_compiler_passes_and_is_kept_in_the_verdict(self):
         verdict = self.verdict(self.files())
         self.assertEqual(verdict.decision(), "GO", verdict.failures)
-        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": ["0.8.38"]})
+        carried = [c["version"] for c in spec.compilers()]
+        self.assertEqual(verdict.details["compiler"], {"used": ["0.8.38"], "carried": carried})
 
     def test_a_compiler_the_image_does_not_carry_is_no_go_and_named(self):
         for version in ("0.8.37", "0.8.29"):
@@ -85,9 +86,11 @@ class Compiler(support.FixtureCase):
                 verdict = self.verdict(self.files(**{"out/build-info/abc.json": self.built_by(version)}))
                 self.assertEqual(verdict.decision(), "NO_GO")
                 failed = [c for c in verdict.checks if c.id == "build.compiler"]
+                carried = [c["version"] for c in spec.compilers()]
                 self.assertEqual([(c.ok, c.detail) for c in failed],
-                                 [(False, f"compiled with solc {version}; the tools image carries 0.8.38")])
-                self.assertEqual(verdict.details["compiler"], {"used": [version], "carried": ["0.8.38"]})
+                                 [(False, f"compiled with solc {version}; the tools image "
+                                          f"carries {', '.join(carried)}")])
+                self.assertEqual(verdict.details["compiler"], {"used": [version], "carried": carried})
 
     def test_a_build_info_that_records_no_compiler_is_no_go(self):
         built = forge_text("build-info.json").replace('"solcVersion":"0.8.38"', '"solcRemoved":"0.8.38"')
@@ -100,8 +103,9 @@ class Compiler(support.FixtureCase):
         files = self.files(**{"out/build-info/def.json": self.built_by("0.8.37")})
         verdict = self.verdict(files)
         self.assertEqual(verdict.decision(), "NO_GO")
+        carried = ", ".join(c["version"] for c in spec.compilers())
         self.assertEqual(self.check(verdict, "build.compiler").detail,
-                         "compiled with solc 0.8.37, 0.8.38; the tools image carries 0.8.38")
+                         f"compiled with solc 0.8.37, 0.8.38; the tools image carries {carried}")
 
 
 class Stage2(support.FixtureCase):

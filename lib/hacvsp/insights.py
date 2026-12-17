@@ -2,8 +2,13 @@
 
 New CLI verbs (also used by scripting):
   hacvsp fleet [--json]                    every engagement + tier rollups
-  hacvsp findings --engagement S [--json]  triage inbox (statics, survivors, gaps)
+  hacvsp findings --engagement S [--json]  triage inbox (event findings; statics, survivors, gaps)
   hacvsp pending  --engagement S [--json]  ratification queue for stage 13
+
+The inbox's event findings come from the latest Stage 4 run's TRIAGE_HANDOFF.json, which
+the gate held to the audit. Its static, mutation, Mythril and coverage lists read the
+fixed-path files of v0.1.0, which no engagement has held since evidence became run-scoped:
+they are empty, and wait for the findings register (the plan's Q1, first item).
 """
 from __future__ import annotations
 
@@ -12,6 +17,8 @@ import json
 from pathlib import Path
 
 from . import engagement as eng_mod
+from . import evidence as ev
+from . import handoff
 from . import ledger as ledger_mod
 from . import spec
 
@@ -138,9 +145,56 @@ def findings_data(slug: str, repo_root: Path | None = None) -> list[dict]:
             "suppress_fields": None,
         })
 
+    items += _event_findings(root, slug)
+
     order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
     items.sort(key=lambda x: order.get(x["severity"], 9))
     return items
+
+
+def _event_findings(root: Path, slug: str) -> list[dict]:
+    """The event audit's findings, from the latest Stage 4 run's TRIAGE_HANDOFF.json
+    (lib/hacvsp/handoff.py). The ids are the record's, which the gate held to the audit.
+    A latest run that sealed no record, as before the record existed, or whose record cannot
+    be read, is an error naming the run: the inbox cannot say what Stage 4 handed over, and
+    an empty list would say nothing was found."""
+    edir = root / "engagements" / slug
+    latest = ledger_mod.latest(ledger_mod.load(edir), 4)
+    if not latest or not latest.get("run_id"):
+        return []
+    path = ev.run_dir(edir, latest["run_id"]) / handoff.FILE
+    if not path.is_file():
+        # A run recorded before the record existed. The gate refuses it; the inbox cannot
+        # say what it handed over.
+        raise ev.EvidenceError(f"{handoff.FILE}: the latest Stage 4 run ({latest['run_id']}) "
+                               "sealed none: run Stage 4 again")
+    try:
+        record = json.loads(path.read_text())
+        findings = record["findings"]
+        if not isinstance(findings, list) or not all(
+                isinstance(f, dict) and {"id", "kind", "file", "contract", "function"} <= f.keys()
+                for f in findings):
+            raise ValueError("its findings are not a list, each with an id, a kind, a file, a "
+                             "contract and a function")
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        # A record that is there and cannot be read is broken evidence, not an empty inbox.
+        raise ev.EvidenceError(f"{handoff.FILE} of the latest Stage 4 run ({latest['run_id']}) "
+                               f"cannot be read: {exc}") from exc
+    out = []
+    for f in record.get("findings") or []:
+        missing = f["kind"] == "missing-event"
+        out.append({
+            "id": f["id"],
+            "kind": "event",
+            "severity": "high" if missing else "medium",
+            "title": "state changed without an event" if missing
+            else f"event {f.get('event')} without an indexed identity topic",
+            "where": f"{f['file']}:{f['function']}",
+            "detail": f["contract"],
+            "suppress_fields": {"tool": handoff.TOOL, "finding_id": f["kind"],
+                                "file": f["file"], "function": f["function"]},
+        })
+    return out
 
 
 def pending_data(slug: str, repo_root: Path | None = None) -> dict:

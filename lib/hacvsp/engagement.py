@@ -4,11 +4,18 @@ Layout:
   engagement.json      metadata, target pin, applicability decisions
   intake.md            the expert questionnaire (filled with the client/expert)
   GATE_LEDGER.json     binary verdicts
-  .env                 0600 secrets (HACVSP_FORK_RPC, COSIGN_KEY, ...) - never committed
+  .env                 0600 secret (HACVSP_FORK_RPC), for Stage 7 alone - never committed
   target/              the target repo, cloned at a pinned commit
   artifacts/           stage evidence (spec-named)
   logs/                raw stage execution logs
   review/              stage-13 expert deliverables + suppression ratifications
+  aiwrangler.config.json + aiwrangler/   the engagement's own AiWrangler config and corpus
+
+The engagement is a git repository of its own (PR 4, the plan's section 5.11). AiWrangler's
+check measures what is uncommitted in it, so it needs a git that is the engagement's and not
+the client's checkout's: `git init` makes it, and IGNORED keeps out of it the client's
+checkout, secrets, the tool's own state, and the pipeline's work copies and logs. Nothing is
+committed by the pipeline; the auditor commits.
 """
 from __future__ import annotations
 
@@ -25,6 +32,7 @@ from . import spec
 REPO_ROOT = spec.REPO_ROOT
 ENGAGEMENTS = REPO_ROOT / "engagements"
 TEMPLATE = ENGAGEMENTS / "_template"
+IGNORED = (".env*", "!.env.example", "repo/", "target", ".aiwrangler/", "work/", "logs/")
 
 
 def slugify(name: str) -> str:
@@ -105,9 +113,24 @@ def create(name: str, repo: str, commit: str | None = None, subdir: str | None =
         }
     )
     (eng / "engagement.json").write_text(json.dumps(meta, indent=2) + "\n")
+
+    # The engagement's own repository, and its AiWrangler config and corpus (PR 4).
+    (eng / ".gitignore").write_text(
+        "# The engagement's own repository. Out of it: secrets, the client's checkout,\n"
+        "# AiWrangler's own state, and the pipeline's work copies and logs.\n"
+        + "\n".join(IGNORED) + "\n")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(eng)], check=True)
+    from . import acks, aiwrangler
+    aiwrangler.write(eng)
+
     print(f"==> engagement ready: {eng}")
     print(f"    target pinned at commit {sha}")
-    print(f"    next: fill intake.md + engagement.json applicability, then run stages 1-7")
+    print("    a git repository of its own, branch main, with its AiWrangler config and corpus: "
+          "nothing is committed by the pipeline")
+    print(f"    third-party egress: {'allowed' if acks.permission(eng) else 'not allowed'} "
+          "by the client. engagement.json, client.allows_third_party_egress, decides it, and "
+          "`hacvsp corpus --engagement <slug>` writes the config and the corpus again")
+    print(f"    next: fill intake.md + engagement.json applicability, then `hacvsp corpus`, then run stages 1-7")
     return eng
 
 

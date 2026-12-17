@@ -39,6 +39,17 @@ table says otherwise. No stage was run to get these files.
 
 ## What these runs settled about running it
 
+- **A proof that deploys its target with `new` fails as forge 1.9.0 builds it**
+  (`deploy-code-not-recognized.txt`). forge's dynamic test linking (`dynamic_test_linking`,
+  on by default) rewrites the test's `new Counter()` into
+  `Counter(payable(VmContractHelper...(cheat code address)))`, a generated helper that calls
+  `vm.deployCode`. hevm 0.58.0 does not know that cheat code: `test_Proof_deployAndSet` is
+  `[FAIL]` with `all branches reverted`, and the warning says `Cheat code not recognized:
+  0x9a8325a0`, which is `deployCode(string)`. The proof that deploys nothing passes beside it.
+  With `FOUNDRY_DYNAMIC_TEST_LINKING=false` in the environment of the build, the compiled line
+  is `new Counter()` again and the same proof passes (`deploy-with-linking-off.txt`). Captured
+  2026-12-15 on `sources/ProofDeploy.t.sol` beside `HoldsProbe.t.sol`, in a client with
+  forge-std and the scaffold's build settings.
 - **A proof contract has to inherit forge-std's `Test`.** Two contracts with
   `test_Proof` functions and no base contract, under `test/proofs/`, gave hevm nothing
   to do: exit 0, no output.
@@ -60,6 +71,8 @@ table says otherwise. No stage was run to get these files.
 | `holds-only.txt` | `sources/HoldsProbe.t.sol`: one proof that holds | 0 |
 | `two-contracts.txt` | `sources/HoldsProbe.t.sol` and `sources/BreaksProbe.t.sol` | 1 |
 | `nothing.txt` | `sources/ProofProbe.t.sol`, `--prefix test_NothingMatches` | 0 |
+| `deploy-code-not-recognized.txt` | `sources/ProofDeploy.t.sol` and `HoldsProbe.t.sol`, as forge builds them | 1 |
+| `deploy-with-linking-off.txt` | the same, the build with `FOUNDRY_DYNAMIC_TEST_LINKING=false` | 0 |
 | `no-ast.txt` | `sources/ProofProbe.t.sol`, after `forge build` without `--ast` | 1 |
 | `no-out.err` | the same with no `out/` at all: stderr, the only output | 1 |
 | `help.txt` | `hevm test --help` | 0 |

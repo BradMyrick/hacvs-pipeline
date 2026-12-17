@@ -1,0 +1,44 @@
+190:  --model-checker-contracts default,<source>:<contract> (=default)
+191-                       Select which contracts should be analyzed using the form
+192-                       <source>:<contract>.Multiple pairs <source>:<contract> 
+193-                       can be selected at the same time, separated by a comma 
+--
+195:  --model-checker-div-mod-no-slacks 
+196-                       Encode division and modulo operations with their precise
+197-                       operators instead of multiplication with slack 
+198-                       variables.
+199:  --model-checker-engine all,bmc,chc,none (=none)
+200-                       Select model checker engine.
+201:  --model-checker-ext-calls untrusted,trusted (=untrusted)
+202-                       Select whether to assume (trusted) that external calls 
+203-                       always invoke the code given by the type of the 
+204-                       contract, if that code is available.
+205:  --model-checker-invariants default,all,contract,reentrancy (=default)
+206-                       Select whether to report inferred contract inductive 
+207-                       invariants. Multiple types of invariants can be selected
+208-                       at the same time, separated by a comma and no spaces. By
+--
+210:  --model-checker-print-query 
+211-                       Print the queries created by the SMTChecker in the 
+212-                       SMTLIB2 format.
+213:  --model-checker-show-proved-safe 
+214-                       Show all targets that were proved safe separately.
+215:  --model-checker-show-unproved 
+216-                       Show all unproved targets separately.
+217:  --model-checker-show-unsupported 
+218-                       Show all unsupported language features separately.
+219:  --model-checker-solvers cvc5,eld,z3,smtlib2 (=z3)
+220-                       Select model checker solvers.
+221:  --model-checker-targets default,all,constantCondition,underflow,overflow,divByZero,balance,assert,popEmptyArray,outOfBounds (=default)
+222-                       Select model checker verification targets.Multiple 
+223-                       targets can be selected at the same time, separated by a
+224-                       comma and no spaces. By default all targets except 
+--
+226:  --model-checker-timeout ms
+227-                       Set model checker timeout per query in milliseconds.The 
+228-                       default is a deterministic resource limit.A timeout of 0
+229-                       means no resource/time restrictions for any query.
+230:  --model-checker-bmc-loop-iterations arg
+231-                       Set loop unrolling depth for BMC engine.Default is 1.
+232-
+233-Experimental options:

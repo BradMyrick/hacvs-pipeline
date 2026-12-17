@@ -1,0 +1,69 @@
+{
+ "success": true,
+ "error": null,
+ "results": {
+  "detectors": [
+   {
+    "elements": [
+     {
+      "type": "function",
+      "name": "destroy",
+      "source_mapping": {
+       "start": 420,
+       "length": 78,
+       "filename_relative": "src/Probe.sol",
+       "filename_absolute": "/tmp/p/src/Probe.sol",
+       "filename_short": "src/Probe.sol",
+       "is_dependency": false,
+       "lines": [
+        12,
+        13,
+        14
+       ],
+       "starting_column": 5,
+       "ending_column": 6
+      },
+      "type_specific_fields": {
+       "parent": {
+        "type": "contract",
+        "name": "Probe",
+        "source_mapping": {
+         "start": 151,
+         "length": 349,
+         "filename_relative": "src/Probe.sol",
+         "filename_absolute": "/tmp/p/src/Probe.sol",
+         "filename_short": "src/Probe.sol",
+         "is_dependency": false,
+         "lines": [
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+         ],
+         "starting_column": 1,
+         "ending_column": 2
+        }
+       },
+       "signature": "destroy()"
+      }
+     }
+    ],
+    "description": "Probe.destroy() (src/Probe.sol#12-14) allows anyone to destruct the contract\n",
+    "markdown": "[Probe.destroy()](src/Probe.sol#L12-L14) allows anyone to destruct the contract\n",
+    "first_markdown_element": "src/Probe.sol#L12-L14",
+    "id": "269ed2011212b1e257d3af20abcf76c0835d6eae0932cbb1527e7e1ef4a38109",
+    "check": "suicidal",
+    "impact": "High",
+    "confidence": "High",
+    "reference": "https://github.com/crytic/slither/wiki/Detector-Documentation#suicidal"
+   }
+  ]
+ }
+}

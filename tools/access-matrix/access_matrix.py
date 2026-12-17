@@ -309,8 +309,41 @@ def zero_arg(t: str) -> str | None:
     return None  # structs/enums/contracts: manual row
 
 
-def generate_harness(rows: list[dict], target_contract: str | None) -> str:
-    """Foundry harness: unprivileged caller must revert on every non-PUBLIC row."""
+def build_compiler(build_info_dir: Path) -> str:
+    """The one compiler the sealed build-info names. The harness is written for the compiler
+    the client's build used, so that it compiles in the client's project: with several
+    compilers carried, one written for another does not."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+    from hacvsp import solast  # noqa: E402
+    from hacvsp.evidence import EvidenceError  # noqa: E402
+    try:
+        build_infos = solast.load_build_info_dir(build_info_dir)
+    except EvidenceError as exc:
+        raise ValueError(str(exc)) from exc
+    found = sorted({data["solcVersion"].strip() for _, data in build_infos
+                    if isinstance(data.get("solcVersion"), str) and data["solcVersion"].strip()})
+    if len(found) != 1:
+        raise ValueError(f"the sealed build-info names {len(found)} compiler(s) "
+                         f"({', '.join(found) or 'none'}), and the harness is written for "
+                         "the one the client's build used")
+    return found[0]
+
+
+def harness_pragma(compiler: str) -> str:
+    """The pragma of a harness written for `compiler`: at least that compiler, and below the
+    next minor line. 0.8.38 and 0.8.39 give <0.9.0; 0.9.0 gives <0.10.0."""
+    major, minor, _ = compiler.split(".")
+    return f"pragma solidity >={compiler} <{major}.{int(minor) + 1}.0;"
+
+
+def generate_harness(rows: list[dict], target_contract: str | None,
+                     compiler: str | None = None) -> str:
+    """Foundry harness: unprivileged caller must revert on every non-PUBLIC row, written for
+    `compiler`, the one the client's build used; with none given, the pin's default."""
+    if compiler is None:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+        from hacvsp import spec  # noqa: E402
+        compiler = spec.compilers()[0]["version"]
     automated, manual = [], []
     for r in rows:
         if not r["state_changing"]:
@@ -326,7 +359,7 @@ def generate_harness(rows: list[dict], target_contract: str | None) -> str:
     target = target_contract or "UNWIRED_TARGET_CONTRACT"
     out = [
         "// SPDX-License-Identifier: MIT",
-        "pragma solidity >=0.8.38 <0.9.0;",
+        harness_pragma(compiler),
         "",
         "import {Test} from \"forge-std/Test.sol\";",
         f"import {{{target}}} from \"src/...\"; // OPERATOR: wire import + setUp target",
@@ -403,8 +436,9 @@ def main(argv=None) -> int:
     args.out_json.write_text(json.dumps(matrix, indent=2) + "\n")
     args.out_md.write_text(to_markdown(rows))
     if args.harness:
+        compiler = build_compiler(args.build_info)
         args.harness.parent.mkdir(parents=True, exist_ok=True)
-        args.harness.write_text(generate_harness(rows, args.target_contract))
+        args.harness.write_text(generate_harness(rows, args.target_contract, compiler))
     print(f"[access-matrix] {len(rows)} entry points across "
           f"{matrix['summary']['contracts']} contracts; "
           f"{matrix['summary']['public_state_changing']} PUBLIC state-changing rows")

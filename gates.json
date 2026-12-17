@@ -38,9 +38,10 @@
       "stage": "event_completeness_and_indexing_verification",
       "cadence": "pr_commit_tier",
       "decision": "GO_NO_GO",
-      "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed.",
+      "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed; TRIAGE_HANDOFF.json names exactly the audit's findings, by id, for the triage inbox.",
       "artifacts_expected": [
-        "artifacts/EVENT_EMISSION_AUDIT.json"
+        "artifacts/EVENT_EMISSION_AUDIT.json",
+        "artifacts/TRIAGE_HANDOFF.json"
       ]
     },
     {
@@ -118,7 +119,7 @@
       "stage": "expert_threat_model_and_frontier_review",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification.",
+      "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, every ratification, and the engagement's AiWrangler trail (requirements.agent_triage).",
       "artifacts_expected": []
     },
     {

@@ -369,6 +369,12 @@ def doctor(allow_unpinned: bool = False, allow_missing_images: bool = False) -> 
     elif unpinned:
         print(f"!! WARN bootstrap mode, unfrozen pins: {', '.join(sorted(unpinned))}")
 
+    try:
+        spec.compilers(pins)
+    except ValueError as exc:
+        failures.append(f"docker/pins.env does not name the compilers the tools image "
+                        f"carries whole: {exc}")
+
     for img_var, dig_var in (
         ("TOOLS_IMAGE", "TOOLS_IMAGE_DIGEST"),
         ("KONTROL_IMAGE", "KONTROL_IMAGE_DIGEST"),

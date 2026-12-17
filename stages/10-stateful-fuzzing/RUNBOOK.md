@@ -24,9 +24,9 @@ In Foundry 1.9.0 a campaign's run count is the `invariant.runs` config key. No c
 sets it, and `--fuzz-runs` leaves it at its default of 256 runs. `FOUNDRY_INVARIANT_RUNS` sets
 it without touching the project's `foundry.toml`.
 
-`HACVSP_INV_RUNS` / `HACVSP_INV_DEPTH` override via engagement `.env`. A campaign below the
-targets is `DRY_RUN`. The gate reports the runs and depth forge made, and a dry run never rolls
-up to GO.
+`HACVSP_INV_RUNS` / `HACVSP_INV_DEPTH` override from the shell that runs `hacvsp stage 10`, and
+the run records them. A campaign below the targets is `DRY_RUN`. The gate reports the runs and
+depth forge made, and a dry run never rolls up to GO.
 
 ## Handler architecture (spec-mandated)
 `test/invariant/Handler.sol` provides:

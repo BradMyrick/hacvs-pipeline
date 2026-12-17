@@ -1,0 +1,40 @@
+189:  --model-checker-contracts default,<source>:<contract> (=default)
+190-                       Select which contracts should be analyzed using the form
+191-                       <source>:<contract>.Multiple pairs <source>:<contract> 
+192-                       can be selected at the same time, separated by a comma 
+--
+194:  --model-checker-div-mod-no-slacks 
+195-                       Encode division and modulo operations with their precise
+196-                       operators instead of multiplication with slack 
+197-                       variables.
+198:  --model-checker-engine all,chc,none (=none)
+199-                       Select model checker engine.
+200:  --model-checker-ext-calls untrusted,trusted (=untrusted)
+201-                       Select whether to assume (trusted) that external calls 
+202-                       always invoke the code given by the type of the 
+203-                       contract, if that code is available.
+204:  --model-checker-invariants default,all,contract,reentrancy (=default)
+205-                       Select whether to report inferred contract inductive 
+206-                       invariants. Multiple types of invariants can be selected
+207-                       at the same time, separated by a comma and no spaces. By
+--
+209:  --model-checker-print-query 
+210-                       Print the queries created by the SMTChecker in the 
+211-                       SMTLIB2 format.
+212:  --model-checker-show-proved-safe 
+213-                       Show all targets that were proved safe separately.
+214:  --model-checker-show-unproved 
+215-                       Show all unproved targets separately.
+216:  --model-checker-show-unsupported 
+217-                       Show all unsupported language features separately.
+218:  --model-checker-solvers eld,z3,smtlib2 (=z3)
+219-                       Select model checker solvers.
+220:  --model-checker-targets default,all,underflow,overflow,divByZero,balance,assert,popEmptyArray,outOfBounds (=default)
+221-                       Select model checker verification targets.Multiple 
+222-                       targets can be selected at the same time, separated by a
+223-                       comma and no spaces. By default all targets except 
+--
+225:  --model-checker-timeout ms
+226-                       Set model checker timeout per query in milliseconds.The 
+227-                       default is a deterministic resource limit.A timeout of 0
+228-                       means no resource/time restrictions for any query.

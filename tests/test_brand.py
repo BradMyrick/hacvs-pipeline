@@ -36,12 +36,19 @@ class Retired(unittest.TestCase):
                 self.assertEqual(brand.line_hits("docs/x.md", clean), [])
 
     def test_what_is_left_out_on_purpose(self):
-        self.assertEqual(brand.line_hits("AGENTS.md", "audited\n"), [])
         self.assertEqual(brand.line_hits("lib/hacvsp/brand.py", "audited\n"), [])
         self.assertEqual(brand.line_hits("tests/test_brand.py", "audited\n"), [])
         self.assertEqual(brand.line_hits("tests/fixtures/old/import.md", "audited\n"), [])
         self.assertEqual(brand.line_hits("docker/hacvsp-tools.Dockerfile", "apt-get install ca-certificates\n"), [])
         self.assertEqual(brand.line_hits("docs/image.bin", "audited\0audited\n"), [])
+
+    def test_the_owners_two_files_are_not_published(self):
+        """The owner, 2026-12-15: "the AGENTS.md is your file and shouldn't be needed to build
+        or run so it should be added to the gitignore", and the full description of the
+        pipeline is to be gitignored too. Neither may be a file git knows."""
+        known = set(brand.scanned_files())
+        self.assertNotIn("AGENTS.md", known)
+        self.assertNotIn("HACVSP.md", known)
 
     def test_the_clients_own_suppressions_file_is_named_only_where_it_is_read(self):
         """The owner, 2026-12-14: "clear them all in one commit". A client's file name cannot
@@ -177,6 +184,14 @@ class TheLongName(unittest.TestCase):
     def test_the_readme_spells_it_out_once(self):
         readme = (brand.REPO_ROOT / "README.md").read_text()
         self.assertEqual(readme.count("Security Pipeline"), 1)
+
+    def test_the_readme_is_a_readme(self):
+        """The owner, 2026-12-15: the README "seems like its trying to be a AGENT file more
+        than an actual README". The commands, pins and thresholds live in HACVSP.md, which
+        git ignores. A fenced block in the README is the first step back."""
+        readme = (brand.REPO_ROOT / "README.md").read_text()
+        self.assertNotIn("```", readme)
+        self.assertIn("kodr.pro", readme)
 
 
 if __name__ == "__main__":

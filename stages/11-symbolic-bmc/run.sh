@@ -13,7 +13,14 @@ OUT_DIR="$(forge config --json 2>/dev/null | python3 -B -c 'import json,sys; pri
 [ "$OUT_DIR" = "out" ] || fail "foundry.toml sets out = '${OUT_DIR}': hevm reads out/ at the project root, so this repository's artifacts cannot be read"
 
 note "building build-info with AST"
-run_tool forge-build forge build --build-info --ast --force || fail "forge build failed"
+# forge 1.9.0's dynamic test linking (on by default) rewrites a test's `new X()` into a
+# call to vm.deployCode through a generated helper contract, and hevm 0.58.0 does not know
+# that cheat code: a proof that holds then fails with "all branches reverted" (captured
+# 2026-12-15). So this stage's build has the linking off, and hevm sees the proof's own
+# `new`. The command is one array: written to the artifacts from it, and run from it.
+FORGE_BUILD=(env FOUNDRY_DYNAMIC_TEST_LINKING=false forge build --build-info --ast --force)
+python3 -B -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "${FORGE_BUILD[@]}" > "$ART/forge-build-command.json"
+run_tool forge-build "${FORGE_BUILD[@]}" || fail "forge build failed"
 mkdir -p "$ART/out/build-info"
 cp "$WORK"/out/build-info/*.json "$ART/out/build-info/" 2>/dev/null || fail "no build-info JSON produced"
 
@@ -23,8 +30,8 @@ run_tool z3 z3 --version > "$ART/z3-version.txt" 2>&1 || fail "z3 solver unavail
 # Resolve protocol sources, SMTChecker target settings, and Mythril settings from the gate
 PYTHONPATH="$PIPELINE/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -B - \
   "$ENG" "$ART" "$WORK" "$TOOLS_LOG" <<'PY' || fail "stage 11 analysis orchestration failed"
-import json, pathlib, subprocess, sys, time
-from hacvsp import engagement as eng_mod, evidence as ev, mythril as mythril_mod, solast
+import json, os, pathlib, subprocess, sys, time
+from hacvsp import engagement as eng_mod, mythril as mythril_mod, solast, spec
 from hacvsp.gates import stage_07, stage_11
 
 eng_dir, art, target, tools_log = (
@@ -52,6 +59,22 @@ source_dirs = tuple(str(d).strip("/") for d in (app.get("source_dirs") or stage_
 bi_files = []
 for bi in sorted((art / "out" / "build-info").glob("*.json")):
     bi_files.append((bi.name, json.loads(bi.read_text())))
+
+# The client's build names its compiler in every sealed build-info. Every analysis in this
+# stage runs with that compiler, not with the pin's default: with several compilers carried,
+# the default is another client's. The shared gate check (build.compiler) has the pin judge
+# the version; here it is only read, and there has to be exactly one.
+compilers = sorted({data["solcVersion"].strip() for _, data in bi_files
+                    if isinstance(data.get("solcVersion"), str) and data["solcVersion"].strip()})
+if len(compilers) != 1:
+    sys.exit(f"the sealed build-info names {len(compilers)} compiler(s) "
+             f"({', '.join(compilers) or 'none'}), and this stage analyses with the one the "
+             "client's build used")
+compiler = compilers[0]
+solc_bin = spec.solc_path(compiler)
+if not (os.path.isfile(solc_bin) and os.access(solc_bin, os.X_OK)):
+    sys.exit(f"the tools image does not carry solc {compiler} at {solc_bin}, so the SMTChecker "
+             "cannot run with the compiler the client's build used")
 
 all_sources = sorted({solast.normalize(s) for _, data in bi_files for s in (data.get("output") or {}).get("sources", {})})
 protocol_sources = [s for s in all_sources if stage_07._protocol(s, source_dirs)]
@@ -91,9 +114,10 @@ for src in protocol_sources:
     in_file.write_text(json.dumps(std_in, indent=2) + "\n")
     t0 = time.monotonic()
     try:
+        cmd = [solc_bin, "--standard-json", "--base-path", ".", "--allow-paths", str(target)]
+        (art / "smt" / f"{src}.command.json").write_text(json.dumps(cmd) + "\n")
         res = subprocess.run(
-            ["solc", "--standard-json", "--base-path", ".", "--allow-paths", str(target)],
-            cwd=target, input=in_file.read_text(), capture_output=True, text=True, timeout=wall_limit)
+            cmd, cwd=target, input=in_file.read_text(), capture_output=True, text=True, timeout=wall_limit)
         rc, stdout = res.returncode, res.stdout
     except subprocess.TimeoutExpired:
         rc, stdout = 124, ""
@@ -114,7 +138,6 @@ log_tool("hevm", rc, time.monotonic() - t0)
 
 # --- 3. Per-file Mythril
 exec_to, solv_to, strategy = stage_11.mythril_target()
-compiler = ev.toolchain()["solc"]
 solc_json = art / "mythril" / "solc-remappings.json"
 if remappings:
     solc_json.parent.mkdir(parents=True, exist_ok=True)

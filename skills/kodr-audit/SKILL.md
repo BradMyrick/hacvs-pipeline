@@ -48,7 +48,9 @@ gaps with exception drafts. The user signs or rejects.
 - Draft `review/SPEC_AUDIT.md`, sections: Invariant Completeness, Whitepaper
   Concordance. Map every stated invariant to its enforcing test/proof.
 - As agent (frontier-model triage): adversarial diff analysis (commit range),
-  semantic checklist vs whitepaper, corpus-completeness review of proofs.
+  semantic checklist vs whitepaper, corpus-completeness review of proofs. Each
+  under Rule 5: planned, checked, and left uncommitted until after the sign-off.
+- Before the auditor signs: `hacvsp acks --engagement <slug>` (Rule 5).
 - The auditor reviews, edits, and signs (`/hacvsp-signoff` drives the signing).
 **Step 6: Stage 14.** `hacvsp stage 14` assembles the bundle (`AUDIT_REPORT.md`,
 artifacts, provenance, `bundle-manifest.json`); the auditor signs with
@@ -64,11 +66,26 @@ artifacts, provenance, `bundle-manifest.json`); the auditor signs with
   ledger verdict, an artifact file, or a signed suppression. No vibes.
 * **Rule 4 (Frontier-model boundaries).** The agent drafts and cross-checks;
   it never signs. Structural signoff mode is dry-run only.
-* **Rule 5 (AiWrangler).** Its check gate guards the agent's work:
-  `wrangler_config` first, `wrangler_plan` before code or triage text is
-  written, `wrangler_check` before work is called done, and `wrangler_ack`
-  when a check asks for human review, which the owner confirms. Today it
-  reads this repository's corpus. An engagement's own corpus is PR 4.
+* **Rule 5 (AiWrangler inside the engagement).** The engagement is a git
+  repository of its own, with its own AiWrangler config and corpus. Work in
+  it with the engagement as `dir`. `wrangler_config` first: it must report
+  the engagement's own config and egress as the client allowed or refused it.
+  `hacvsp corpus --engagement <slug>` again after `engagement.json`,
+  `intake.md` or `governance/` changes, and before a check, never after it.
+  `wrangler_plan` before triage or review text is written.
+  `wrangler_check` before work is called done. `wrangler_ack` when a check
+  asks for human review: the owner confirms it in his terminal or the editor,
+  and the agent never acknowledges and never signs. Commit work at each
+  milestone; leave the last of it uncommitted until after the sign-off.
+  Before it: check, change nothing, `hacvsp acks --engagement <slug>`, sign.
+  Stage 13's gate judges that export. Where the client has not allowed
+  third-party egress, the latest check must be degraded for egress alone and
+  must have raised no finding of any severity, and the report says the triage
+  was checked by the deterministic gates only. Where the client has allowed
+  it, the latest check must not be degraded, must have examined at least one
+  file, and must have passed or have every review and human finding
+  acknowledged. In both, nothing may be uncommitted that the check did not
+  list and the pipeline did not write.
 * **Rule 6 (Deployment verification).** If addresses are declared, map each to
   Sourcify/explorer exact-match evidence in the assurance doc.
 
@@ -88,6 +105,7 @@ artifacts, provenance, `bundle-manifest.json`); the auditor signs with
 | Stage 11 counterexamples | STOP: concrete attack path; treat as finding |
 | Stage 12 failed proofs | STOP: bytecode-level counterexample; treat as critical |
 | Stage 13 unsigned | the expert must actually sign; no automation shortcut |
+| Stage 13 `aiwrangler.*` | run `hacvsp acks` again after the last check and sign after it; an absent or stale export, an open finding, a listed file changed, or an unlisted uncommitted file is NO_GO (Rule 5) |
 
 ### 5. Deliverable Quality Bar
 

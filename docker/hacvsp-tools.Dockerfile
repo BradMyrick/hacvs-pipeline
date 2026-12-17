@@ -1,17 +1,16 @@
 # HACVSP tools image: every version, and the hash of every artifact its publisher
 # gives one for, from docker/pins.env. Solhint and its 95 packages are locked in
-# docker/solhint/. The pinned solc is copied to where Mythril and forge look for a
-# compiler, so that neither downloads one. Every file this file adds is root's (see
-# Node tooling below).
+# docker/solhint/. Every compiler docker/pins.env lists is installed from that file's
+# own table, in the last steps of this file, where Mythril and forge look for one, so
+# that neither downloads one; the build ends by showing every tool at work with every
+# listed compiler. Every file this file adds is root's (see Node tooling below).
 # syntax=docker/dockerfile:1.7
 # Build: docker compose --env-file docker/pins.env -f docker/compose.yaml build tools
 
 ARG TOOLS_BASE=python:3.11-bookworm@sha256:815dd89cd46d15d8677cb9ab1101450d5af2a103c2735577ade547b1735416ab
 FROM ${TOOLS_BASE}
 
-ARG SOLC_VERSION=0.8.38
-ARG SOLC_COMMIT=commit.1835d247
-ARG SOLC_SHA256=UNPINNED
+ARG FORGE_STD_COMMIT=UNPINNED
 ARG Z3_VERSION=5.5.0
 ARG Z3_SHA256=UNPINNED
 ARG FOUNDRY_VERSION=v1.9.0
@@ -51,17 +50,6 @@ RUN set -eux; \
 
 # Container git must accept host-owned engagement checkouts (uid mismatch)
 RUN git config --global --add safe.directory '*'
-
-# --- solc (static binary, sha256-pinned from binaries.soliditylang.org) ------
-RUN set -eux; \
-    curl -fsSL \
-      "https://binaries.soliditylang.org/linux-amd64/solc-linux-amd64-v${SOLC_VERSION}+${SOLC_COMMIT}" \
-      -o /usr/local/bin/solc; \
-    if [ "${SOLC_SHA256}" != "UNPINNED" ]; then \
-      echo "${SOLC_SHA256}  /usr/local/bin/solc" | sha256sum -c -; \
-    else echo "!! WARN: solc artifact UNPINNED: run make pin"; fi; \
-    chmod +x /usr/local/bin/solc; \
-    solc --version
 
 # --- z3 (the wheel of its release, sha256-pinned): the solver solc's SMTChecker
 #     looks for on the path as `z3`. z3 5.5.0's Linux binary needs glibc 2.43 and
@@ -113,32 +101,6 @@ RUN set -eux; \
     ln -s /opt/venv-mythril/bin/myth /usr/local/bin/myth; \
     ln -s /opt/venv-mythril/bin/mythril /usr/local/bin/mythril || true; \
     slither --version; myth version || true
-
-# --- The compiler, where Mythril and forge look for one. Each looks for a compiler
-#     by version and downloads one where it finds none: Mythril (py-solc-x 1.1.1) in
-#     /root/.solcx, forge in /root/.svm/<version>/. Neither checks what it downloads
-#     against SOLC_SHA256, and a Mythril that cannot download one reports an empty
-#     analysis with exit 0. So the verified binary above is copied to both places.
-#     The build stops unless each copy names the pinned version and Mythril's
-#     py-solc-x lists it. The step runs with no network, so the forge build at its
-#     end can succeed only with the compiler that is already here. forge prints
-#     nothing when it installs a compiler, so what it logs would be no evidence.
-RUN --network=none set -eux; \
-    mkdir -p /root/.solcx "/root/.svm/${SOLC_VERSION}"; \
-    cp /usr/local/bin/solc "/root/.solcx/solc-v${SOLC_VERSION}"; \
-    cp /usr/local/bin/solc "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}"; \
-    "/root/.solcx/solc-v${SOLC_VERSION}" --version | grep "Version: ${SOLC_VERSION}+${SOLC_COMMIT}"; \
-    "/root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" --version | grep "Version: ${SOLC_VERSION}+${SOLC_COMMIT}"; \
-    /opt/venv-mythril/bin/python -c "import solcx; assert [str(v) for v in solcx.get_installed_solc_versions()] == ['${SOLC_VERSION}']"; \
-    mkdir -p /tmp/compiler-check/src; \
-    printf 'pragma solidity ^0.8.0;\ncontract CompilerCheck {}\n' > /tmp/compiler-check/src/CompilerCheck.sol; \
-    printf '[profile.default]\nsrc = "src"\nsolc_version = "%s"\n' "${SOLC_VERSION}" > /tmp/compiler-check/foundry.toml; \
-    (cd /tmp/compiler-check && forge build --force > /tmp/compiler-check.log 2>&1); \
-    grep -q "Compiler run successful" /tmp/compiler-check.log; \
-    if [ "${SOLC_SHA256}" != "UNPINNED" ]; then \
-      echo "${SOLC_SHA256}  /root/.svm/${SOLC_VERSION}/solc-${SOLC_VERSION}" | sha256sum -c -; \
-    fi; \
-    rm -rf /tmp/compiler-check /tmp/compiler-check.log
 
 # --- crytic-compile (echidna 2.4.0 will not run without it, and it is medusa's
 #     other compilation platform. Its own venv and an explicit version, as the
@@ -275,6 +237,63 @@ RUN set -eux; \
     tar --no-same-owner -xzf /tmp/trivy.tar.gz -C /tmp; \
     install -m 0755 /tmp/trivy /usr/local/bin/trivy; \
     trivy --version
+
+# --- solc: every compiler docker/pins.env lists (SOLC_VERSIONS), installed by
+#     docker/compiler-check/install_compilers.sh from the pin file itself: each the
+#     release's own build, stopped unless its sha256 is the pin's and unless the binary
+#     names the version it is listed by. There is no UNPINNED path. The first listed
+#     (SOLC_VERSION) is the default and goes on the PATH; each goes where forge
+#     (/root/.svm/<v>/) and Mythril (/root/.solcx/) look for a compiler. The pin file is
+#     mounted for this step and the three after it and is in no layer, so that a re-pin, a
+#     recorded image digest among them, rebuilds nothing above this line. ---
+RUN --mount=type=bind,source=docker/pins.env,target=/tmp/hacvsp-pins.env \
+    --mount=type=bind,source=docker/compiler-check/install_compilers.sh,target=/tmp/install_compilers.sh \
+    set -eux; \
+    bash /tmp/install_compilers.sh /tmp/hacvsp-pins.env
+
+# --- Mythril's py-solc-x must list exactly the compilers the pin carries, no more. Mythril
+#     (py-solc-x 1.1.1) looks in /root/.solcx and forge in /root/.svm/<version>/, and each
+#     downloads a compiler where it finds none, with no check against the pin. With no
+#     network, this step stops the build unless the list is the pin's; the compiler check
+#     after it shows forge and Mythril at work with each compiler and with nothing else to
+#     reach for. ---
+RUN --network=none \
+    --mount=type=bind,source=docker/pins.env,target=/tmp/hacvsp-pins.env \
+    --mount=type=bind,source=docker/compiler-check/solcx_lists.py,target=/tmp/compiler-check-solcx.py \
+    set -eux; \
+    /opt/venv-mythril/bin/python /tmp/compiler-check-solcx.py /tmp/hacvsp-pins.env
+
+# --- forge-std for the compiler check, at FORGE_STD_COMMIT: hevm sees a test only through
+#     forge-std's own Test, and the image has none. The clone is kept in the builder's cache,
+#     which is in no layer. The build stops while the pin is UNPINNED, and when forge-std has
+#     no commit with that name. A commit names its content, so the pin fixes the code. ---
+RUN --mount=type=cache,target=/forge-std set -eux; \
+    test "${FORGE_STD_COMMIT}" != "UNPINNED" \
+      || { echo "!! FORGE_STD_COMMIT is UNPINNED: the compiler check needs forge-std at a pinned commit"; exit 1; }; \
+    if [ ! -d /forge-std/.git ]; then rm -rf /forge-std/* /forge-std/.git; git clone -q https://github.com/foundry-rs/forge-std /forge-std; fi; \
+    git -C /forge-std fetch -q origin; \
+    git -C /forge-std checkout -q --detach "${FORGE_STD_COMMIT}" \
+      || { echo "!! forge-std has no commit ${FORGE_STD_COMMIT}"; exit 1; }; \
+    test "$(git -C /forge-std rev-parse HEAD)" = "${FORGE_STD_COMMIT}"
+
+# --- The compiler check the plan asks for (D63): every tool against every compiler the
+#     pin carries, on the project in docker/compiler-check/, with no network, three of the
+#     tools read through the pipeline's own readers (lib/, mounted for this step alone).
+#     Its README says what each of the eleven checks refuses. A tool that cannot follow a
+#     compiler stops the build. The pin file, the project, lib/ and forge-std are in no
+#     layer: each step takes them from a mount, and the last removes what it writes. ---
+RUN --network=none \
+    --mount=type=bind,source=docker/pins.env,target=/tmp/hacvsp-pins.env \
+    --mount=type=bind,source=docker/compiler-check,target=/compiler-check \
+    --mount=type=bind,source=lib,target=/hacvsp-lib \
+    --mount=type=cache,target=/forge-std \
+    set -eux; \
+    cp -r /compiler-check /compiler-check-run; \
+    mkdir -p /compiler-check-run/lib; \
+    cp -r /forge-std /compiler-check-run/lib/forge-std; \
+    rm -rf /compiler-check-run/lib/forge-std/.git; \
+    HACVSP_LIB=/hacvsp-lib bash /compiler-check-run/prove-all.sh /tmp/hacvsp-pins.env; \
+    rm -rf /compiler-check-run
 
 ENV PATH="/root/.foundry/bin:${PATH}"
 WORKDIR /engagement

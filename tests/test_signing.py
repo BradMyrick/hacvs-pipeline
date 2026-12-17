@@ -20,7 +20,7 @@ import support
 from hacvsp import evidence as ev, governance, sig, signing
 from support import evaluate, failed_ids
 from test_sig import ANVIL, ANVIL_KEY, COMMIT, registry_file
-from test_stage_04 import RAW, Stage4, finding
+from test_stage_04 import RAW, Stage4, finding, with_handoff
 
 REAL_CAST = shutil.which("cast")
 SIG = "0x" + "cd" * 65
@@ -132,7 +132,7 @@ class WithAStub(SignCase):
 
     def test_the_gate_then_refuses_a_signature_no_reviewer_made(self):
         self.run_sign()
-        verdict = self.gate({RAW: Stage4().audit(missing=[finding()])})
+        verdict = self.gate(with_handoff(Stage4().audit(missing=[finding()])))
         self.assertEqual(verdict.decision(), "NO_GO")
         self.assertIn("suppressions.ratified", failed_ids(verdict))
         self.assertIn("sig:ratifications.valid", failed_ids(verdict))
@@ -293,7 +293,7 @@ class WithCast(SignCase):
         code, said = self.run_sign(wallet="trezor")
         self.assertEqual(code, 0, said)
         with mock.patch.object(sig, "REVIEWERS", self.registry):
-            files = {RAW: Stage4().audit(missing=[finding()])}
+            files = with_handoff(Stage4().audit(missing=[finding()]))
             verdict = self.gate(files)
             self.assertEqual(verdict.decision(), "GO", verdict.failures)
             self.assertEqual(verdict.details["signer:ratifications"]["address"], ANVIL)
@@ -314,7 +314,7 @@ class WithCast(SignCase):
             "function": "withdraw", "kind": "coverage", "commit": COMMIT,
             "justification": "reached only through the proxy", "reviewer": "anvil0"}])
         with mock.patch.object(sig, "REVIEWERS", self.registry):
-            verdict = self.gate({RAW: Stage4().audit(missing=[finding()])})
+            verdict = self.gate(with_handoff(Stage4().audit(missing=[finding()])))
         self.assertEqual(verdict.decision(), "NO_GO")
         named = next(c.detail for c in verdict.checks if c.id == "sig:ratifications.payload")
         self.assertIn("exceptionsRoot", named)

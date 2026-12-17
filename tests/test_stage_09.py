@@ -3,10 +3,13 @@ no class a runner wrote. A compile error and a timeout are never a kill. The
 rate is over the core contracts, whose files come from the build-info."""
 import copy
 import json
+import os
 import re
 import unittest
+from unittest import mock
 
 import support
+from hacvsp import main as cli
 from hacvsp.gates import stage_09 as gate
 from support import COMMIT, evaluate, failed_ids
 from test_gates import FIXTURES, KILLER, forge_text, mutation
@@ -51,7 +54,7 @@ def change(records, index, **facts):
 
 class Stage9(support.FixtureCase):
     def verdict(self, corpus=None, results=None, baseline=None, build_info="build-info.json",
-                core=("Counter",), limit=0, run=None, **engagement):
+                core=("Counter",), limit=0, run=None, params=None, **engagement):
         files = dict(FIXTURES[STAGE]["run"])
         if corpus is not None:
             files[CORPUS] = ndjson(corpus)
@@ -65,7 +68,9 @@ class Stage9(support.FixtureCase):
             files[BUILD_INFO] = forge_text(build_info) if isinstance(build_info, str) else build_info
         config = support.config(**({"applicability": {"core_contracts": list(core)}}
                                    if core is not None else {}))
-        eng, run_id = self.build(STAGE, files, params={"mutation_limit": limit}, run=run,
+        eng, run_id = self.build(STAGE, files,
+                                 params={"mutation_limit": limit} if params is None else params,
+                                 run=run,
                                  **{"engagement.json": config}, **engagement)
         return evaluate(eng, STAGE, run_id)
 
@@ -366,6 +371,39 @@ class Stage9(support.FixtureCase):
         self.assertIn("mutation.build_info", failed_ids(verdict))
         self.assertIn(f"{BUILD_INFO} holds no AST: no output.sources", self.text(verdict))
         self.assertIn("without --build-info", self.text(verdict))
+
+
+    def test_a_record_with_no_count_is_still_refused(self):
+        """Every full run before 2026-12-15 was recorded with no count, because the CLI
+        wrote nothing when the shell set no cap. Such a record does not become GO by the
+        CLI's repair: the gate cannot tell a full run from a capped one that lost its
+        record, so it refuses both."""
+        verdict = self.verdict(params={})
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("params.mutation_limit", failed_ids(verdict))
+
+
+class TheLimitARunRecords(unittest.TestCase):
+    """Found on 2026-12-15, by a full run of a synthetic engagement. The CLI recorded
+    params.mutation_limit only when the shell set HACVSP_MUTATION_LIMIT, and the gate
+    refused the record with "params.mutation_limit is None, not a count". Every earlier
+    run had been capped, so no full run had been evaluated."""
+
+    def params(self, shell_value):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("HACVSP_MUTATION_LIMIT", None)
+            if shell_value is not None:
+                os.environ["HACVSP_MUTATION_LIMIT"] = shell_value
+            return cli._stage_params(9)
+
+    def test_a_full_run_records_that_it_was_not_capped(self):
+        self.assertEqual(self.params(None), {"mutation_limit": 0})
+
+    def test_a_capped_run_records_its_cap(self):
+        self.assertEqual(self.params("5"), {"mutation_limit": 5})
+
+    def test_no_other_stage_records_a_mutation_limit(self):
+        self.assertEqual(cli._stage_params(10), {})
 
 
 if __name__ == "__main__":

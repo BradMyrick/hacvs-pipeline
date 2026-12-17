@@ -36,7 +36,7 @@
   "toolchain_environment": {
     "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
     "pinned_tool_versions": {
-      "solc": "0.8.38",
+      "solc": ["0.8.38", "0.8.39", "0.9.0"],
       "z3": "5.5.0",
       "foundry": "v1.9.0",
       "slither": "0.11.6",
@@ -104,7 +104,7 @@
         },
         {
           "name": "solc",
-          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSION); the gate reads it from the sealed build-info and refuses any other"
+          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSIONS); the gate reads it from the sealed build-info and refuses any other"
         },
         {
           "name": "Docker",
@@ -231,12 +231,13 @@
           "Reentrancy guards and state updates must precede or immediately accompany event emission."
         ],
         "artifacts_output": [
-          "artifacts/EVENT_EMISSION_AUDIT.json"
+          "artifacts/EVENT_EMISSION_AUDIT.json",
+          "artifacts/TRIAGE_HANDOFF.json"
         ]
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed."
+        "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed; TRIAGE_HANDOFF.json names exactly the audit's findings, by id, for the triage inbox."
       }
     },
     {
@@ -630,11 +631,19 @@
           "THREAT_MODEL.md (Actor matrix, trust boundaries, economic vectors, MEV exposure)",
           "SPEC_AUDIT.md (Confirmation that written invariants match actual business intent)",
           "MANUAL_REVIEW_SIGNOFF.md (Explicit review log of high-risk assembly, internal accounting functions, and active suppression audit)"
-        ]
+        ],
+        "agent_triage": {
+          "export": "review/aiwrangler-acks.json, written by `hacvsp acks` from the engagement's own AiWrangler ledger and equal to what that ledger derives",
+          "config": "an aiwrangler.config.json of the engagement's own whose egress equals engagement.json client.allows_third_party_egress",
+          "with_third_party_egress": "the latest check ran without runtime overrides, examined at least one file, is not degraded, and is `pass` or has every review and human finding acknowledged; no block finding",
+          "without_third_party_egress": "the latest check is degraded for egress alone and raised no finding of any severity; the export the signature binds, the verdict and the report say the triage was checked by the deterministic gates only",
+          "uncommitted": "every uncommitted file of the engagement is listed by the latest check or written by the pipeline itself",
+          "waived_by": "engagement.json applicability.agent_triage false; the export the signature binds, the verdict and the report then say the triage was not checked"
+        }
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification."
+        "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, every ratification, and the engagement's AiWrangler trail (requirements.agent_triage)."
       }
     },
     {

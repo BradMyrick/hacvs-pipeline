@@ -8,6 +8,8 @@ from __future__ import annotations
 import contextlib
 import inspect
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,7 +29,8 @@ TOOLCHAIN = {
     "kontrol_image": "hacvsp-kontrol:test",
     "kontrol_image_digest": "sha256:" + "b" * 64,
     "foundry": "v1.9.0",
-    "solc": "0.8.38",
+    "solc": spec.load_pins()["SOLC_VERSION"],
+    "solc_carried": [c["version"] for c in spec.compilers()],
 }
 COMMIT = "c" * 40
 OK_TOOL = {"name": "tool", "exit": 0, "seconds": 0.1, "tolerated": False, "reason": ""}
@@ -176,6 +179,66 @@ def failed_ids(verdict: gatecore.Verdict) -> set[str]:
     return {c.id for c in verdict.checks if not c.ok and c.blocking}
 
 
+# ---- the AiWrangler trail a Stage 13 fixture carries (PR 4, D66) --------------------
+# Stage 13's gate reads the engagement's trail: lib/hacvsp/acks.py, assess(). A fixture
+# engagement carries a passing one, built from a real record of @kodr/aiwrangler 0.1.7:
+# the egress-off check, which lists exactly TRAIL_LISTED. The engagement is a repository of
+# its own with everything committed but those two files, as a real one is at a sign-off.
+TRAIL_FIXTURES = Path(__file__).resolve().parent / "fixtures" / "aiwrangler-0.1.7"
+TRAIL_NOW = "2026-12-16T00:00:00+00:00"
+GIT_IDENTITY = {"GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+                "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid"}
+TRAIL_LISTED = {"intake.md": "# Intake\n\nAnswered with the client.\n",
+                "review/triage.md": "# Triage\n\nNothing is open.\n"}
+_TRAIL_FILES: dict | None = None
+
+
+def trail_files() -> dict:
+    """The files of a passing trail for the fixture engagement "demo": the ledger (the real
+    egress-off record), the config, the two files that record lists, and the export of
+    them. Built once, in a temporary directory, so the export's bytes never change and a
+    fixture's signature can bind its digest."""
+    global _TRAIL_FILES
+    if _TRAIL_FILES is None:
+        from hacvsp import acks, aiwrangler, signing
+        with tmpdir() as d:
+            eng = Engagement(d)
+            ledger = (TRAIL_FIXTURES / "egress-off.jsonl").read_text()
+            eng.write(acks.DEFAULT_LEDGER, ledger)
+            eng.write(acks.CONFIG, json.dumps(aiwrangler.config(eng.dir), indent=2, sort_keys=True) + "\n")
+            for rel, text in TRAIL_LISTED.items():
+                eng.write(rel, text)
+            _TRAIL_FILES = {acks.DEFAULT_LEDGER: ledger,
+                            acks.CONFIG: json.dumps(aiwrangler.config(eng.dir), indent=2, sort_keys=True) + "\n",
+                            **TRAIL_LISTED,
+                            signing.ACKS: acks.render(acks.export(eng.dir, TRAIL_NOW))}
+    return dict(_TRAIL_FILES)
+
+
+def trail_listed(records: list[str]) -> dict:
+    """A content for each file the latest check of `records` lists; nothing with no check."""
+    checks = [json.loads(line) for line in records if json.loads(line).get("kind") == "check"]
+    if not checks:
+        return {}
+    return {entry["path"]: f"content of {entry['path']}\n" for entry in checks[-1]["files"]}
+
+
+def settle_trail(eng: Engagement, leave: tuple = tuple(TRAIL_LISTED)) -> None:
+    """Make the fixture engagement what the gate reads: a repository of its own, with one
+    commit of everything but the files its latest check lists. Idempotent."""
+    env = {**os.environ, **GIT_IDENTITY}
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", "-C", str(eng.dir), *args], check=True, capture_output=True, env=env)
+
+    if not (eng.dir / ".git").exists():
+        git("init", "-q", "-b", "main")
+    git("add", "-A")
+    if leave:  # with no pathspec git reset would unstage everything
+        git("reset", "-q", "--", *leave)
+    git("commit", "-q", "--allow-empty", "-m", "the fixture, settled")
+
+
 class FixtureCase(unittest.TestCase):
     """A temporary directory, and builders for an engagement and one sealed run."""
 
@@ -207,7 +270,10 @@ class FixtureCase(unittest.TestCase):
         eng = Engagement(self.root / f"case-{self._n}")
         for rel, content in eng_kw.items():
             eng.write(rel, content)
-        return eng, eng.run(stage, files, tools, params=params, **(run or {}))
+        run_id = eng.run(stage, files, tools, params=params, **(run or {}))
+        if (eng.dir / ".aiwrangler" / "ledger.jsonl").is_file():
+            settle_trail(eng)  # a fixture that carries the trail is settled before it is read
+        return eng, run_id
 
     def decision(self, stage: int, files: dict | None = None, **eng_kw) -> str:
         eng, run_id = self.build(stage, files, **eng_kw)

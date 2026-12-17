@@ -53,13 +53,19 @@ SOURCE_11 = "src/CleanProbe.sol"
 HEVM_ASKED_11 = ["hevm", "test", "--prefix", "test_Proof"]
 MYTHRIL_ASKED_11 = ["myth", "analyze", SOURCE_11, "--solv", "0.8.38", "-o", "json",
                     "--execution-timeout", "600", "--solver-timeout", "30000", "--strategy", "bfs"]
+# The build-info of this evidence names 0.8.38, so both analyses name 0.8.38: the compiler
+# the client's build used, which is what the gate holds them to.
+SOLC_ASKED_11 = ["/root/.svm/0.8.38/solc-0.8.38", "--standard-json", "--base-path", ".", "--allow-paths", "/work"]
+FORGE_BUILD_ASKED_11 = ["env", "FOUNDRY_DYNAMIC_TEST_LINKING=false", "forge", "build", "--build-info", "--ast", "--force"]
 
 
 def stage11_files() -> dict:
     return {
         "out/build-info/probe.json": forge_text("build-info-proofs-holds.json"),
+        "forge-build-command.json": list(FORGE_BUILD_ASKED_11),
         f"smt/{SOURCE_11}.in.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.in.json"),
         f"smt/{SOURCE_11}.out.json": fixture_text("solc-0.8.38", "cleanprobe-chc-assert.json"),
+        f"smt/{SOURCE_11}.command.json": list(SOLC_ASKED_11),
         "hevm-report.txt": fixture_text("hevm-0.58.0", "holds-only.txt"),
         "hevm-command.json": list(HEVM_ASKED_11),
         f"mythril/{SOURCE_11}.json": fixture_text("mythril-0.24.8", "clean-probe.json"),
@@ -101,6 +107,10 @@ ACCESS_MATRIX_13 = json.dumps({"rows": [], "summary": {"entry_points": 0}}, inde
 
 
 def stage13_eng() -> dict:
+    """The Stage 13 fixture: the review documents, the access matrix, a passing AiWrangler
+    trail (support.trail_files), and a sign-off whose aiwranglerAcks is the digest of that
+    trail's export."""
+    trail = support.trail_files()
     fields = {
         "engagement": "demo",
         "repo": "https://example.invalid/demo",
@@ -111,7 +121,7 @@ def stage13_eng() -> dict:
         "suppressionRoot": governance.root_of([]),
         "exceptionsRoot": governance.root_of([], "exception"),
         "accessMatrix": sig.digest(ACCESS_MATRIX_13.encode()),
-        "aiwranglerAcks": sig.digest(b""),
+        "aiwranglerAcks": sig.digest(trail[signing.ACKS].encode()),
         "toolchain": sig.digest(sig.canonical(TOOLCHAIN)),
         "issuedAt": 1700000000,
     }
@@ -120,6 +130,7 @@ def stage13_eng() -> dict:
         "review/SPEC_AUDIT.md": SPEC_AUDIT_13,
         "review/MANUAL_REVIEW_SIGNOFF.md": SIGNOFF_DOC_13,
         "artifacts/ACCESS_CONTROL_MATRIX.json": ACCESS_MATRIX_13,
+        **trail,
         "signatures/signoff.eip712.json": sig.typed_data(sig.SIGNOFF, fields),
         "signatures/signoff.sig": SIGNATURE + "\n",
     }
@@ -353,8 +364,14 @@ FIXTURES = {
                             "missing_event_failures": 0, "indexing_warnings": 0, "suppressed": 0},
                 "missing_events": [], "indexing_warnings": [],
                 "mutation_graph": {"src/Vault.sol::Vault": {}}, "suppressed": []},
+            # What the runner writes beside the audit (lib/hacvsp/handoff.py), for an audit
+            # with no finding.
+            "TRIAGE_HANDOFF.json": {
+                "stage": 4, "tool": "event-audit", "audit": "EVENT_EMISSION_AUDIT.json",
+                "engagement": "demo", "counts": {"missing_events": 0, "indexing_warnings": 0},
+                "findings": [], "inbox": "hacvsp findings --engagement demo"},
         },
-        "parsed": ["EVENT_EMISSION_AUDIT.json"],
+        "parsed": ["EVENT_EMISSION_AUDIT.json", "TRIAGE_HANDOFF.json"],
     },
     5: {
         "run": {

@@ -53,14 +53,20 @@ def anvil_sign(payload: dict) -> str:
     return res.stdout.strip()
 
 
+REAL_RUN = subprocess.run  # taken at import, before any test patches subprocess.run
+
+
 class FakeCast:
-    """cast as the captures have it answering. Each call is recorded."""
+    """cast as the captures have it answering. Each call is recorded. A command that is
+    not cast runs for real."""
 
     def __init__(self, version="1.9.0", code=0, out="", err="", fail=None):
         self.version, self.code, self.out, self.err, self.fail = version, code, out, err, fail
         self.calls = []
 
     def __call__(self, argv, **kwargs):
+        if argv[0] != "cast":  # a gate that runs another command, git say: it runs for real
+            return REAL_RUN(argv, **kwargs)
         self.calls.append(list(argv))
         if self.fail is not None:
             raise self.fail

@@ -377,6 +377,40 @@ class ImportLegacy(support.FixtureCase):
         self.assertEqual(v.decision(), "DRY_RUN", v.failures)
         self.assertTrue(any("import-legacy" in r for r in v.dry_run), v.dry_run)
 
+    def test_import_legacy_writes_the_handoff_a_v0_1_0_engagement_never_had(self):
+        """A v0.1.0 engagement holds the audit alone. The importer writes the same record a
+        run writes, so the audit is judged as a run's is and not refused for lacking it."""
+        from hacvsp import handoff
+        real = (support.ROOT / "tests" / "fixtures" / "event-audit-20261215" / handoff.AUDIT).read_text()
+        eng = Engagement(self.root / "legacy-handoff")
+        eng.write(f"artifacts/{handoff.AUDIT}", real)
+        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
+                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
+            meta = ev.import_legacy(eng.dir, 4)
+        run_dir = ev.run_dir(eng.dir, meta["run_id"])
+        self.assertEqual(json.loads((run_dir / handoff.FILE).read_text()),
+                         handoff.from_audit(json.loads(real), "demo"))
+        v = evaluate(eng, 4, meta["run_id"])
+        failed = {c.id for c in v.checks if not c.ok}
+        self.assertEqual(v.decision(), "NO_GO")  # the real finding, judged as a run's is
+        self.assertIn("events.missing", failed)
+        self.assertFalse([i for i in failed if i.startswith("handoff.")], failed)  # the record is not refused
+
+    def test_import_legacy_leaves_a_defective_audit_as_it_is_and_the_gate_names_it(self):
+        """An old audit without its lists is imported to be judged, not refused at the door:
+        no record can come of it, and the gate refuses the audit by name."""
+        from hacvsp import handoff
+        eng = Engagement(self.root / "legacy-defective")
+        eng.write(f"artifacts/{handoff.AUDIT}", {"summary": {"contracts": 0}})  # no lists
+        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
+                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
+            meta = ev.import_legacy(eng.dir, 4)
+        self.assertFalse((ev.run_dir(eng.dir, meta["run_id"]) / handoff.FILE).exists())
+        v = evaluate(eng, 4, meta["run_id"])
+        self.assertEqual(v.decision(), "NO_GO")
+        failed = {c.id for c in v.checks if not c.ok}
+        self.assertIn("audit.missing_events", failed)  # the audit is refused for what it is, first
+
     def test_import_legacy_catches_defects_with_no_go(self):
         eng = Engagement(self.root / "legacy-bad")
         eng.write("artifacts/EVENT_EMISSION_AUDIT.json", {"summary": {"contracts": 0}})
@@ -459,6 +493,7 @@ class AllRunnersContract(support.FixtureCase):
         from test_gates import evaluate_fixture, stage13_eng
         eng = Engagement(self.root / "live-s13")
         eng.write_all(stage13_eng())
+        support.settle_trail(eng)
         with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN):
             meta = ev.start(eng.dir, 13, commit=COMMIT, tree_clean=True, profile="audit", mode="enforce")
         run_id = meta["run_id"]
