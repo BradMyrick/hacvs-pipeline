@@ -2,12 +2,12 @@
 description: Scaffold a pipeline-compliant Foundry project (HACVSP workstation)
 ---
 
-# /hacvsp-init — new contract project for $ARGUMENTS
+# /hacvsp-init: new contract project for $ARGUMENTS
 
 Load the `hacvsp` skill. Then:
 
 1. Run `hacvsp init $ARGUMENTS` (creates the scaffold from
-   `templates/workstation/` — spec-locked foundry.toml, test-suite layout,
+   `templates/workstation/`: spec-locked foundry.toml, test-suite layout,
    invariant handler architecture, suppression/exception files, CI tiers).
 2. `cd` into the new project; summarize the layout→stage mapping from its
    README.

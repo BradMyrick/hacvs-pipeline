@@ -39,8 +39,8 @@ until it has been captured.
 Not checked here, because no artifact can show it: ghost variable trackers,
 ghost actors and reentrancy sets. Those are the reviewer's to assess.
 
-Artifacts the runner must seal for this gate (names are this gate's contract).
-The runner on this branch does not do any of this yet:
+Artifacts the runner seals for this gate (names are this gate's contract). The first
+two always; the rest for each engine engagement.json declares in fuzz_engines:
   invariant-results.ndjson  forge test --match-contract Invariant ... --json
   out/build-info/*.json     from the same invocation, with --build-info
   medusa-report.txt         the text medusa writes to stdout

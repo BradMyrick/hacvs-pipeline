@@ -45,8 +45,7 @@ names each proof that passed.
 Not checked here, because no artifact can show it: whether a proof's symbolic inputs
 are the ones its property is about, and whether a proof that passed says anything.
 
-Artifacts the runner must seal for this gate (names are this gate's contract). The
-runner on this branch does not do any of this yet:
+Artifacts the runner seals for this gate (names are this gate's contract):
   kontrol-build.log          kontrol build, its stdout
   kontrol-prove.log          every kontrol prove call of the run, its stdout appended
   kontrol-prove.err          the same, its stderr appended

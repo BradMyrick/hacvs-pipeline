@@ -1,7 +1,6 @@
 """Stage 9 gate: mutation testing.
 
-What the runner must produce for this gate (the runner on this branch does
-not do any of this yet). It records facts and decides nothing:
+What the runner seals for this gate. It records facts and decides nothing:
 
   baseline-results.ndjson  `forge test --json` on the unmutated tree
   mutants.ndjson           every mutant the mutation tool generated, one JSON

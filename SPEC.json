@@ -309,7 +309,7 @@
         },
         {
           "name": "ERC-4626 Property Test Suite (a16z / OpenZeppelin)",
-          "purpose": "Prove share-to-asset accounting rounding directions (round down on mint/deposit, round up on withdraw/redeem to protect pool solvency)."
+          "purpose": "Check share-to-asset accounting rounding directions (round down on mint/deposit, round up on withdraw/redeem to protect pool solvency)."
         }
       ],
       "requirements": {
@@ -400,7 +400,7 @@
           "components": [
             "forge test --match-path test/access-control/*"
           ],
-          "purpose": "Systematically exercise entry points using non-privileged addresses to prove authorization bounds and enforce 100% concordance between the declared matrix and executable tests."
+          "purpose": "Systematically exercise entry points using non-privileged addresses to check authorization bounds and enforce 100% concordance between the declared matrix and executable tests."
         }
       ],
       "requirements": {
@@ -581,12 +581,12 @@
             "kontrol prove --match-test",
             "kontrol list"
           ],
-          "purpose": "Compile the Foundry test suite to KEVM and prove state-transition and invariant properties for all symbolic input states at the bytecode level."
+          "purpose": "Compile the Foundry test suite to KEVM and check state-transition and invariant properties for all symbolic input states at the bytecode level."
         }
       ],
       "requirements": {
         "spec_verification": [
-          "State transition invariants across all possible inputs and system states, expressed as Foundry tests and proven at the bytecode level",
+          "State transition invariants across all possible inputs and system states, expressed as Foundry tests and checked at the bytecode level",
           "Ghost variable inductive proofs for loop iterations and cross-contract callbacks",
           "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning."
         ],

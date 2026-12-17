@@ -38,6 +38,5 @@ GO needs all of this: the baseline suite green; every core contract placed by th
 build-info and holding a runnable mutant; a kill rate of 90% or more over the core contracts;
 every survivor triaged; and the client's checkout clean after the run.
 
-The runner must seal `baseline-results.ndjson`, `mutants.ndjson`, `mutant-results.ndjson` and
-`out/build-info/*.json` in the run. The runner on this branch does not do that yet, so a real
-run is NO_GO and names what is missing.
+The runner seals `baseline-results.ndjson`, `mutants.ndjson`, `mutant-results.ndjson` and
+`out/build-info/*.json` in the run. A run that lacks one of them is NO_GO and names it.

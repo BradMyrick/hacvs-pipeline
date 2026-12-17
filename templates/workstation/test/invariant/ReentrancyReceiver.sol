@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity >=0.8.38 <0.10.0;
 
-/// @title ReentrancyReceiver — spec Stage 10: cross-contract reentrancy-set
+/// @title ReentrancyReceiver: spec Stage 10: cross-contract reentrancy-set
 ///        handlers simulating malicious token and receiver hooks.
 ///        Deploy and hand its address to the target wherever the target calls
 ///        out (ERC777-style tokens, ERC721/1155 receivers, pair callbacks).

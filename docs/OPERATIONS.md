@@ -194,7 +194,7 @@ signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
   carry another compiler, add its version to `SOLC_VERSIONS` there, with a
   `SOLC_<version>_COMMIT` line and a `SOLC_<version>_SHA256` line, and its
   version to `pinned_tool_versions.solc` in SPEC.json, in the same order. The
-  build proves every tool against each carried compiler and stops if one cannot
+  build checks every tool against each carried compiler and stops if one cannot
   follow it (`docker/compiler-check/README.md`).
 - z3 and Node are artifacts with hashes in `docker/pins.env`, as solc is. z3
   5.5.0 goes in as the wheel of its release: its Linux binary needs glibc 2.43

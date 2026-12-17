@@ -7,8 +7,8 @@
 # PROVE_SCRIPT names the proof of one compiler: prove.sh for the tools image, and
 # prove-kontrol.sh for the Kontrol image.
 #
-# Every compiler SOLC_VERSIONS lists is proven, in the pin's order. A compiler a tool cannot
-# follow stops the build. A name that is not a release stops it before any is proven: the
+# Every compiler SOLC_VERSIONS lists is checked, in the pin's order. A compiler a tool cannot
+# follow stops the build. A name that is not a release stops it before any is checked: the
 # list at binaries.soliditylang.org holds pre-releases beside releases of the same version.
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"

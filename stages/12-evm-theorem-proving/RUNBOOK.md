@@ -18,14 +18,13 @@ first `kontrol build` compiles the semantics into `out/kompiled`.
   selects every function of a contract whose name holds "Proo". A function it selects whose
   name starts with none of `test`, `prove` and `check` is let through where it reverts, and the
   gate names that in a warning. Write `test_Proof_` to select the proof corpus and nothing else.
-- The runner on this branch splits `kontrol_match` on `|` and runs `kontrol prove` once for each
+- The runner splits `kontrol_match` on `|` and runs `kontrol prove` once for each
   part, and reads `kontrol_coverage_min_pct` into a summary. No gate measures a coverage
   percentage: Kontrol 1.0.255 has no command that gives one.
 
 ## Gate evaluation
-The gate is `hacvsp.gates.stage_12`. It reads run-scoped artifacts sealed with the run, the
-runner on this branch seals none of them yet, and their names are in the evaluator's docstring.
-Until then the stage is NO_GO.
+The gate is `hacvsp.gates.stage_12`. It reads run-scoped artifacts sealed with the run; their
+names are in the evaluator's docstring, and a run that lacks one is NO_GO and names it.
 
 - The corpus is every function in the sealed build-info whose name starts with `test_Proof`, the
   corpus Stage 11 checks with hevm.
