@@ -37,6 +37,15 @@ def _suppressions_table(eng_dir: Path) -> str:
     return "\n".join(rows) + "\n"
 
 
+def _triage_lines(verdict: dict | None) -> list[str]:
+    """What Stage 13's gate said of the agent's triage, in its own words: which AiWrangler
+    gates checked it, or that it was not checked. Nothing when Stage 13 has no verdict or
+    its verdict carries none."""
+    said = ((verdict or {}).get("details") or {}).get("aiwrangler_acks") if isinstance(verdict, dict) else None
+    statement = said.get("statement") if isinstance(said, dict) else None
+    return ["## The agent's triage", "", statement, ""] if statement else []
+
+
 def render_draft(eng_dir: Path) -> Path:
     led = ledger.load(eng_dir)
     overall, _ = ledger.rollup_with_reasons(led)
@@ -64,8 +73,9 @@ def render_draft(eng_dir: Path) -> Path:
         dec = v["decision"] if v else "PENDING"
         fails = "; ".join(v.get("failures", []))[:80] if v else ""
         lines.append(f"| {s['order']} | {s['stage']} | {s['cadence']} | {dec} | {fails} |")
+    lines.append("")
+    lines += _triage_lines(ledger.latest(led, 13))
     lines += [
-        "",
         "## Active Suppressions & Exceptions Inventory",
         "",
         _suppressions_table(eng_dir),

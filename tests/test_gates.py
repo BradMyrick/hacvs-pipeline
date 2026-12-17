@@ -101,6 +101,10 @@ ACCESS_MATRIX_13 = json.dumps({"rows": [], "summary": {"entry_points": 0}}, inde
 
 
 def stage13_eng() -> dict:
+    """The Stage 13 fixture: the review documents, the access matrix, a passing AiWrangler
+    trail (support.trail_files), and a sign-off whose aiwranglerAcks is the digest of that
+    trail's export."""
+    trail = support.trail_files()
     fields = {
         "engagement": "demo",
         "repo": "https://example.invalid/demo",
@@ -111,7 +115,7 @@ def stage13_eng() -> dict:
         "suppressionRoot": governance.root_of([]),
         "exceptionsRoot": governance.root_of([], "exception"),
         "accessMatrix": sig.digest(ACCESS_MATRIX_13.encode()),
-        "aiwranglerAcks": sig.digest(b""),
+        "aiwranglerAcks": sig.digest(trail[signing.ACKS].encode()),
         "toolchain": sig.digest(sig.canonical(TOOLCHAIN)),
         "issuedAt": 1700000000,
     }
@@ -120,6 +124,7 @@ def stage13_eng() -> dict:
         "review/SPEC_AUDIT.md": SPEC_AUDIT_13,
         "review/MANUAL_REVIEW_SIGNOFF.md": SIGNOFF_DOC_13,
         "artifacts/ACCESS_CONTROL_MATRIX.json": ACCESS_MATRIX_13,
+        **trail,
         "signatures/signoff.eip712.json": sig.typed_data(sig.SIGNOFF, fields),
         "signatures/signoff.sig": SIGNATURE + "\n",
     }

@@ -6,6 +6,11 @@ suppression or exception is present, rebuilds HacvspStageSignoff from the
 engagement's own digests, and verifies the EIP-712 wallet signature through
 cast 1.9.0 against review/REVIEWERS.json (role 'auditor').
 
+The engagement's AiWrangler trail is required (PR 4, the plan's section 5.11):
+review/aiwrangler-acks.json, which must equal what the engagement's ledger derives, is
+judged by the rule in lib/hacvsp/acks.py (D66), and the one sentence it yields is noted
+for the report.
+
 Legacy artifacts/expert-review-summary.json and artifacts/suppression-ratification.json
 are not consulted.
 """
@@ -13,6 +18,7 @@ from __future__ import annotations
 
 import re
 
+from .. import acks
 from .. import evidence as ev
 from .. import governance
 from .. import sig
@@ -75,22 +81,13 @@ def evaluate(c: Collector, run: ev.Run) -> None:
         else:
             c.add("ratifications.none", True, passed="no suppression or exception is in play")
 
-    acks_path = run.eng / ACKS
-    acks_digest: str | None = None
-    if acks_path.is_file():
-        acks_obj = c.eng_json(ACKS)
-        if acks_obj is not None and c.is_dict("aiwrangler.acks.shape", acks_obj):
-            acks_digest = sig.digest_file(acks_path)
-            if acks_digest is None:
-                c.add("aiwrangler.acks.digest", False, f"{ACKS} could not be hashed")
-            else:
-                c.note("aiwrangler_acks", {"present": True, "digest": acks_digest})
-    else:
-        acks_digest = sig.digest(b"")
-        c.add("aiwrangler.acks", False,
-              f"{ACKS} is absent; aiwranglerAcks signed as digest of empty bytes until hacvsp acks lands",
-              blocking=False)
-        c.note("aiwrangler_acks", {"present": False, "digest": acks_digest})
+    # The engagement's AiWrangler trail: required, equal to what the ledger derives, and
+    # judged by D66's rule. Each refusal is a blocking check that names its reason.
+    trail = acks.assess(run.eng)
+    for check in trail["checks"]:
+        c.add(check["id"], check["ok"], check["detail"])
+    acks_digest = trail["digest"] if trail["note"]["present"] else None
+    c.note("aiwrangler_acks", trail["note"])
 
     toolchain = run.meta.get("toolchain")
     if not isinstance(toolchain, dict):

@@ -118,6 +118,18 @@ with its findings and what is still open, and a seal of the files that check lis
 The sign-off binds the digest of that file (`aiwranglerAcks`). Run it after the last
 `wrangler_check` on the engagement's work, and sign after it.
 
+Stage 13's gate requires that file, and judges the trail it exports. The file must equal
+what the ledger derives. Where the client has not allowed third-party egress, the latest
+check must be degraded for egress alone and must have raised no finding of any severity,
+and the verdict and the report say the triage was checked by the deterministic gates only.
+Where the client has allowed it, the latest check must not be degraded, must have examined
+at least one file, and must have passed or have every review and human finding acknowledged.
+In both, every uncommitted file of the engagement must be listed by that check or written
+by the pipeline itself: commit work at each milestone, leave the last of it uncommitted
+until after the sign-off, and change nothing after `hacvsp acks`. `engagement.json` can
+waive the rule (`applicability.agent_triage: false`); the export, the verdict and the
+report then say the triage was not checked.
+
 ## 4. Laptop <-> server (overnight tier)
 
 Engagements are plain files; git is the transport:

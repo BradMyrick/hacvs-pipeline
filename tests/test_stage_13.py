@@ -32,7 +32,10 @@ def _exception(commit: str = COMMIT) -> dict:
 class Stage13Evaluator(support.FixtureCase):
     def _signed_eng(self, label: str, *, suppressions: list | None = None,
                     exceptions: list | None = None, acks: dict | None = None,
-                    include_ratification: bool = True, **overrides) -> tuple[Engagement, FakeCast]:
+                    include_ratification: bool = True, trail: tuple | None = None,
+                    agent_triage: bool = True, **overrides) -> tuple[Engagement, FakeCast]:
+        """`trail` is another trail than the fixture's: (ledger lines, the client allowed
+        egress, the config says egress)."""
         eng = Engagement(self.root / label)
         docs = {
             "review/THREAT_MODEL.md": THREAT_MODEL_13,
@@ -48,8 +51,24 @@ class Stage13Evaluator(support.FixtureCase):
             eng.write(governance.SUPPRESSIONS, suppressions)
         if exceptions is not None:
             eng.write(governance.EXCEPTIONS, exceptions)
+        if trail is None:
+            eng.write_all(support.trail_files())  # the trail the gate reads, then settled
+            leave = tuple(support.TRAIL_LISTED)
+        else:
+            from hacvsp import acks as acks_module
+            records, allowed, config = trail
+            eng.write("engagement.json", support.config(client={"allows_third_party_egress": allowed},
+                                                         applicability={"agent_triage": agent_triage}))
+            eng.write(acks_module.DEFAULT_LEDGER, "\n".join(records) + "\n")
+            eng.write(acks_module.CONFIG, {"egress": {"semantic": config}})
+            eng.write_all(support.trail_listed(records))
+            leave = tuple(support.trail_listed(records))
+        support.settle_trail(eng, leave=leave)
         if acks is not None:
             eng.write(signing.ACKS, acks)
+        elif trail is not None:
+            from hacvsp import acks as acks_module
+            acks_module.write(eng.dir, support.TRAIL_NOW)
 
         s_list = suppressions or []
         e_list = exceptions or []
@@ -84,34 +103,47 @@ class Stage13Evaluator(support.FixtureCase):
             with mock.patch.object(sig, "REVIEWERS", reg), mock.patch.object(sig.subprocess, "run", cast):
                 return evaluate(eng, STAGE, run_id)
 
-    def test_valid_docs_matrix_and_signoff_is_go_with_absent_acks_warning(self):
+    def test_valid_docs_matrix_and_signoff_is_go_on_a_passing_trail(self):
+        """PR 4, D66: the trail is required, and one that passes leaves nothing to warn of."""
         eng, cast = self._signed_eng("clean-go")
         v = self._eval(eng, cast)
         self.assertEqual(v.decision(), "GO", v.failures)
         self.assertEqual(v.details["signer:signoff"]["address"], ANVIL)
-        self.assertFalse(v.details["aiwrangler_acks"]["present"])
-        self.assertTrue(any("aiwrangler.acks" in w for w in v.warnings), v.warnings)
-
-    def test_exported_aiwrangler_acks_clears_warning_and_is_bound_into_signoff(self):
-        eng, cast = self._signed_eng("with-acks", acks={"checks": [], "acks": []})
-        v = self._eval(eng, cast)
-        self.assertEqual(v.decision(), "GO", v.failures)
         self.assertTrue(v.details["aiwrangler_acks"]["present"])
         self.assertEqual(v.warnings, [])
-        # Changing acks after signing breaks the signoff payload check.
+        self.assertIn("checked by AiWrangler's deterministic gates only",
+                      v.details["aiwrangler_acks"]["statement"])
+
+    def test_an_absent_export_is_no_go_naming_the_command(self):
+        """Until PR 4 the gate hashed review/aiwrangler-acks.json when present and warned
+        when it was not. An empty result is not a pass: it is NO_GO now."""
+        eng, cast = self._signed_eng("absent-acks")
+        eng.path(signing.ACKS).unlink()
+        v = self._eval(eng, cast)
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("aiwrangler.acks", failed_ids(v))
+        self.assertIn("`hacvsp acks --engagement <slug>`",
+                      next(c.detail for c in v.checks if c.id == "aiwrangler.acks"))
+        self.assertFalse(v.details["aiwrangler_acks"]["present"])
+
+    def test_the_export_is_bound_into_the_signoff_and_judged(self):
+        eng, cast = self._signed_eng("with-acks")
+        v = self._eval(eng, cast)
+        self.assertEqual(v.decision(), "GO", v.failures)
+        self.assertEqual(v.details["aiwrangler_acks"]["digest"], sig.digest_file(eng.path(signing.ACKS)))
+        # Changed after signing, the export is neither what was signed nor what the ledger derives.
         eng.write(signing.ACKS, {"checks": [{"action": "pass"}], "acks": []})
         v2 = self._eval(eng, cast)
         self.assertEqual(v2.decision(), "NO_GO")
+        self.assertIn("aiwrangler.acks.derivation", failed_ids(v2))
         self.assertIn("sig:signoff.payload", failed_ids(v2))
-        detail = next(c.detail for c in v2.checks if c.id == "sig:signoff.payload")
-        self.assertIn("aiwranglerAcks", detail)
 
-    def test_corrupt_aiwrangler_acks_file_is_no_go(self):
-        eng, cast = self._signed_eng("bad-acks", acks=None)
+    def test_an_export_that_is_not_json_is_no_go(self):
+        eng, cast = self._signed_eng("bad-acks")
         eng.write(signing.ACKS, "{not json")
         v = self._eval(eng, cast)
         self.assertEqual(v.decision(), "NO_GO")
-        self.assertIn(f"file:{signing.ACKS}", failed_ids(v))
+        self.assertIn("aiwrangler.acks.shape", failed_ids(v))
 
     def test_missing_review_document_is_no_go(self):
         for rel in ("review/THREAT_MODEL.md", "review/SPEC_AUDIT.md", "review/MANUAL_REVIEW_SIGNOFF.md"):
@@ -176,6 +208,7 @@ class Stage13Evaluator(support.FixtureCase):
         for rel, content in stage13_eng().items():
             if not rel.startswith("signatures/"):
                 eng.write(rel, content)
+        support.settle_trail(eng)
         eng.write("artifacts/expert-review-summary.json", {
             "deliverables": {"THREAT_MODEL.md": True, "SPEC_AUDIT.md": True,
                              "MANUAL_REVIEW_SIGNOFF.md": True},
@@ -240,6 +273,8 @@ class Stage13WithRealCast(support.FixtureCase):
             signing.ACCESS_MATRIX: ACCESS_MATRIX_13,
             governance.SUPPRESSIONS: [_suppression()],
         })
+        eng.write_all(support.trail_files())
+        support.settle_trail(eng)
 
         with mock.patch.object(sig, "REVIEWERS", reg), \
                 mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \

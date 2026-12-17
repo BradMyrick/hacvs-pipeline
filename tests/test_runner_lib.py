@@ -459,6 +459,7 @@ class AllRunnersContract(support.FixtureCase):
         from test_gates import evaluate_fixture, stage13_eng
         eng = Engagement(self.root / "live-s13")
         eng.write_all(stage13_eng())
+        support.settle_trail(eng)
         with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN):
             meta = ev.start(eng.dir, 13, commit=COMMIT, tree_clean=True, profile="audit", mode="enforce")
         run_id = meta["run_id"]

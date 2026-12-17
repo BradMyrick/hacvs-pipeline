@@ -118,7 +118,7 @@
       "stage": "expert_threat_model_and_frontier_review",
       "cadence": "release_gate_tier",
       "decision": "GO_NO_GO",
-      "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, and every ratification.",
+      "criteria": "A wallet signature from a registered auditor that covers the threat model, the spec audit, the sign-off document, the access matrix, every ratification, and the engagement's AiWrangler trail (requirements.agent_triage).",
       "artifacts_expected": []
     },
     {

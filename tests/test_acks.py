@@ -412,6 +412,15 @@ class TheExport(LedgerCase):
         self.assertNotEqual(stamped, NOW)
         self.assertIsInstance(datetime.datetime.fromisoformat(stamped), datetime.datetime)
 
+    def test_the_seal_leaves_out_what_the_pipeline_writes(self):
+        """The export cannot seal itself, and a run rewrites the ledger and the signatures."""
+        eng = self.ledger([A[6]])
+        reference = {"files": [signing.ACKS, "GATE_LEDGER.json", "signatures/signoff.sig",
+                               "artifacts/runs/r/RUN.json", "logs/stage-13.log",
+                               *[entry["path"] for entry in record(ACKED, 6)["files"]]]}
+        eng.write(signing.ACKS, "{}")
+        self.assertEqual(acks.seal(eng.dir, reference), {record(ACKED, 6)["files"][0]["path"]: None})
+
     def test_the_seal_is_the_content_of_each_listed_file(self):
         listed = record(ACKED, 6)["files"][0]["path"]
         eng = self.ledger([A[6]])
@@ -558,26 +567,26 @@ class TheCommandLine(LedgerCase):
 
 
 class TheExportInTheSignOff(unittest.TestCase):
-    def test_the_gate_as_it_stands_binds_the_real_export_into_the_sign_off(self):
-        """Stage 13's gate today hashes review/aiwrangler-acks.json when it is there. The
-        export this reader writes is bound by that digest until the gate reads it (PR 4,
-        commit 2)."""
-        case = test_stage_13.Stage13Evaluator("test_valid_docs_matrix_and_signoff_is_go_with_absent_acks_warning")
+    def test_the_export_s_digest_is_what_the_sign_off_binds(self):
+        """Stage 13's gate reads the trail since PR 4's gate commit, and
+        tests/test_stage_13_trail.py holds that rule. Here is the other half: the digest
+        the sign-off binds is the export file's, so one changed after signing fails."""
+        case = test_stage_13.Stage13Evaluator("test_valid_docs_matrix_and_signoff_is_go_on_a_passing_trail")
         case.setUp()
         try:
             source = Engagement(case.root / "trail")
             source.write(LEDGER, "\n".join(lines(ACKED)) + "\n")
             doc = acks.export(source.dir, NOW)
-            eng, cast = case._signed_eng("signed", acks=doc)
+            eng, cast = case._signed_eng("signed", acks=doc)  # another engagement's trail: signed, not derived
             verdict = case._eval(eng, cast)
-            self.assertEqual(verdict.decision(), "GO", verdict.failures)
-            self.assertEqual(verdict.warnings, [])
             self.assertTrue(verdict.details["aiwrangler_acks"]["present"])
             self.assertEqual(verdict.details["aiwrangler_acks"]["digest"],
                              sig.digest_file(eng.path(signing.ACKS)))
+            self.assertEqual(verdict.decision(), "NO_GO")
+            self.assertIn("aiwrangler.acks.derivation", failed_ids(verdict))
+            self.assertNotIn("sig:signoff.payload", failed_ids(verdict))
             eng.write(signing.ACKS, {**doc, "open": {"block": 0, "review": 0, "human": 1}})
             again = case._eval(eng, cast)
-            self.assertEqual(again.decision(), "NO_GO")
             self.assertIn("sig:signoff.payload", failed_ids(again))
         finally:
             case.tearDown()

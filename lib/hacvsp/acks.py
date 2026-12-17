@@ -46,6 +46,15 @@ the same rule, where the tool holds none, which the plan's section 5.11 asks for
 The tool reads its config as JSON with comments and skips a ledger line that does not
 parse. This reader takes the config as plain JSON, which is what `hacvsp audit` writes,
 and refuses such a line: a ledger that cannot be read whole is not evidence.
+
+Stage 13's rule on the trail is `assess`, below. D66 (the owner, 2026-12-16,
+"Deterministic only, and say so"): where the client has not allowed third-party egress,
+the latest check must be degraded for egress alone and must have raised no finding of any
+severity, and the verdict and the report say the triage was checked by the deterministic
+gates only. Where the client has allowed it, the full rule holds: the latest check is not
+degraded, examined files, and is `pass` or has every review and human finding acknowledged.
+In both: the export equals what the ledger derives, each listed file is as it was, and
+nothing is uncommitted that the latest check did not list and the pipeline did not write.
 """
 from __future__ import annotations
 
@@ -53,10 +62,11 @@ import datetime
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
-from . import engagement as eng_mod, signing, spec
-from .evidence import EvidenceError
+from . import engagement as eng_mod, sig, signing, spec
+from .evidence import GIT_OPTIONAL_LOCKS, EvidenceError
 
 CONFIG = "aiwrangler.config.json"
 DEFAULT_LEDGER = ".aiwrangler/ledger.jsonl"
@@ -69,6 +79,12 @@ CHANNELS = ("tty", "elicitation")
 SUPER = "(super)"
 HASH = re.compile(r"^[0-9a-f]{64}$")
 FILES_CAP = 200
+# What the pipeline writes into an engagement after and around a check. It may be
+# uncommitted at the sign-off without having been through one.
+PIPELINE_DIRS = ("artifacts/", "logs/", "work/", "signatures/", ".aiwrangler/")
+PIPELINE_FILES = (signing.ACKS, "GATE_LEDGER.json", "review/AUDIT_REPORT.draft.md",
+                  "AUDIT_REPORT.md")
+DETERMINISTIC, SEMANTIC = "deterministic", "semantic"
 
 
 def _fail(where: str, what: str) -> None:
@@ -321,10 +337,16 @@ def agent_triage(eng_dir: Path) -> bool:
 
 
 def seal(eng_dir: Path, reference: dict | None) -> dict:
-    """Each file the reference check listed, by the sha256 of its content as it stands;
-    None for one that is gone. The gate compares, so a change after the export is caught."""
+    """Each file the reference check listed that is the engagement's work, by the sha256 of
+    its content as it stands; None for one that is gone. The gate compares, so a change
+    after the export is caught. What the pipeline writes is left out: the export cannot
+    seal itself, and a run rewrites the ledger and the signatures. Those are bound by the
+    signature or by the run's own sealing. (The first real run refused every export on
+    its own file, which was listed because it was uncommitted when the check ran.)"""
     sealed = {}
     for relative in (reference or {}).get("files") or []:
+        if pipeline_written(relative):
+            continue
         path = Path(eng_dir) / relative
         sealed[relative] = hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
     return sealed
@@ -364,3 +386,184 @@ def write(eng_dir: Path, now: str | None = None) -> tuple[Path, dict]:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(render(doc))
     return path, doc
+
+
+def pipeline_written(path: str) -> bool:
+    return path in PIPELINE_FILES or path.startswith(PIPELINE_DIRS)
+
+
+def uncommitted(eng_dir: Path) -> list[str]:
+    """Every path git lists as uncommitted in the engagement's own repository. The
+    engagement must be the top level of a repository of its own: inside another one
+    (`engagements/` is ignored there) it would read clean and verify nothing."""
+    eng_dir = Path(eng_dir)
+
+    def git(*args: str) -> str:
+        res = subprocess.run(["git", "-C", str(eng_dir), *args],
+                             capture_output=True, text=True, env=GIT_OPTIONAL_LOCKS)
+        if res.returncode != 0:
+            if args[0] == "rev-parse":
+                raise EvidenceError(f"{eng_dir} is not a git repository of its own")
+            raise EvidenceError(f"git {' '.join(args)} failed in the engagement: {res.stderr.strip()[:200]}")
+        return res.stdout
+
+    top = git("rev-parse", "--show-toplevel").strip()
+    if not top or Path(top).resolve() != eng_dir.resolve():
+        raise EvidenceError(f"{eng_dir} is not a git repository of its own"
+                            + (f": its top level is {top}" if top else ""))
+    return [entry[3:] for entry in
+            git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames").split("\0")
+            if entry]
+
+
+def assess(eng_dir: Path) -> dict:
+    """Stage 13's rule on the engagement's AiWrangler trail. Never raises: each refusal is
+    a check that names its reason. `checks` go to the gate as they are, `digest` is what
+    the sign-off binds, and `note` is what the verdict's details and the report say."""
+    eng_dir = Path(eng_dir)
+    path = eng_dir / signing.ACKS
+    present = path.is_file()
+    digest = (sig.digest_file(path) if present else None) or sig.digest(b"")
+    checks: list[dict] = []
+
+    def add(id: str, ok, detail: str = "") -> bool:
+        ok = bool(ok)
+        checks.append({"id": id, "ok": ok, "detail": "" if ok else detail})
+        return ok
+
+    def done(regime, reference, decision) -> dict:
+        """The result, with the one sentence the verdict and the report say."""
+        failing = [check["detail"] for check in checks if not check["ok"]]
+        if failing:
+            statement = f"The agent's triage did not pass Stage 13's check: {failing[0]}"
+        elif regime == "waived":
+            statement = ("The agent's triage was not checked: engagement.json records applicability.agent_triage "
+                         "false. No AiWrangler check was judged for this sign-off.")
+        elif regime == DETERMINISTIC:
+            statement = (f"The agent's triage was checked by AiWrangler's deterministic gates only: the client "
+                         f"did not allow third-party egress, so its semantic battery did not run. The latest "
+                         f"check ({reference['ts']}) listed {len(reference['files'])} file(s) and raised no finding.")
+        else:
+            found = len(reference["findings"])
+            how = "raised no finding" if not found else \
+                f"carries {found} finding(s), each acknowledged, and none open"
+            statement = (f"The agent's triage was checked by AiWrangler's deterministic gates and semantic "
+                         f"battery: the client allowed third-party egress. The latest check ({reference['ts']}) "
+                         f"examined {reference['examined']} file(s) and {how}.")
+        return {"checks": checks, "digest": digest,
+                "note": {"present": present, "digest": digest, "agent_triage": decision,
+                         "regime": regime, "statement": statement}}
+
+    try:
+        decision = agent_triage(eng_dir)
+    except (OSError, ValueError, EvidenceError) as exc:
+        add("aiwrangler.decision", False, f"engagement.json cannot say whether the triage is to be checked: {exc}")
+        return done(None, None, None)
+    if not path.is_file():
+        add("aiwrangler.acks", False,
+            f"{signing.ACKS} is absent. `hacvsp acks --engagement <slug>` writes it from the engagement's ledger")
+        return done(None, None, decision)
+    try:
+        doc = json.loads(path.read_text())
+    except ValueError as exc:
+        add("aiwrangler.acks.shape", False, f"{signing.ACKS} is not JSON ({exc})")
+        return done(None, None, decision)
+    if not isinstance(doc, dict):
+        add("aiwrangler.acks.shape", False, f"{signing.ACKS} is not an object")
+        return done(None, None, decision)
+    exported = doc.get("exported")
+    try:
+        expected = export(eng_dir, now=exported if isinstance(exported, str) and exported else None)
+    except (OSError, ValueError, EvidenceError) as exc:
+        add("aiwrangler.ledger", False, f"the engagement's ledger or config cannot be read: {exc}")
+        return done(None, None, decision)
+    seal = doc.get("seal")
+    if isinstance(seal, dict) and seal != expected["seal"]:
+        moved = sorted({name for name, digest in expected["seal"].items() if seal.get(name) != digest}
+                       | {name for name in seal if name not in expected["seal"]})
+        add("aiwrangler.seal", False,
+            "since the export, the latest check's listed file(s) changed or went: " + ", ".join(moved))
+    if {k: v for k, v in doc.items() if k != "seal"} != {k: v for k, v in expected.items() if k != "seal"}:
+        theirs = {k: v for k, v in doc.items() if k != "seal"}
+        ours = {k: v for k, v in expected.items() if k != "seal"}
+        add("aiwrangler.acks.derivation", False,
+            f"{signing.ACKS} differs from what the engagement's ledger derives, in: "
+            + ", ".join(sorted(k for k in theirs.keys() | ours.keys() if theirs.get(k) != ours.get(k)))
+            + ". `hacvsp acks` writes it again")
+    if not all(check["ok"] for check in checks):
+        return done(None, None, decision)
+    if decision is False:
+        return done("waived", None, decision)
+    allowed, config = expected["egress"]["allowed_by_client"], expected["egress"]["config"]
+    if config is None:
+        add("aiwrangler.config", False,
+            f"the engagement has no {CONFIG} of its own. A check run here loads a config from above it, with "
+            "another corpus and egress on. `hacvsp corpus --engagement <slug>` writes one")
+    elif config != allowed:
+        add("aiwrangler.config", False,
+            f"the engagement's {CONFIG} has egress {'on' if config else 'off'} and engagement.json says the "
+            f"client {'allowed' if allowed else 'did not allow'} it. `hacvsp corpus` writes it from engagement.json")
+    reference = expected["reference"]
+    if reference is None:
+        add("aiwrangler.reference", False,
+            "the engagement's ledger holds no check. Run wrangler_check on the engagement's work, then "
+            "`hacvsp acks`")
+        return done(None, None, decision)
+    regime = SEMANTIC if allowed else DETERMINISTIC
+    files, findings = reference["files"], reference["findings"]
+    listed = " ".join(f"{f['rule']} ({f['severity']}, {'acknowledged' if f['acknowledged'] else 'open'})"
+                      for f in findings)
+    if not files:
+        add("aiwrangler.reference.files", False,
+            "the latest check lists no file: a check on a clean tree verifies nothing. Leave the work "
+            "uncommitted, check it, then `hacvsp acks`")
+    elif len(files) >= FILES_CAP:
+        add("aiwrangler.reference.files", False,
+            f"the latest check lists {FILES_CAP} files, where the tool stops its list, so it may be cut short. "
+            "Commit some of the work and check the rest")
+    if reference["overrides_active"]:
+        add("aiwrangler.reference.overrides", False,
+            "the latest check ran with runtime overrides active (overridesActive). Clear them and check again")
+    if regime == DETERMINISTIC:
+        if reference["action"] != "degraded" or reference["reasons"] != [EGRESS_OFF]:
+            add("aiwrangler.reference.degraded", False,
+                f"the latest check is {reference['action']}, reasons: "
+                f"{'; '.join(reference['reasons']) or 'none'}. With egress off it must be degraded for one "
+                f"reason only: {EGRESS_OFF}")
+        if reference["examined"]:
+            add("aiwrangler.reference.examined", False,
+                f"the latest check examined {reference['examined']} file(s) with egress off, where the semantic "
+                "battery does not run")
+        if findings:
+            add("aiwrangler.findings", False,
+                f"the latest check raised {len(findings)} finding(s), and with egress off none of any severity "
+                f"is accepted: {listed}. Fix them and check again")
+    else:
+        if reference["action"] == "degraded":
+            add("aiwrangler.reference.degraded", False,
+                "the latest check is degraded: " + ("; ".join(reference["reasons"]) or "no reason recorded"))
+        if not reference["examined"]:
+            add("aiwrangler.reference.examined", False,
+                f"the latest check examined {reference['examined']} file(s): a vacuous check verifies nothing")
+        open_ = expected["open"]
+        if open_["block"]:
+            add("aiwrangler.findings", False,
+                f"{open_['block']} block finding(s) on the latest check: {listed}. A block finding is never "
+                "acknowledged: fix it and check again")
+        if open_["review"] or open_["human"]:
+            add("aiwrangler.open", False,
+                f"open on the latest check after the acknowledgements: review {open_['review']}, "
+                f"human {open_['human']}: {listed}. Acknowledge a human finding from your terminal, fix a review "
+                "finding, then check again and `hacvsp acks`")
+    try:
+        paths = uncommitted(eng_dir)
+    except EvidenceError as exc:
+        add("aiwrangler.repository", False, str(exc))
+    else:
+        stray = [p for p in paths if p not in files and not pipeline_written(p)]
+        if stray:
+            add("aiwrangler.uncommitted", False,
+                f"{len(stray)} uncommitted file(s) that the latest check did not list and the pipeline did not "
+                f"write: {', '.join(stray[:8])}{', ...' if len(stray) > 8 else ''}. Commit them, or check again "
+                "and `hacvsp acks`")
+    return done(regime, reference, decision)
