@@ -143,6 +143,10 @@ class Stage13Evaluator(support.FixtureCase):
         ledger.append(eng.dir, ledger.build_record(eng.dir, 12, passed))
         self.assertEqual(e2e_vacuity.write(eng.dir, written="2026-12-16T00:00:00Z"),
                          ["test_Proof_setThenRead"])
+        # The record was written after the trail was checked: the sign-off refuses an
+        # uncommitted file the check did not list (PR 4's rule). Commit it, as the work
+        # would be, so that the refusal below is the record's alone.
+        support.settle_trail(eng)
         self.assertEqual(evaluate(eng, 12, run_id).decision(), "GO")
         v = self._eval(eng, cast)
         self.assertEqual((v.decision(), failed_ids(v)), ("NO_GO", {"vacuity.synthetic"}))
