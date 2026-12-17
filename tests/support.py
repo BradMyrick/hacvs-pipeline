@@ -29,7 +29,8 @@ TOOLCHAIN = {
     "kontrol_image": "hacvsp-kontrol:test",
     "kontrol_image_digest": "sha256:" + "b" * 64,
     "foundry": "v1.9.0",
-    "solc": "0.8.38",
+    "solc": spec.load_pins()["SOLC_VERSION"],
+    "solc_carried": [c["version"] for c in spec.compilers()],
 }
 COMMIT = "c" * 40
 OK_TOOL = {"name": "tool", "exit": 0, "seconds": 0.1, "tolerated": False, "reason": ""}

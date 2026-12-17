@@ -1,0 +1,5 @@
+testMode: property
+prefix: "property_"
+testLimit: 2000
+seqLen: 4
+sender: ["0x10000", "0x20000"]

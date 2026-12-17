@@ -1,0 +1,1 @@
+{"contracts":{"lib/forge-std/src/StdMath.sol":{"stdMath":{"abi":[],"evm":{"bytecode":{"object":"6080806040523460175760399081601c823930815050f35b5f80fdfe5f80fdfea26469706673582212209acac57dc6d707330f0a58d12a367a30f396d492343dc5db6041f369d3132dd764736f6c63430009000033"}}}}},"sources":{"lib/forge-std/src/StdMath.sol":{"id":0}}}

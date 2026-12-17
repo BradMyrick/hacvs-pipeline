@@ -44,14 +44,28 @@ Until then the stage is NO_GO.
   selected functions. Any other exit, a traceback on its stderr, a tolerated call and a killed
   call are errored or timed out. `kontrol build` must have exited 0 and printed its success
   line.
-- The compiler every sealed build-info records is put in the verdict, and one other than the
-  pin fails the gate (`build.compiler`; plan D58, since Stage 2 records the compiler of the
-  build). forge in the Kontrol image picks a
-  compiler by itself where `foundry.toml` names none, and on 2026-12-11 it picked 0.8.33 and
-  downloaded it, where the pin is 0.8.38.
+- The compiler every sealed build-info records is put in the verdict, and one the pin does
+  not carry fails the gate (`build.compiler`; plan D58, since Stage 2 records the compiler of
+  the build). The Kontrol image carries every compiler `docker/pins.env` lists where its
+  forge (1.5.1) looks, `/home/user/.svm/<version>/` (`docker/kontrol.Dockerfile`), so the
+  stage runs with no network. The gate reads the version the build-info records, not the
+  hash of the binary. A build naming a compiler the image does not carry fails there, since
+  forge would have to fetch it. Until 2026-12-15 the image held none: forge fetched one at
+  run time (on 2026-12-11 it picked 0.8.33 by itself where `foundry.toml` named none), and
+  the stage kept a network for it.
 - Non-vacuity: `review/KONTROL_VACUITY.md` has to exist and to name every proof that passed.
-  Its sha256 goes into the verdict's details, for the Stage 13 signature to bind. A proof whose
-  record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether the
-  document's argument holds is the auditor's statement.
+  Its sha256 goes into the verdict's details. No signature binds that digest: Stage 13 signs
+  its three review documents, the access matrix, the ratifications, the acknowledgements and
+  the toolchain, and the published bundle holds neither the record nor the ledger. A proof
+  whose record counts vacuous nodes (nodes no state reaches) is named in a warning. Whether
+  the document's argument holds is the auditor's statement.
+- Verifying the stage end to end on a synthetic engagement needs that record, and nobody
+  should have to write a review for it. `python3 tests/e2e_vacuity.py <slug>` writes a
+  synthetic record naming exactly the proofs the latest Stage 12 verdict passed, and
+  `hacvsp gate 12 --engagement <slug>` re-evaluates that run without running the stage. The
+  tool refuses where the engagement has no Stage 12 verdict, where that verdict passed no
+  proof, and where a record is already there. The synthetic record says what it is, and
+  Stage 13's gate refuses it: it takes a synthetic engagement through this stage and no
+  further.
 - `forge build --force` clears `out/`, and with it the semantics in `out/kompiled`. Take
   build-info into another output directory, or before `kontrol build`.

@@ -12,7 +12,7 @@
 5. Emits `artifacts/mutation-report.json` (total, killed, survived, kill_rate_pct, core_survivors).
 
 ## Operator controls
-- `HACVSP_MUTATION_LIMIT` (engagement `.env`): cap mutants for smoke runs. A capped run is `DRY_RUN`
+- `HACVSP_MUTATION_LIMIT` (the shell that runs `hacvsp stage 9`; the run records it): cap mutants for smoke runs. A capped run is `DRY_RUN`
   whatever its rate, and never rolls up to GO.
 - `applicability.core_contracts` in `engagement.json`: the kill rate is measured over these.
 

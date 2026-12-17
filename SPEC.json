@@ -36,7 +36,7 @@
   "toolchain_environment": {
     "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
     "pinned_tool_versions": {
-      "solc": "0.8.38",
+      "solc": ["0.8.38", "0.8.39", "0.9.0"],
       "z3": "5.5.0",
       "foundry": "v1.9.0",
       "slither": "0.11.6",
@@ -104,7 +104,7 @@
         },
         {
           "name": "solc",
-          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSION); the gate reads it from the sealed build-info and refuses any other"
+          "version_constraint": "the compiler of the build is one docker/pins.env names (SOLC_VERSIONS); the gate reads it from the sealed build-info and refuses any other"
         },
         {
           "name": "Docker",

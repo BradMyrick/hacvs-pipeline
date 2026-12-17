@@ -1,9 +1,9 @@
 # Real solc output, captured once
 
-`solc 0.8.38` (`0.8.38+commit.1835d247.Linux.g++`), the compiler `docker/pins.env`
-pins, with z3 5.5.0 on its path, run through `--standard-json` on the synthetic
-sources under `sources/`. Both are the tools image's own binaries, and their sha256 are
-the ones `SOLC_SHA256` and `Z3_SHA256` give in `docker/pins.env`. No stage was run to
+`solc 0.8.38` (`0.8.38+commit.1835d247.Linux.g++`), the first of the compilers
+`docker/pins.env` lists, with z3 5.5.0 on its path, run through `--standard-json` on the
+synthetic sources under `sources/`. Both are the tools image's own binaries, and their sha256 are
+the ones `SOLC_0_8_38_SHA256` and `Z3_SHA256` give in `docker/pins.env`. No stage was run to
 get these files.
 
 ## What the SMTChecker reports, and what it does not
@@ -80,6 +80,14 @@ Every `.in.json` sets the remapping forge-std needs, the optimizer at 200 runs,
 120000 ms. The engine is `all` except where the table says otherwise. Each `.json`
 without `.in` is solc's stdout, byte for byte, except that the trailing `solc exit 0`
 line of the capture was removed from `cleanprobe-all.json`.
+
+Recaptured on 2026-12-15 as the control for `tests/fixtures/solc-0.8.39` and
+`tests/fixtures/solc-0.9.0`, in the tools image the pin names. Twelve files came out byte for
+byte alike. Three had been written pretty-printed, the same JSON (`cleanprobe-chc-assert.json`,
+`mythprobe-chc-assert.json`, `smtprobe-chc-assert.json`), and `broken.json` had been the
+output of an earlier draft of `broken.in.json`, its parse error at byte 51 where that input
+has it at 90. All four are now as solc wrote them for the inputs beside them. The outputs of
+0.8.39 and 0.9.0, made by the same procedure, are in those two directories.
 
 The no-solver runs called solc by its absolute path with `PATH=/usr/bin:/bin`. A
 path that still holds `/usr/local/bin` reaches z3, which is where the image links it.

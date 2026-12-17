@@ -93,6 +93,18 @@ clean`, `git -C engagements/<slug>/target status` names what changed in the
 clone. For a repository whose project is one directory of it, `hacvsp audit
 --subdir <directory>` makes that directory the one the stages run in.
 
+Two stages have a network. Stage 1 (trivy's database, npm audit, cargo audit)
+and Stage 7 (the fork RPC) need one. Every other stage runs with
+`network_mode: none`. Stage 12's image carries every compiler `docker/pins.env`
+lists where its forge looks (`docker/kontrol.Dockerfile`), so a build naming one
+it does not carry fails there.
+The engagement's `.env` reaches Stage 7's container alone, and it is where
+`HACVSP_FORK_RPC` comes from: the variable is read from that file, not from the
+shell. A tool in another stage that wants the network has an unpinned dependency,
+which is a finding, not a requirement. The run's tuning (`HACVSP_INV_RUNS`,
+`HACVSP_INV_DEPTH`, `HACVSP_MUTATION_LIMIT`) is not in that file: it comes from
+the shell that runs `hacvsp stage`, and the run records it.
+
 ### Signing
 
 Signing is the auditor's act, on the auditor's device or with the auditor's keystore.
@@ -174,11 +186,16 @@ signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
 - Solhint's packages are locked in `docker/solhint/`. To move them, generate
   the lock again with the pinned Node's npm (`npm install --package-lock-only`)
   and rebuild.
-- solc is in the tools image at three paths: `/usr/local/bin/solc`, and the copy
-  the Dockerfile makes to `/root/.solcx` and `/root/.svm/<version>/`, where
-  Mythril and forge look for a compiler. All three come from `SOLC_VERSION` and
-  `SOLC_SHA256` in `docker/pins.env`, and the build stops unless each tool finds
-  its copy.
+- solc is in the tools image as every compiler `SOLC_VERSIONS` in
+  `docker/pins.env` lists, each the release's own build, checked against its
+  `SOLC_<version>_SHA256`. The first listed (`SOLC_VERSION`) is at
+  `/usr/local/bin/solc`; each is where Mythril and forge look for a compiler,
+  `/root/.solcx/solc-v<version>` and `/root/.svm/<version>/solc-<version>`. To
+  carry another compiler, add its version to `SOLC_VERSIONS` there, with a
+  `SOLC_<version>_COMMIT` line and a `SOLC_<version>_SHA256` line, and its
+  version to `pinned_tool_versions.solc` in SPEC.json, in the same order. The
+  build proves every tool against each carried compiler and stops if one cannot
+  follow it (`docker/compiler-check/README.md`).
 - z3 and Node are artifacts with hashes in `docker/pins.env`, as solc is. z3
   5.5.0 goes in as the wheel of its release: its Linux binary needs glibc 2.43
   and bookworm has 2.36.
@@ -195,7 +212,9 @@ works. HACVSP mitigates both sides in `docker/compose.yaml`:
 - builds run with `network: host` (downloads use host DNS; each artifact's
   hash is checked against `docker/pins.env` during the build, which is what
   makes the result the same whatever network the build ran on)
-- runtime stage containers pin `dns: [1.1.1.1, 9.9.9.9]`
+- the stage containers that have a network, Stages 1 and 7, pin
+  `dns: [1.1.1.1, 9.9.9.9]`; the other twelve run with `network_mode: none` and
+  need no resolver
 The cleaner global fix (all containers, no per-project config) is
 `/etc/docker/daemon.json`: `{"dns": ["1.1.1.1", "9.9.9.9"]}` + daemon restart.
 

@@ -79,10 +79,10 @@ class PinScript(unittest.TestCase):
                 self.assertEqual(self.line("TOOLS_IMAGE_DIGEST"), f"TOOLS_IMAGE_DIGEST={value}")
 
     def test_a_pinned_key_is_left_alone_without_force(self):
-        before = self.line("SOLC_SHA256")
-        said = self.pin_sh(f'update_pin SOLC_SHA256 "{"c" * 64}"\n')
-        self.assertIn("skip SOLC_SHA256: already pinned", said)
-        self.assertEqual(self.line("SOLC_SHA256"), before)
+        before = self.line("Z3_SHA256")
+        said = self.pin_sh(f'update_pin Z3_SHA256 "{"c" * 64}"\n')
+        self.assertIn("skip Z3_SHA256: already pinned", said)
+        self.assertEqual(self.line("Z3_SHA256"), before)
 
     def test_fetch_sha_hashes_what_a_url_returns(self):
         if shutil.which("curl") is None:

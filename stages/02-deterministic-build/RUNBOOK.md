@@ -9,7 +9,7 @@ Produce byte-for-byte reproducible build artifacts and validate EVM runtime byte
 ## The compiler
 The build is made by the compiler the repository names, in `solc_version` of `foundry.toml`
 or through the pragmas. The gate refuses one the tools image does not carry
-(`build.compiler`): `docker/pins.env` names that compiler in `SOLC_VERSION`, and the
+(`build.compiler`): `SOLC_VERSIONS` in `docker/pins.env` lists that compiler, and the
 verdict keeps the one the sealed build-info records.
 
 forge builds with whatever the repository names and fetches a compiler the image lacks

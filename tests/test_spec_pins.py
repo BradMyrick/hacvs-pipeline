@@ -14,9 +14,15 @@ from hacvsp import spec
 
 
 def version_pins() -> list[tuple[str, str]]:
-    """(tool, pins.env variable) for every version the pins name."""
-    return [(tool, var) for tool, vars_ in spec.TOOL_PIN_VARS.items() for var in vars_
-            if var.endswith("_VERSION") or var == "BASE_KONTROL_TAG"]
+    """(tool, pins.env variable) for every version the pins name, for each tool SPEC names
+    by one version. The compilers SPEC names by a list, and they have their own tests."""
+    named = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]
+    return [(tool, var) for tool, vars_ in spec.TOOL_PIN_VARS.items() if isinstance(named.get(tool), str)
+            for var in vars_ if var.endswith("_VERSION") or var == "BASE_KONTROL_TAG"]
+
+
+def about_lists(found: list[str]) -> list[str]:
+    return [f for f in found if f.startswith("pinned_tool_versions.solc ")]
 
 
 class VersionsFollowThePins(unittest.TestCase):
@@ -33,17 +39,51 @@ class VersionsFollowThePins(unittest.TestCase):
         self.assertEqual(failures, [])
 
     def test_a_pin_that_moved_without_spec_fails_verify_and_names_both(self):
-        """The owner, 2026-12-14: swap the compiler in the config and everything aligns.
+        """The owner, 2026-12-14: swap the compilers in the config and everything aligns.
         SPEC is one of the things that has to align, so a pin that moved alone is a
-        failure of make verify, naming the version SPEC still has."""
+        failure of make verify, naming both lists."""
         said = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["solc"]
+        self.assertEqual(about_lists(self.failures(SOLC_VERSIONS="0.8.38")),
+                         [f"pinned_tool_versions.solc says {said}, and docker/pins.env carries "
+                          f"['0.8.38'] in SOLC_VERSIONS: both lists are the same, in the pin's order"])
+
+    def test_a_carried_compiler_spec_does_not_name_fails_verify_naming_both_lists(self):
+        """A pin that grew alone: SPEC still names the two it had."""
+        said = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["solc"]
+        said = said[:2]
+        changed = json.loads(json.dumps(spec.load_spec()))
+        changed["toolchain_environment"]["pinned_tool_versions"]["solc"] = said
+        with mock.patch.object(spec, "load_spec", return_value=changed):
+            found = spec.verify_concordance()
+        self.assertEqual(about_lists(found),
+                         [f"pinned_tool_versions.solc says {said}, and docker/pins.env carries "
+                          f"{spec.load_pins()['SOLC_VERSIONS'].split()} in SOLC_VERSIONS: both lists "
+                          f"are the same, in the pin's order"])
+
+    def test_the_same_compilers_in_another_order_fail_verify(self):
+        found = about_lists(self.failures(SOLC_VERSIONS="0.8.38 0.9.0 0.8.39"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("carries ['0.8.38', '0.9.0', '0.8.39'] in SOLC_VERSIONS", found[0])
+
+    def test_a_spec_that_names_one_compiler_fails_verify(self):
+        """SPEC said "0.8.38" alone while the pin carried three: a second copy, compared
+        with nothing. A text that names the first is not the list."""
+        changed = json.loads(json.dumps(spec.load_spec()))
+        changed["toolchain_environment"]["pinned_tool_versions"]["solc"] = "0.8.38"
+        with mock.patch.object(spec, "load_spec", return_value=changed):
+            found = spec.verify_concordance()
+        self.assertEqual(about_lists(found),
+                         ["pinned_tool_versions.solc is '0.8.38': the compilers the tools image "
+                          "carries are named by a list, the pin's order"])
+
+    def test_a_default_that_is_not_the_first_listed_fails_verify_naming_both(self):
         found = self.failures(SOLC_VERSION="0.9.0")
-        self.assertEqual(self.about(found, "solc", "SOLC_VERSION"),
-                         [f"pinned_tool_versions.solc says {said!r}, and docker/pins.env names "
-                          f"'0.9.0' in SOLC_VERSION"])
+        self.assertEqual([f for f in found if "SOLC_VERSION" in f],
+                         ["docker/pins.env does not name the compilers the tools image carries whole: "
+                          "SOLC_VERSION is '0.9.0', and SOLC_VERSIONS lists 0.8.38 first"])
 
     def test_every_version_the_pins_name_is_held_to_spec(self):
-        self.assertGreaterEqual(len(version_pins()), 16)
+        self.assertGreaterEqual(len(version_pins()), 15)  # fifteen tools by one version, the compilers by a list
         for tool, var in version_pins():
             with self.subTest(tool=tool, pin=var):
                 self.assertEqual(len(self.about(self.failures(**{var: "9.9.9"}), tool, var)), 1)
@@ -57,9 +97,12 @@ class VersionsFollowThePins(unittest.TestCase):
                 with self.subTest(pin=var, form=form):
                     self.assertEqual(self.about(self.failures(**{var: form}), tool, var), [])
 
-    def test_a_version_that_is_only_the_start_of_specs_version_does_not_agree(self):
+    def test_a_compiler_that_is_only_the_start_of_another_s_name_is_another_compiler(self):
         """"0.8.3" is in "0.8.38" as text, and names another compiler."""
-        self.assertEqual(len(self.about(self.failures(SOLC_VERSION="0.8.3"), "solc", "SOLC_VERSION")), 1)
+        extra = {"SOLC_0_8_3_COMMIT": "commit.00000000", "SOLC_0_8_3_SHA256": "0" * 64}
+        found = about_lists(self.failures(SOLC_VERSIONS="0.8.38 0.8.3", **extra))
+        self.assertEqual(len(found), 1)
+        self.assertIn("carries ['0.8.38', '0.8.3'] in SOLC_VERSIONS", found[0])
 
     def test_names_version(self):
         self.assertTrue(spec.names_version("0.8.38", "v0.8.38"))
@@ -68,6 +111,81 @@ class VersionsFollowThePins(unittest.TestCase):
         self.assertFalse(spec.names_version("0.8.38", "0.8.3"))
         self.assertFalse(spec.names_version("0.8.38", "0.8.380"))
         self.assertFalse(spec.names_version("v1.9.0", "1.9"))
+
+
+class TheCompilersThePinNames(unittest.TestCase):
+    """The owner, 2026-12-14: "docker/pins.env is the one place that says which compilers
+    the tools image carries" (D65), for the solc pull request (D63). Captured 2026-12-15:
+    the release list at binaries.soliditylang.org holds pre-releases beside releases of
+    the same version string, so a pin is three numbers and nothing more."""
+
+    def pins(self, **changes):
+        pins = dict(spec.load_pins())
+        for key, value in changes.items():
+            if value is None:
+                pins.pop(key, None)
+            else:
+                pins[key] = value
+        return pins
+
+    def refused(self, **changes) -> str:
+        with self.assertRaises(ValueError) as caught:
+            spec.compilers(self.pins(**changes))
+        return str(caught.exception)
+
+    def test_the_table_is_whole_and_the_default_comes_first(self):
+        pins = spec.load_pins()
+        table = spec.compilers()
+        self.assertEqual([c["version"] for c in table], pins["SOLC_VERSIONS"].split())
+        self.assertEqual(table[0]["version"], pins["SOLC_VERSION"])
+        for comp in table:
+            with self.subTest(version=comp["version"]):
+                self.assertRegex(comp["sha256"], r"^[0-9a-f]{64}$")
+                self.assertRegex(comp["commit"], r"^commit\.[0-9a-f]{8}$")
+
+    def test_no_listed_compiler_is_refused(self):
+        self.assertIn("SOLC_VERSIONS", self.refused(SOLC_VERSIONS=""))
+
+    def test_a_pre_release_name_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        said = self.refused(SOLC_VERSIONS=f"{first} 0.9.0-pre.1")
+        self.assertIn("0.9.0-pre.1", said)
+        self.assertIn("SOLC_VERSIONS", said)
+
+    def test_a_compiler_listed_without_a_whole_line_is_refused_naming_the_line(self):
+        var = "SOLC_" + spec.load_pins()["SOLC_VERSION"].replace(".", "_")
+        self.assertIn(f"{var}_COMMIT", self.refused(**{f"{var}_COMMIT": None}))
+        self.assertIn(f"{var}_SHA256", self.refused(**{f"{var}_SHA256": None}))
+        self.assertIn(f"{var}_SHA256", self.refused(**{f"{var}_SHA256": "f" * 63}))
+        self.assertIn(f"{var}_COMMIT", self.refused(**{f"{var}_COMMIT": "release.12345678"}))
+
+    def test_a_default_that_is_not_listed_first_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        said = self.refused(SOLC_VERSIONS=f"0.8.37 {first}", SOLC_0_8_37_COMMIT="commit.00000000",
+                            SOLC_0_8_37_SHA256="0" * 64)
+        self.assertIn("SOLC_VERSION is", said)
+        self.assertIn("lists 0.8.37 first", said)
+
+    def test_a_compiler_listed_twice_is_refused(self):
+        first = spec.load_pins()["SOLC_VERSION"]
+        self.assertIn("twice", self.refused(SOLC_VERSIONS=f"{first} {first}"))
+
+    def test_the_two_lines_the_table_replaced_stay_as_a_record(self):
+        """A pin is never deleted. SOLC_COMMIT and SOLC_SHA256 were the default's own lines
+        until the image build read the table (2026-12-15). They stay as comments, saying
+        what the table says, and no reader of the pin sees them."""
+        text = (spec.REPO_ROOT / "docker" / "pins.env").read_text()
+        default = spec.compilers()[0]
+        self.assertIn(f"#   SOLC_COMMIT={default['commit']}\n", text)
+        self.assertIn(f"#   SOLC_SHA256={default['sha256']}\n", text)
+        for retired in ("SOLC_COMMIT", "SOLC_SHA256"):
+            with self.subTest(line=retired):
+                self.assertNotIn(f"\n{retired}=", text)
+                self.assertNotIn(retired, spec.load_pins())
+
+    def test_spec_names_the_carried_compilers_in_the_pin_s_order(self):
+        named = spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["solc"]
+        self.assertEqual(named, [comp["version"] for comp in spec.compilers()])
 
 
 class InstalledGateVersion(unittest.TestCase):

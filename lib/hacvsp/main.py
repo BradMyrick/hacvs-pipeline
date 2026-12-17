@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -43,6 +44,20 @@ def die(msg: str, code: int = 1) -> None:
 
 # ---------------------------------------------------------------- commands --
 
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
+def scaffold_compiler() -> tuple[str, str]:
+    """(solc_version, the pragma range) a scaffold is written with, both from the pin: the
+    default compiler, and from the oldest compiler carried to below the next minor line of
+    the newest. The owner ruled on 2026-12-14 that docker/pins.env is the one place that
+    names them, so that adding a compiler there is all it takes for a new scaffold to admit it."""
+    carried = [c["version"] for c in spec.compilers()]
+    major, minor, _ = max(carried, key=_version_key).split(".")
+    return carried[0], f">={min(carried, key=_version_key)} <{major}.{int(minor) + 1}.0"
+
+
 def cmd_init(args) -> None:
     tpl = spec.REPO_ROOT / "templates" / "workstation"
     if not tpl.is_dir():
@@ -52,6 +67,15 @@ def cmd_init(args) -> None:
         die(f"destination already exists: {dest}")
     subprocess.run(["cp", "-r", str(tpl), str(dest)], check=True)
     subprocess.run(["git", "init", "-q", str(dest)], check=True)
+    # The compiler the scaffold builds with, and the compilers its sources admit, come
+    # from the pin, not from the template's text.
+    default, span = scaffold_compiler()
+    toml = dest / "foundry.toml"
+    toml.write_text(re.sub(r'(?m)^solc_version = "[^"]*"$', f'solc_version = "{default}"',
+                           toml.read_text()))
+    for path in sorted(dest.rglob("*.sol")):
+        path.write_text(re.sub(r"(?m)^pragma solidity [^;]*;", f"pragma solidity {span};",
+                               path.read_text()))
     print(f"==> pipeline-compliant Foundry scaffold created at {dest}")
     print("    next: add contracts under src/, wire test/* suites, commit,")
     print("    then audit via: hacvsp audit <repo> (or the /audit command)")
@@ -103,8 +127,13 @@ def _int_env(key: str) -> int:
 
 def _stage_params(n: int) -> dict:
     params: dict = {}
-    if n == 9 and os.environ.get("HACVSP_MUTATION_LIMIT"):
-        params["mutation_limit"] = _int_env("HACVSP_MUTATION_LIMIT")
+    if n == 9:
+        # A full run records its limit too: 0 is every mutant, the runner's own
+        # convention and what the gate's hand-written evidence holds. Until
+        # 2026-12-15 nothing was recorded when the shell set no cap, and the gate
+        # refused every full run with "params.mutation_limit is None, not a count".
+        params["mutation_limit"] = (_int_env("HACVSP_MUTATION_LIMIT")
+                                    if os.environ.get("HACVSP_MUTATION_LIMIT") else 0)
     if n == 10:
         for env_key, param_key in (("HACVSP_INV_RUNS", "inv_runs"), ("HACVSP_INV_DEPTH", "inv_depth")):
             if os.environ.get(env_key):
@@ -144,6 +173,11 @@ def cmd_stage(args) -> None:
         allow.append("no-doctor")
     if args.force:
         allow.append("force")
+
+    try:
+        spec.compilers()
+    except ValueError as exc:
+        die(f"docker/pins.env does not name the compilers the tools image carries whole: {exc}")
 
     meta = evidence.start(
         eng_dir, n,

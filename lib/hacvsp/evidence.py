@@ -140,6 +140,7 @@ def latest_run_id(eng_dir: Path, stage: int) -> str | None:
 def toolchain() -> dict:
     """What the pipeline is right now. A verdict is bound to this."""
     pins = spec.load_pins()
+    carried = spec.compilers(pins)
     return {
         "spec_version": spec.load_spec()["version"],
         "tools_image": pins.get("TOOLS_IMAGE", ""),
@@ -147,7 +148,8 @@ def toolchain() -> dict:
         "kontrol_image": pins.get("KONTROL_IMAGE", ""),
         "kontrol_image_digest": pins.get("KONTROL_IMAGE_DIGEST", "UNPINNED"),
         "foundry": pins.get("FOUNDRY_VERSION", ""),
-        "solc": pins.get("SOLC_VERSION", ""),
+        "solc": carried[0]["version"],
+        "solc_carried": [c["version"] for c in carried],
     }
 
 

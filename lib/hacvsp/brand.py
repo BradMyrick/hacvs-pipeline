@@ -5,14 +5,17 @@ untracked but not ignored, and prints every line that holds one. It exits 1
 when there is any. A client engagement directory is ignored by git, so it is
 never scanned.
 
-Four things are left out on purpose. AGENTS.md, this file and its test name
-the words because they are the rule, the check and the check's test. A
+Four things are left out on purpose. This file and its test name
+the words because they are the check and the check's test. A
 directory named `old` holds
 client-era fixtures, so the import of an old suppressions file has a test.
 `ca-certificates` is a package name in the two Dockerfiles. The name a client
 repository gives its own suppressions file is the client's: governance imports
 it once and Stage 3's runner reads it, and in those two files that name alone
 is not a hit.
+
+The rule book, AGENTS.md, is not scanned either: untracked and ignored since
+2026-12-15, on the owner's word, because nothing that builds or runs reads it.
 """
 from __future__ import annotations
 
@@ -44,7 +47,7 @@ RETIRED = [
     r"\bhac(?!vsp)[svp]{3}",
 ]
 PATTERN = re.compile("|".join(RETIRED), re.IGNORECASE)
-EXEMPT_FILES = ("AGENTS.md", "lib/hacvsp/brand.py", "tests/test_brand.py")
+EXEMPT_FILES = ("lib/hacvsp/brand.py", "tests/test_brand.py")
 EXEMPT_DIRS = ("old",)
 # ca-certificates: the "certif" of a package name, not a claim. The other line is
 # the tripwire that records the incident it was born from.
