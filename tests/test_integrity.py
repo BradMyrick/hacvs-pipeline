@@ -499,7 +499,10 @@ class DoctorContainersUid(unittest.TestCase):
             self.assertIn("This shell's umask is 0007", said[0])
 
     def test_the_hint_names_the_host_and_both_settings(self):
-        with mock.patch.object(docker, "_owner", return_value=OTHER):
+        """Docker is answered by the fake, as its neighbours answer it: until 2026-12-18
+        this one ran a real probe container, and errored on a machine without Docker."""
+        with mock.patch.object(docker.subprocess, "run", side_effect=FakeDocker()), \
+                mock.patch.object(docker, "_owner", return_value=OTHER):
             old = os.umask(0o022)
             self.addCleanup(os.umask, old)
             docker._identity.update(asked=False)
@@ -508,7 +511,8 @@ class DoctorContainersUid(unittest.TestCase):
                       f"uid {os.geteuid()}", said)
         self.assertIn("this shell's umask is 0022: start the CLI from a shell with `umask 0`", said)
         self.assertIn("once, before Stage 14: chmod a+rwX engagements/<slug> engagements/<slug>/artifacts", said)
-        with mock.patch.object(docker, "_owner", return_value=OTHER):
+        with mock.patch.object(docker.subprocess, "run", side_effect=FakeDocker()), \
+                mock.patch.object(docker, "_owner", return_value=OTHER):
             old = os.umask(0o000)
             self.addCleanup(os.umask, old)
             docker._identity.update(asked=False)

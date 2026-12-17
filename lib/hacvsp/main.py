@@ -324,7 +324,8 @@ def cmd_sign(args) -> None:
 
 
 def cmd_verify(args) -> None:
-    failures = spec.verify_concordance()
+    not_checked: list[str] = []
+    failures = spec.verify_concordance(not_checked)
     if failures:
         print("VERIFY: NO_GO: pipeline drifted from SPEC.json")
         for f in failures:
@@ -332,6 +333,8 @@ def cmd_verify(args) -> None:
         raise SystemExit(1)
     print(f"VERIFY: GO: implementation matches SPEC.json "
           f"({len(spec.stages())} stages, all gates/artifacts/pins concordant)")
+    for f in not_checked:
+        print(f"  not checked here: {f}")
 
 
 def cmd_brand(args) -> None:

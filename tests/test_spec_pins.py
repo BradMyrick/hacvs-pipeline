@@ -210,6 +210,9 @@ class InstalledGateVersion(unittest.TestCase):
     def said(self) -> str:
         return spec.load_spec()["toolchain_environment"]["pinned_tool_versions"]["aiwrangler_mcp"]["version"]
 
+    @unittest.skipUnless(spec.aiwrangler_installed_version(),
+                         "no `aiwrangler` on this machine: SPEC's version cannot be checked against "
+                         "an install here, and `make verify` says so instead of failing")
     def test_spec_names_the_installed_version(self):
         real = spec.shutil.which("aiwrangler")
         installed = spec.aiwrangler_installed_version()
@@ -217,6 +220,8 @@ class InstalledGateVersion(unittest.TestCase):
         self.assertEqual(self.said(), installed)
         self.assertEqual(self.failures(real), [])
 
+    @unittest.skipUnless(spec.aiwrangler_installed_version(),
+                         "no `aiwrangler` on this machine: nothing to count the installed version against")
     def test_spec_names_the_gates_version_once(self):
         """Stage 4's software entry used to repeat it, a second copy inside SPEC."""
         installed = spec.aiwrangler_installed_version()
@@ -228,11 +233,17 @@ class InstalledGateVersion(unittest.TestCase):
         self.assertEqual(found, [f"pinned_tool_versions.aiwrangler_mcp.version says {self.said()!r}, and "
                                  f"the installed @kodr/aiwrangler is '0.0.1'"])
 
-    def test_no_installed_gate_fails_verify(self):
-        found = self.failures(None)
-        self.assertEqual(found, [f"no installed @kodr/aiwrangler can be found (no `aiwrangler` on the PATH "
-                                 f"that leads to its package.json), so SPEC's aiwrangler_mcp {self.said()!r} "
-                                 f"cannot be checked"])
+    def test_no_installed_gate_is_said_and_is_not_a_failure(self):
+        """No install is not a wrong version, and no stage gate reads it. Until 2026-12-18
+        `make verify` failed on a machine without the gate."""
+        notes: list[str] = []
+        with mock.patch.object(spec.shutil, "which", return_value=None):
+            found = [f for f in spec.verify_concordance(notes) if "aiwrangler" in f.lower()]
+        self.assertEqual(found, [])
+        self.assertEqual(notes, [f"aiwrangler_mcp {self.said()!r}: no `aiwrangler` on the PATH that leads "
+                                 "to its package.json, so its version was not compared"])
+        with mock.patch.object(spec.shutil, "which", return_value=None):
+            self.assertEqual([f for f in spec.verify_concordance() if "aiwrangler" in f.lower()], [])
 
     def test_a_command_that_leads_to_no_manifest_of_the_package_is_not_an_installation(self):
         exe = Path(tempfile.mkdtemp()) / "aiwrangler"
