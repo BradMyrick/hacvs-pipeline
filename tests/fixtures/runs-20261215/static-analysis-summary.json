@@ -1,0 +1,210 @@
+{
+  "engines": {
+    "slither": {
+      "report_present": true,
+      "findings": 16
+    },
+    "solhint": {
+      "report_present": true,
+      "findings": 2
+    }
+  },
+  "totals": {
+    "total": 18,
+    "suppressed": 0,
+    "unsuppressed": {
+      "critical": 0,
+      "high": 3,
+      "medium": 1,
+      "low": 4,
+      "info": 10
+    },
+    "by_engine": {
+      "slither": 16,
+      "solhint": 2
+    }
+  },
+  "invalid_suppressions": [],
+  "unsuppressed_findings": [
+    {
+      "engine": "slither",
+      "check": "arbitrary-send-eth",
+      "severity": "high",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "20-22",
+      "function": "sends_eth",
+      "description": "LintProbe.sends_eth(address) (src/Probe.sol#20-22) sends eth to arbitrary user\n\tDangerous calls:\n\t- to.send(1000000000000000000) (src/Probe.sol#21)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "unchecked-send",
+      "severity": "medium",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "20-22",
+      "function": "sends_eth",
+      "description": "LintProbe.sends_eth(address) (src/Probe.sol#20-22) ignores return value by to.send(1000000000000000000) (src/Probe.sol#21)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "missing-zero-check",
+      "severity": "low",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "20-20",
+      "function": "sends_eth",
+      "description": "LintProbe.sends_eth(address).to (src/Probe.sol#20) lacks a zero-check on :\n\t\t- to.send(1000000000000000000) (src/Probe.sol#21)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "missing-zero-check",
+      "severity": "low",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "24-24",
+      "function": "relies_on_origin",
+      "description": "LintProbe.relies_on_origin(address).to (src/Probe.sol#24) lacks a zero-check on :\n\t\t- (ok,None) = to.call{value: address(this).balance}() (src/Probe.sol#26)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "reentrancy-benign",
+      "severity": "low",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "24-28",
+      "function": "relies_on_origin",
+      "description": "Reentrancy in LintProbe.relies_on_origin(address) (src/Probe.sol#24-28):\n\tExternal calls:\n\t- (ok,None) = to.call{value: address(this).balance}() (src/Probe.sol#26)\n\tState variables written after the call(s):\n\t- unused_state = 1 (src/Probe.s"
+    },
+    {
+      "engine": "slither",
+      "check": "reentrancy-events",
+      "severity": "low",
+      "confidence": "Medium",
+      "file": "src/Probe.sol",
+      "lines": "30-35",
+      "function": "withdraw",
+      "description": "Reentrancy in LintProbe.withdraw(uint256) (src/Probe.sol#30-35):\n\tExternal calls:\n\t- (ok,None) = msg.sender.call{value: amount}() (src/Probe.sol#32)\n\tEvent emitted after the call(s):\n\t- Withdrawn(msg.sender,amount) (src/Probe.sol#33)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "solc-version",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Counter.sol",
+      "lines": "2-2",
+      "function": "",
+      "description": "Version constraint >=0.8.28<0.9.0 is too complex.\nIt is used by:\n\t- >=0.8.28<0.9.0 (src/Counter.sol#2)\n\t- >=0.8.28<0.9.0 (src/Probe.sol#3)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "low-level-calls",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "30-35",
+      "function": "withdraw",
+      "description": "Low level call in LintProbe.withdraw(uint256) (src/Probe.sol#30-35):\n\t- (ok,None) = msg.sender.call{value: amount}() (src/Probe.sol#32)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "low-level-calls",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "24-28",
+      "function": "relies_on_origin",
+      "description": "Low level call in LintProbe.relies_on_origin(address) (src/Probe.sol#24-28):\n\t- (ok,None) = to.call{value: address(this).balance}() (src/Probe.sol#26)\n"
+    },
+    {
+      "engine": "slither",
+      "check": "naming-convention",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "9-9",
+      "function": "",
+      "description": "Variable LintProbe.unused_state (src/Probe.sol#9) is not in mixedCase\n"
+    },
+    {
+      "engine": "slither",
+      "check": "naming-convention",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "8-8",
+      "function": "",
+      "description": "Variable LintProbe.Owner (src/Probe.sol#8) is not in mixedCase\n"
+    },
+    {
+      "engine": "slither",
+      "check": "naming-convention",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "20-22",
+      "function": "sends_eth",
+      "description": "Function LintProbe.sends_eth(address) (src/Probe.sol#20-22) is not in mixedCase\n"
+    },
+    {
+      "engine": "slither",
+      "check": "naming-convention",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "14-18",
+      "function": "unchecked_math",
+      "description": "Function LintProbe.unchecked_math(uint256) (src/Probe.sol#14-18) is not in mixedCase\n"
+    },
+    {
+      "engine": "slither",
+      "check": "naming-convention",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "24-28",
+      "function": "relies_on_origin",
+      "description": "Function LintProbe.relies_on_origin(address) (src/Probe.sol#24-28) is not in mixedCase\n"
+    },
+    {
+      "engine": "slither",
+      "check": "constable-states",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Probe.sol",
+      "lines": "8-8",
+      "function": "",
+      "description": "LintProbe.Owner (src/Probe.sol#8) should be constant \n"
+    },
+    {
+      "engine": "slither",
+      "check": "immutable-states",
+      "severity": "info",
+      "confidence": "High",
+      "file": "src/Counter.sol",
+      "lines": "12-12",
+      "function": "",
+      "description": "Counter.owner (src/Counter.sol#12) should be immutable \n"
+    },
+    {
+      "engine": "solhint",
+      "check": "check-send-result",
+      "severity": "high",
+      "confidence": "",
+      "file": "src/Probe.sol",
+      "lines": "21-21",
+      "description": "Check result of \"send\" call"
+    },
+    {
+      "engine": "solhint",
+      "check": "avoid-tx-origin",
+      "severity": "high",
+      "confidence": "",
+      "file": "src/Probe.sol",
+      "lines": "25-25",
+      "description": "Avoid to use tx.origin"
+    }
+  ],
+  "suppressed_findings": [],
+  "suppression_canonical_digests": []
+}

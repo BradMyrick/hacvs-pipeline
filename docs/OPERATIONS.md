@@ -46,6 +46,8 @@ $EDITOR engagements/<slug>/engagement.json        # mirror applicability
 hacvsp corpus --engagement <slug>                 # the engagement's AiWrangler config and corpus
 hacvsp stage 1 --engagement <slug>                # ... through stage 7
 hacvsp status --engagement <slug>
+hacvsp findings --engagement <slug>         # the triage inbox, from the sealed runs
+hacvsp register --engagement <slug>         # every finding, with its status and commits
 # the auditor, when a suppression or an exception is in play (see "Signing"):
 hacvsp sign ratifications --engagement <slug> --wallet account --account <keystore-name>
 hacvsp stage 8 --engagement <slug>
@@ -80,6 +82,19 @@ Third-party egress is the client's to allow. `engagement.json` records it
 from there, so the two cannot drift without `hacvsp acks` saying so. With it off,
 AiWrangler's semantic battery does not run: a check is degraded for that one reason and
 reports deterministic findings only.
+
+### The findings and the register
+
+`hacvsp findings --engagement <slug>` is the triage inbox, and `hacvsp register` the whole
+register; both take `--json`. For each stage that reports findings (3, 4, 9, 11 and 12)
+they follow the ledger to the latest sealed run and read it through the seal with the
+readers the gates use, so the register and the verdicts read the same files the same way.
+A finding's id is stable across commits where the tools allow it. Its status is `open`
+until `governance/suppressions.json` or `governance/EXCEPTIONS.json` names it (`entered`;
+whether the auditor ratified that is `hacvsp pending`'s question), `fixed` when an earlier
+run held it and the latest does not, with the commits it was seen at and gone by, `stale`
+when the stage's latest verdict is for another commit than the pinned one, and `error`
+when the latest run cannot be read. Stage 7 seals no coverage summary, so it lists none.
 
 ### Where a stage runs
 

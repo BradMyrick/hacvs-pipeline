@@ -1,3 +1,4 @@
+import hashlib
 import json
 import pathlib
 import sys
@@ -21,17 +22,30 @@ def make_engagement(root: pathlib.Path, slug="t-eng"):
     (edir / "target").mkdir(parents=True)
     (edir / "engagement.json").write_text(json.dumps(
         {"name": slug, "target": {"repo": "x", "commit": "a" * 40, "subdir": None}}))
-    (edir / "GATE_LEDGER.json").write_text(json.dumps(
-        {"overall": {"pr_commit_tier": "GO", "release_gate_tier": "NO_GO"},
-         "verdicts": [{"stage": 1, "decision": "GO"}]}))
-    (edir / "artifacts" / "static-analysis-summary.json").write_text(json.dumps(
-        {"unsuppressed_findings": [
+    def verdict(stage, files, details=None):
+        """One sealed run of `files` and its verdict, as the CLI records them."""
+        run_id = f"20261218T000000Z-s{stage:02d}-abcdef"
+        run = edir / "artifacts" / "runs" / run_id
+        (run / "artifacts").mkdir(parents=True, exist_ok=True)
+        sealed = {}
+        for rel, content in files.items():
+            data = json.dumps(content).encode()
+            (run / rel).write_bytes(data)
+            sealed[rel] = {"sha256": hashlib.sha256(data).hexdigest(), "bytes": len(data)}
+        (run / "RUN.json").write_text(json.dumps({"stage": stage, "status": "completed", "artifacts": sealed}))
+        verdicts.append({"stage": stage, "decision": "NO_GO", "run_id": run_id, "details": details or {},
+                         "commit": "a" * 40})
+
+    verdicts = [{"stage": 1, "decision": "GO"}]
+    verdict(3, {"static-analysis-summary.json": {
+        "unsuppressed_findings": [
             {"engine": "slither", "check": "reentrancy-no-eth", "severity": "medium",
              "file": "src/V.sol", "lines": "10-20", "description": "x"}],
-         "suppression_canonical_digests": ["deadbeef" * 8]}))
-    (edir / "artifacts" / "mutation-report.json").write_text(json.dumps(
-        {"survivors": [{"id": "5", "op": "X", "file": "src/V.sol", "loc": "1:1",
-                        "from": "a", "to": "b", "contract_guess": "V"}]}))
+        "suppressed_findings": [], "suppression_canonical_digests": ["deadbeef" * 8]}})
+    verdict(9, {"mutation-report.json": {"survivors": [
+        {"id": "5", "op": "X", "file": "src/V.sol", "loc": "1:1", "from": "a", "to": "b"}]}})
+    (edir / "GATE_LEDGER.json").write_text(json.dumps(
+        {"overall": {"pr_commit_tier": "GO", "release_gate_tier": "NO_GO"}, "verdicts": verdicts}))
     return edir
 
 
@@ -47,14 +61,18 @@ class TestInsights(unittest.TestCase):
     def test_findings_includes_untriaged(self):
         items = insights.findings_data("t-eng", self.root)
         ids = [i["id"] for i in items]
-        self.assertIn("static-0", ids)
-        self.assertIn("mut-5", ids)
+        self.assertIn("slither:reentrancy-no-eth:src/V.sol:10-20", ids)
+        self.assertIn("mutant:5", ids)
 
-    def test_findings_excludes_triaged_survivors(self):
-        (self.edir / "target" / "MUTATION_EXCEPTIONS.md").write_text(
-            "| #5 | X | src/V.sol | equivalent |\n")
+    def test_findings_excludes_survivors_an_exception_names(self):
+        """Since 2026-12-18 triage is an entry in governance/EXCEPTIONS.json, as Stage 9's
+        gate reads it; the target's triage document is no longer what the gate reads."""
+        (self.edir / "governance").mkdir(exist_ok=True)
+        (self.edir / "governance" / "EXCEPTIONS.json").write_text(json.dumps([
+            {"tool": "forge-mutate", "finding_id": "5", "file": "src/V.sol", "kind": "mutation",
+             "function": "f", "commit": "a" * 40, "justification": "equivalent", "reviewer": "anvil0"}]))
         items = insights.findings_data("t-eng", self.root)
-        self.assertFalse(any(i["id"] == "mut-5" for i in items))
+        self.assertFalse(any(i["id"] == "mutant:5" for i in items))
 
     def test_pending_unratified_digests(self):
         p = insights.pending_data("t-eng", self.root)
