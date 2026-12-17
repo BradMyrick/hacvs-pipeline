@@ -231,12 +231,13 @@
           "Reentrancy guards and state updates must precede or immediately accompany event emission."
         ],
         "artifacts_output": [
-          "artifacts/EVENT_EMISSION_AUDIT.json"
+          "artifacts/EVENT_EMISSION_AUDIT.json",
+          "artifacts/TRIAGE_HANDOFF.json"
         ]
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed."
+        "criteria": "Zero missing events on state-modifying functions; all primary entity identifiers correctly indexed; TRIAGE_HANDOFF.json names exactly the audit's findings, by id, for the triage inbox."
       }
     },
     {

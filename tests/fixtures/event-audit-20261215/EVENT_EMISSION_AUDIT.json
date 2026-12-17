@@ -1,0 +1,106 @@
+{
+  "summary": {
+    "contracts": 31,
+    "functions_checked": 278,
+    "critical_writes": 2,
+    "missing_event_failures": 1,
+    "indexing_warnings": 0,
+    "suppressed": 0
+  },
+  "missing_events": [
+    {
+      "contract": "Counter",
+      "source": "src/Counter.sol",
+      "function": "constructor",
+      "writes": [
+        "owner"
+      ],
+      "categories": [
+        "ownership"
+      ]
+    }
+  ],
+  "indexing_warnings": [],
+  "mutation_graph": {
+    "src/Counter.sol::Counter": {
+      "": {
+        "writes": [
+          "owner"
+        ],
+        "critical_writes": [
+          "owner"
+        ],
+        "emits": []
+      },
+      "setNumber": {
+        "writes": [
+          "number"
+        ],
+        "critical_writes": [],
+        "emits": [
+          "NumberSet"
+        ]
+      },
+      "increment": {
+        "writes": [
+          "number"
+        ],
+        "critical_writes": [],
+        "emits": [
+          "NumberSet"
+        ]
+      }
+    },
+    "src/Probe.sol::LintProbe": {
+      "relies_on_origin": {
+        "writes": [
+          "unused_state"
+        ],
+        "critical_writes": [],
+        "emits": []
+      },
+      "withdraw": {
+        "writes": [
+          "balanceOf"
+        ],
+        "critical_writes": [
+          "balanceOf"
+        ],
+        "emits": [
+          "Withdrawn"
+        ]
+      }
+    },
+    "test/invariant/Handler.sol::Handler": {
+      "": {
+        "writes": [
+          "REENTRANT",
+          "TARGET"
+        ],
+        "critical_writes": [],
+        "emits": []
+      }
+    },
+    "test/invariant/ReentrancyReceiver.sol::ReentrancyReceiver": {
+      "arm": {
+        "writes": [
+          "mode",
+          "reenterSelector",
+          "target"
+        ],
+        "critical_writes": [],
+        "emits": []
+      }
+    },
+    "test/unit/Counter.t.sol::CounterTest": {
+      "setUp": {
+        "writes": [
+          "c"
+        ],
+        "critical_writes": [],
+        "emits": []
+      }
+    }
+  },
+  "suppressed": []
+}

@@ -560,6 +560,7 @@ def import_legacy(eng_dir: Path, stage: int) -> dict:
     a gate grades it DRY_RUN at best and never GO."""
     import shutil
     from . import engagement as eng_mod
+    from . import handoff as handoff_mod
 
     eng_dir = Path(eng_dir)
     art_root = eng_dir / ARTIFACTS_REL
@@ -593,6 +594,10 @@ def import_legacy(eng_dir: Path, stage: int) -> dict:
             shutil.copytree(item, dst)
         elif item.is_file():
             shutil.copy2(item, dst)
+    if stage == 4 and (d / handoff_mod.AUDIT).is_file() and not (d / handoff_mod.FILE).is_file():
+        # The same record a run writes, so an imported audit is judged as a run's is. One
+        # that gives no record is left as it is, and the gate refuses it by name.
+        handoff_mod.write_if_possible(d / handoff_mod.AUDIT, d / handoff_mod.FILE, eng_dir.name)
     sealed = seal(d)
     # No tool ran, so there is no work copy. The record says so by its method.
     record_work(eng_dir, meta["run_id"], {

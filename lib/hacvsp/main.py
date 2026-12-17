@@ -389,7 +389,10 @@ def cmd_fleet(args) -> None:
 
 def cmd_findings(args) -> None:
     from . import insights
-    items = insights.findings_data(args.engagement)
+    try:
+        items = insights.findings_data(args.engagement)
+    except evidence.EvidenceError as exc:
+        die(str(exc))
     if args.json:
         print(json.dumps(items, indent=2)); return
     for f in items:

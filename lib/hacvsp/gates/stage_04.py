@@ -3,14 +3,21 @@
 The finding lists are the truth; the summary counts must agree with them. The
 runner hands over the audit unfiltered, and this gate honors a suppression only
 when the auditor ratified it and it names the file and the function.
+
+The run also carries TRIAGE_HANDOFF.json, the record of what the audit handed to triage
+(the plan's section 5.11). It is required, and it is held to the audit: lib/hacvsp/handoff.py
+writes it and derives it again here, so an id means one thing in the record, in this gate
+and in the inbox.
 """
 from __future__ import annotations
 
 from .. import evidence as ev
 from .. import governance
+from .. import handoff as handoff_mod
 from ..gatecore import Collector
 
 RAW = "EVENT_EMISSION_AUDIT.json"
+HANDOFF = handoff_mod.FILE
 
 
 def evaluate(c: Collector, run: ev.Run) -> None:
@@ -63,6 +70,29 @@ def evaluate(c: Collector, run: ev.Run) -> None:
                                            "mutate critical state without emitting"))
     c.check("events.indexed", lambda: _none(uncovered(warnings, "unindexed-event"),
                                             "emit an event without an indexed identity topic"))
+    _handoff(c, audit, run.eng.name)
+
+
+def _handoff(c: Collector, audit: dict, engagement: str) -> None:
+    """The record of what the audit handed to triage: required, the audit's own, and
+    naming this engagement's inbox."""
+    record = c.json(HANDOFF)
+    if record is None or not c.is_dict("handoff.shape", record):
+        return
+    try:
+        expected = handoff_mod.from_audit(audit, record.get("engagement"))
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:
+        c.add("handoff.derived", False, f"the audit's findings cannot be given ids: {exc!r}")
+        return
+    c.add("handoff.counts", record.get("counts") == expected["counts"],
+          f"the handoff counts {record.get('counts')} and the audit's lists {expected['counts']}")
+    c.add("handoff.findings", record.get("findings") == expected["findings"],
+          f"the handoff names {len(record.get('findings') or [])} finding(s) and the audit "
+          f"{len(expected['findings'])}: " + "; ".join(f["id"] for f in expected["findings"][:4]))
+    c.add("handoff.engagement", record.get("engagement") == engagement,
+          f"the handoff names engagement {record.get('engagement')!r} and this is {engagement!r}")
+    c.add("handoff.inbox", record.get("inbox") == expected["inbox"],
+          f"the handoff names the inbox {record.get('inbox')!r}, not {expected['inbox']!r}")
 
 
 def _contracts(value):

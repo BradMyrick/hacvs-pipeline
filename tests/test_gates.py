@@ -358,8 +358,14 @@ FIXTURES = {
                             "missing_event_failures": 0, "indexing_warnings": 0, "suppressed": 0},
                 "missing_events": [], "indexing_warnings": [],
                 "mutation_graph": {"src/Vault.sol::Vault": {}}, "suppressed": []},
+            # What the runner writes beside the audit (lib/hacvsp/handoff.py), for an audit
+            # with no finding.
+            "TRIAGE_HANDOFF.json": {
+                "stage": 4, "tool": "event-audit", "audit": "EVENT_EMISSION_AUDIT.json",
+                "engagement": "demo", "counts": {"missing_events": 0, "indexing_warnings": 0},
+                "findings": [], "inbox": "hacvsp findings --engagement demo"},
         },
-        "parsed": ["EVENT_EMISSION_AUDIT.json"],
+        "parsed": ["EVENT_EMISSION_AUDIT.json", "TRIAGE_HANDOFF.json"],
     },
     5: {
         "run": {
