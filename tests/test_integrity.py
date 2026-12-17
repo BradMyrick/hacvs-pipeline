@@ -56,6 +56,20 @@ class Integrity(unittest.TestCase):
         v = self.verdict(after_seal=tamper)
         self.assertIn("run.seal", failed_ids(v))
 
+    def test_file_added_to_the_run_after_seal_is_no_go(self):
+        """A run's artifacts are the set the runner sealed. Until 2026-12-18 one more on
+        disk was never noticed: only the sealed names were looked at."""
+        def add(d):
+            (d / "extra.json").write_text("{}")
+            (d / "late").mkdir()
+            (d / "late" / "out.txt").write_text("written after the seal\n")
+        v = self.verdict(after_seal=add)
+        self.assertEqual(v.decision(), "NO_GO")
+        self.assertIn("run.seal", failed_ids(v))
+        detail = next(c.detail for c in v.checks if c.id == "run.seal")
+        self.assertIn("extra.json: added after seal", detail)
+        self.assertIn("late/out.txt: added after seal", detail)
+
     def test_unsealed_file_cannot_be_read(self):
         def add(d):
             (d / "extra.json").write_text("{}")

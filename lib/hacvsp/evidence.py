@@ -421,14 +421,23 @@ class Run:
         return arts
 
     def verify_seal(self) -> list[str]:
-        """Files that no longer match the seal, and sealed files that are gone."""
+        """Files that no longer match the seal, sealed files that are gone, and files
+        added to the run directory after the seal. A run's artifacts are the set the
+        runner sealed: one more on disk is not the run that was sealed, whoever put it
+        there. No gate reads such a file (every read goes through the seal), so until
+        2026-12-18 nothing said it was there."""
         bad = []
-        for rel, want in self.sealed().items():
+        sealed = self.sealed()
+        for rel, want in sealed.items():
             p = self.dir / rel
             if not p.is_file():
                 bad.append(f"{rel}: missing")
             elif p.stat().st_size != want.get("bytes") or sha256_file(p) != want.get("sha256"):
                 bad.append(f"{rel}: changed after seal")
+        for p in sorted(self.dir.rglob("*")):
+            rel = p.relative_to(self.dir).as_posix()
+            if p.is_file() and p != self.dir / META and rel not in sealed:
+                bad.append(f"{rel}: added after seal")
         return bad
 
     def names(self, prefix: str = "") -> list[str]:

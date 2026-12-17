@@ -145,11 +145,29 @@ def _array_length(layout: dict, row: dict) -> int | None:
     return int(m.group(1)) if m else None
 
 
+def namespaces_in(text: str) -> set:
+    """Every ERC-7201 namespace string a source text names."""
+    found = set()
+    for m in re.finditer(r"([\w.\-]+\.erc7201[\w.\-]*)", text):
+        found.add(m.group(1))
+    return found
+
+
+def namespace_issues(base: set, cur: set) -> list[dict]:
+    """ERC-7201 namespaces must be identical strings across versions. With no namespace
+    at the baseline there is nothing to keep, so a difference says nothing."""
+    if not base or base == cur:
+        return []
+    issues = []
+    for ns in sorted(cur - base):
+        issues.append({"issue": f"new ERC-7201 namespace introduced: {ns}"})
+    for ns in sorted(base - cur):
+        issues.append({"issue": f"ERC-7201 namespace removed: {ns}"})
+    return issues
+
+
 def namespace_check(base_src: Path | None, cur_src: Path | None) -> list[dict]:
     """ERC-7201 namespaces must be identical strings across versions."""
-    import re
-    issues = []
-    pat = re.compile(r"keccak256\(abi\.encode\([^)]*\)\)[^;]*?/\x20*([a-z0-9_.\-]+\.erc7201[a-z0-9_.\-]*)\x20*/", re.I)
     def extract(p):
         if not p or not p.exists():
             return set()
@@ -159,16 +177,9 @@ def namespace_check(base_src: Path | None, cur_src: Path | None) -> list[dict]:
                 text = f.read_text()
             except Exception:
                 continue
-            for m in re.finditer(r"([\w.\-]+\.erc7201[\w.\-]*)", text):
-                found.add(m.group(1))
+            found |= namespaces_in(text)
         return found
-    b, c = extract(base_src), extract(cur_src)
-    if b and b != c:
-        for ns in sorted(c - b):
-            issues.append({"issue": f"new ERC-7201 namespace introduced: {ns}"})
-        for ns in sorted(b - c):
-            issues.append({"issue": f"ERC-7201 namespace removed: {ns}"})
-    return issues
+    return namespace_issues(extract(base_src), extract(cur_src))
 
 
 def main(argv=None) -> int:
