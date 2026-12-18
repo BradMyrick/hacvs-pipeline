@@ -13,7 +13,7 @@ from hacvsp import brand, main as cli
 
 PHRASES = ["proven safe", "certified", "High-Assurance", "security pipeline",
            "Principal Security Engineer", "SECURITY_ASSURANCE.md", ".security-suppressions.json",
-           "security review", "audited", "guaranteed"]
+           "security review", "audited", "guaranteed", "\u2014"]
 
 
 class Retired(unittest.TestCase):
@@ -25,13 +25,14 @@ class Retired(unittest.TestCase):
     def test_the_vocabulary_of_the_rule_book_is_all_covered(self):
         """Every phrase AGENTS.md tells the agent never to write is one the check finds."""
         for never in ("security review", "audited", "fully audited", "audit-certified",
-                      "certified safe", "proven safe", "certify", "certified", "guaranteed"):
+                      "certified safe", "proven safe", "certify", "certified", "guaranteed",
+                      "\u2014"):
             with self.subTest(phrase=never):
                 self.assertEqual(len(brand.line_hits("docs/x.md", f"we {never} it\n")), 1)
 
     def test_a_line_without_one_is_left_alone(self):
         for clean in ("The audit ran 14 stages.\n", "The auditor signs.\n",
-                      "The reviewer ratified it.\n"):
+                      "The reviewer ratified it.\n", "Stages 13-14 ran.\n", "Stages 13\u201314 ran.\n"):
             with self.subTest(line=clean.strip()):
                 self.assertEqual(brand.line_hits("docs/x.md", clean), [])
 

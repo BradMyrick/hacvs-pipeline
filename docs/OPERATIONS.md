@@ -46,6 +46,8 @@ $EDITOR engagements/<slug>/engagement.json        # mirror applicability
 hacvsp corpus --engagement <slug>                 # the engagement's AiWrangler config and corpus
 hacvsp stage 1 --engagement <slug>                # ... through stage 7
 hacvsp status --engagement <slug>
+hacvsp findings --engagement <slug>         # the triage inbox, from the sealed runs
+hacvsp register --engagement <slug>         # every finding, with its status and commits
 # the auditor, when a suppression or an exception is in play (see "Signing"):
 hacvsp sign ratifications --engagement <slug> --wallet account --account <keystore-name>
 hacvsp stage 8 --engagement <slug>
@@ -80,6 +82,19 @@ Third-party egress is the client's to allow. `engagement.json` records it
 from there, so the two cannot drift without `hacvsp acks` saying so. With it off,
 AiWrangler's semantic battery does not run: a check is degraded for that one reason and
 reports deterministic findings only.
+
+### The findings and the register
+
+`hacvsp findings --engagement <slug>` is the triage inbox, and `hacvsp register` the whole
+register; both take `--json`. For each stage that reports findings (3, 4, 9, 11 and 12)
+they follow the ledger to the latest sealed run and read it through the seal with the
+readers the gates use, so the register and the verdicts read the same files the same way.
+A finding's id is stable across commits where the tools allow it. Its status is `open`
+until `governance/suppressions.json` or `governance/EXCEPTIONS.json` names it (`entered`;
+whether the auditor ratified that is `hacvsp pending`'s question), `fixed` when an earlier
+run held it and the latest does not, with the commits it was seen at and gone by, `stale`
+when the stage's latest verdict is for another commit than the pinned one, and `error`
+when the latest run cannot be read. Stage 7 seals no coverage summary, so it lists none.
 
 ### Where a stage runs
 
@@ -173,9 +188,12 @@ Requirements on the server: docker, git, python3. Nothing else.
 
 The engagement directory minus `target/`, `repo/`, `work/` and `.env` is the public audit repo:
 `AUDIT_REPORT.md`, `artifacts/`, `signatures/`, `review/`, ledger,
-logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json`; the auditor
+logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json` and appends the report's
+provenance statement to `artifacts/provenance.intoto.jsonl`; the auditor
 signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
 `signatures/bundle-attestation.eip712.json` and `signatures/bundle-attestation.sig`.
+The gate holds that statement to the report, to the pinned commit and to the ledger, so
+after any stage runs again, run Stage 14 again and sign again before `hacvsp gate 14`.
 
 ## 7. Maintenance
 
@@ -194,7 +212,7 @@ signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
   carry another compiler, add its version to `SOLC_VERSIONS` there, with a
   `SOLC_<version>_COMMIT` line and a `SOLC_<version>_SHA256` line, and its
   version to `pinned_tool_versions.solc` in SPEC.json, in the same order. The
-  build proves every tool against each carried compiler and stops if one cannot
+  build checks every tool against each carried compiler and stops if one cannot
   follow it (`docker/compiler-check/README.md`).
 - z3 and Node are artifacts with hashes in `docker/pins.env`, as solc is. z3
   5.5.0 goes in as the wheel of its release: its Linux binary needs glibc 2.43

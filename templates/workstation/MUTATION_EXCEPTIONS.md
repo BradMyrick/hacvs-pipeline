@@ -1,6 +1,6 @@
 # Mutation Exceptions (MUTATION_EXCEPTIONS.md)
 
-> Spec Stage 9: every surviving mutant must be triaged — either killed by a new
+> Spec Stage 9: every surviving mutant must be triaged: either killed by a new
 > test assertion or documented as equivalent here. Entries re-ratified at Stage 13.
 
 ## Equivalent mutants

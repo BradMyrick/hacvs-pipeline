@@ -1,8 +1,11 @@
+import hashlib
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "lib"))
@@ -57,7 +60,62 @@ class TestAttest(unittest.TestCase):
             self.assertEqual(manifest["missing"], [])
             prov = (eng / "artifacts" / "provenance.intoto.jsonl").read_text().strip()
             self.assertIn("in-toto.io/Statement", prov)
+            self.assertEqual(len(prov.splitlines()), 1)
+            # The statement's subject is the report it is about, and its source is the
+            # pinned commit. Until 2026-12-18 the subject was a hash of the engagement's
+            # name and the commit, which named no file.
+            statement = json.loads(prov)
+            report_bytes = (eng / report_file).read_bytes()
+            self.assertEqual(statement["subject"],
+                             [{"name": "demo", "digest": {"sha256": hashlib.sha256(report_bytes).hexdigest()}}])
+            predicate = statement["predicate"]
+            self.assertEqual(predicate["materials"],
+                             [{"uri": "https://example.invalid/repo", "digest": {"sha1": "a" * 40}}])
+            self.assertEqual(predicate["invocation"]["parameters"], {"commit": "a" * 40, "engagement": "demo"})
+            self.assertNotIn("buildInvocationId", predicate["metadata"])  # not launched by hacvsp stage
             self.assertEqual(attest.verify(eng), 1)  # signature absent
+
+    def test_the_statement_follows_the_format_it_names_and_lists_the_stage_runs(self):
+        """SLSA provenance v0.2 (https://slsa.dev/spec/v0.2/provenance) has these fields
+        and no others. The report was built from the ledger's latest verdicts for stages
+        1 to 13; the verdict on Stage 14, the report's own stage, is left out."""
+        with tempfile.TemporaryDirectory() as td:
+            eng = make_engagement(Path(td))
+            led = json.loads((eng / "GATE_LEDGER.json").read_text())
+            led["verdicts"] = [
+                {"stage": 3, "decision": "GO", "run_id": "r3", "commit": "a" * 40},
+                {"stage": 9, "decision": "NO_GO", "run_id": "r9-first", "commit": "a" * 40},
+                {"stage": 9, "decision": "GO", "run_id": "r9", "commit": "a" * 40},  # supersedes r9-first
+                {"stage": 14, "decision": "NO_GO", "run_id": "r14", "commit": "a" * 40},
+            ]
+            (eng / "GATE_LEDGER.json").write_text(json.dumps(led))
+            with mock.patch.dict(os.environ, {"HACVSP_RUN_ID": "20261218T000000Z-s14-abcdef"}):
+                self.assertEqual(attest.assemble(eng), 0)
+                self.assertEqual(attest.assemble(eng), 0)  # a second assembly appends; nothing is rewritten
+            lines = (eng / signing.PROVENANCE).read_text().splitlines()
+            self.assertEqual(len(lines), 2)
+            statement = json.loads(lines[-1])
+            self.assertEqual(statement["_type"], "https://in-toto.io/Statement/v0.1")
+            self.assertEqual(statement["predicateType"], "https://slsa.dev/provenance/v0.2")
+            self.assertEqual(sorted(statement), ["_type", "predicate", "predicateType", "subject"])
+            predicate = statement["predicate"]
+            self.assertEqual(sorted(predicate), ["buildConfig", "buildType", "builder", "invocation",
+                                                 "materials", "metadata"])
+            self.assertEqual(predicate["builder"], {"id": "https://kodr.pro/hacvsp@v0.2.0"})
+            self.assertEqual(predicate["buildType"], "https://kodr.pro/hacvsp/build-types/audit-report")
+            self.assertEqual(sorted(predicate["invocation"]), ["configSource", "parameters"])
+            self.assertEqual(sorted(predicate["invocation"]["configSource"]), ["entryPoint", "uri"])
+            self.assertEqual(sorted(predicate["materials"][0]), ["digest", "uri"])
+            metadata = predicate["metadata"]
+            self.assertEqual(sorted(metadata), ["buildFinishedOn", "buildInvocationId", "buildStartedOn",
+                                                "completeness", "reproducible"])
+            self.assertEqual(metadata["buildInvocationId"], "20261218T000000Z-s14-abcdef")
+            self.assertEqual(metadata["completeness"], {"parameters": False, "environment": False, "materials": False})
+            self.assertIs(metadata["reproducible"], False)
+            self.assertLessEqual(metadata["buildStartedOn"], metadata["buildFinishedOn"])
+            self.assertEqual(predicate["buildConfig"]["stages"], [
+                {"stage": 3, "run_id": "r3", "decision": "GO", "commit": "a" * 40},
+                {"stage": 9, "run_id": "r9", "decision": "GO", "commit": "a" * 40}])
 
     def test_no_client_specific_strings_in_drafts(self):
         draft_src = (ROOT / "lib" / "hacvsp" / "ui" / "drafts.py").read_text()

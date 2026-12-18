@@ -4,7 +4,7 @@
 **Spec criteria:** _Zero unauthorized callers can execute privileged state-modifying functions; 100% concordance between declared matrix and executable tests._
 
 ## Objective
-Generate and enforce an exhaustive Access Control Matrix mapping roles to external/public state transitions.
+Generate an Access Control Matrix from the build's ASTs, listing every public and external function with the roles allowed to call it, and run the repository's access-control assertion suite.
 
 ## What the runner does
 1. **Extract** (`tools/access-matrix`) every public/external function from the canonical ASTs with modifiers, require-based auth sniffs, pausable detection, and role classification → `artifacts/ACCESS_CONTROL_MATRIX.{json,md}` (spec schema: contract, function_signature, allowed_roles, is_pausable, timelock_delay_seconds).

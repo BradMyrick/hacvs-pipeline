@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import support
-from hacvsp import engagement as eng_mod, handoff, insights, main
+from hacvsp import engagement as eng_mod, findings, handoff, insights, main
 from hacvsp import ledger as ledger_mod
 from hacvsp.evidence import EvidenceError
 from support import evaluate
@@ -212,11 +212,13 @@ class TheHandoff(support.FixtureCase):
         self.assertEqual([c.id for c in verdict.checks if not c.ok and c.id.startswith("handoff.")], [])
 
     def test_the_inbox_lists_what_the_latest_run_handed_over(self):
+        keys = ("id", "kind", "severity", "title", "where", "detail", "suppress_fields")
         audit = real_audit()
         eng, run_id = self.build(STAGE, with_handoff(audit))
         verdict = evaluate(eng, STAGE, run_id)
         ledger_mod.append(eng.dir, ledger_mod.build_record(eng.dir, STAGE, verdict.to_dict()))
-        self.assertEqual(insights.findings_data("demo", repo_root=eng.dir.parents[1]), [{
+        shown = [{k: i[k] for k in keys} for i in insights.findings_data("demo", repo_root=eng.dir.parents[1])]
+        self.assertEqual(shown, [{
             "id": "missing-event:src/Counter.sol::constructor", "kind": "event", "severity": "high",
             "title": "state changed without an event", "where": "src/Counter.sol:constructor",
             "detail": "Counter",
@@ -268,9 +270,10 @@ class TheHandoff(support.FixtureCase):
             return run_id
         return record
 
-    def test_a_latest_run_without_a_usable_record_is_an_error_naming_the_run(self):
-        """A run recorded before the record existed, or one whose record cannot be read:
-        the inbox cannot say what Stage 4 handed over, so it is an error, not an empty list."""
+    def test_a_latest_run_without_a_usable_record_is_one_error_row_naming_the_run(self):
+        """A run recorded before the record existed, or one whose record cannot be read: the
+        register says so, in a row for Stage 4 that the inbox lists. It is not an empty
+        list, and it is not the end of the inbox: every other stage is listed as it is."""
         clean = FIXTURES[STAGE]["run"][RAW]
         eng, _ = self.build(STAGE, {RAW: clean})
         record = self.recorder(eng)
@@ -278,47 +281,42 @@ class TheHandoff(support.FixtureCase):
         def inbox():
             return insights.findings_data("demo", repo_root=eng.dir.parents[1])
 
-        older = record({RAW: clean})  # no record, as before this commit
-        with self.assertRaises(EvidenceError) as caught:
-            inbox()
-        self.assertEqual(str(caught.exception),
-                         f"TRIAGE_HANDOFF.json: the latest Stage 4 run ({older}) sealed none: run Stage 4 again")
+        older = record({RAW: clean})  # no record, as before the record existed
+        self.assertEqual([(r["id"], r["status"], r["run_id"]) for r in inbox()],
+                         [("stage-4:evidence", "error", older)])
+        self.assertIn("sealed none", inbox()[0]["detail"])
+        self.assertIn("run Stage 4 again", inbox()[0]["detail"])
         for broken in ("{not json", {"findings": [{"id": "x"}]}, {"findings": "none"}, [1]):
             with self.subTest(broken=broken):
                 last = record({RAW: clean, HANDOFF: broken})
-                with self.assertRaises(EvidenceError) as caught:
-                    inbox()
-                self.assertIn(f"TRIAGE_HANDOFF.json of the latest Stage 4 run ({last}) cannot be read",
-                              str(caught.exception))
+                self.assertEqual([(r["id"], r["status"], r["run_id"]) for r in inbox()],
+                                 [("stage-4:evidence", "error", last)])
         record(with_handoff(real_audit()))
-        self.assertEqual([i["id"] for i in inbox()], ["missing-event:src/Counter.sol::constructor"])
+        # Each run that could not be read is named once, in a row that needs no hand.
+        history, = [r for r in findings.register(eng.dir) if r["id"] == "stage-4:history"]
+        self.assertEqual(history["status"], "incomplete")
+        self.assertEqual(len(history["where"].split(", ")), 5)  # the first run and the four broken ones
+        self.assertTrue(history["where"].startswith(older))
+        shown = [i["id"] for i in inbox()]
+        self.assertEqual(shown[-1], "missing-event:src/Counter.sol::constructor")
+        self.assertEqual([i["id"] for i in insights.findings_data("demo", repo_root=eng.dir.parents[1])], shown)
 
-    def test_the_command_names_a_broken_record_and_stops(self):
+    def test_the_command_lists_an_unusable_record_as_its_own_row(self):
         clean = FIXTURES[STAGE]["run"][RAW]
-        eng, run_id = self.build(STAGE, {RAW: clean, HANDOFF: "{not json"})
-        ledger_mod.append(eng.dir, ledger_mod.build_record(
-            eng.dir, STAGE, evaluate(eng, STAGE, run_id).to_dict()))
-        said, errors = io.StringIO(), io.StringIO()
-        with mock.patch.object(eng_mod, "ENGAGEMENTS", eng.dir.parents[1] / "engagements"), \
-                mock.patch.object(insights.spec, "REPO_ROOT", eng.dir.parents[1]), \
-                contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
-            with self.assertRaises(SystemExit) as stopped:
-                main.main(["findings", "--engagement", "demo"])
-        self.assertEqual(stopped.exception.code, 1)
-        self.assertEqual(said.getvalue(), "")
-        self.assertTrue(errors.getvalue().startswith(
-            f"!! TRIAGE_HANDOFF.json of the latest Stage 4 run ({run_id}) cannot be read"),
-            errors.getvalue())
-        # And for a run recorded before the record existed, the same stop, in so many words.
-        eng, run_id = self.build(STAGE, {RAW: clean})
-        ledger_mod.append(eng.dir, ledger_mod.build_record(
-            eng.dir, STAGE, evaluate(eng, STAGE, run_id).to_dict()))
-        errors = io.StringIO()
-        with mock.patch.object(eng_mod, "ENGAGEMENTS", eng.dir.parents[1] / "engagements"), \
-                mock.patch.object(insights.spec, "REPO_ROOT", eng.dir.parents[1]), \
-                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(errors):
-            with self.assertRaises(SystemExit):
-                main.main(["findings", "--engagement", "demo"])
-        self.assertEqual(errors.getvalue(),
-                         f"!! TRIAGE_HANDOFF.json: the latest Stage 4 run ({run_id}) sealed none: "
-                         "run Stage 4 again\n")
+        for files, said_so in (({RAW: clean, HANDOFF: "{not json"}, "unparseable"),
+                               ({RAW: clean}, "sealed none")):
+            with self.subTest(said_so):
+                eng, run_id = self.build(STAGE, files)
+                ledger_mod.append(eng.dir, ledger_mod.build_record(
+                    eng.dir, STAGE, evaluate(eng, STAGE, run_id).to_dict()))
+                said, errors = io.StringIO(), io.StringIO()
+                with mock.patch.object(eng_mod, "ENGAGEMENTS", eng.dir.parents[1] / "engagements"), \
+                        mock.patch.object(insights.spec, "REPO_ROOT", eng.dir.parents[1]), \
+                        contextlib.redirect_stdout(said), contextlib.redirect_stderr(errors):
+                    main.main(["findings", "--engagement", "demo"])
+                self.assertEqual(errors.getvalue(), "")
+                self.assertEqual(len(said.getvalue().splitlines()), 1)
+                self.assertIn("[error  ] stage 4  high     stage-4:evidence", said.getvalue())
+                self.assertIn(f"the latest run's evidence cannot be read {run_id}", said.getvalue())
+                self.assertIn(said_so, said.getvalue())
+

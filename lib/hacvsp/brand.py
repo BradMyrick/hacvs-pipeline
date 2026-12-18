@@ -14,6 +14,10 @@ repository gives its own suppressions file is the client's: governance imports
 it once and Stage 3's runner reads it, and in those two files that name alone
 is not a hit.
 
+The em dash is retired with them. The rule book: no em dashes in anything
+rendered for a client, and none in files added or edited. The sweep of 2026-12-17
+removed the last 29 lines; the check keeps them out.
+
 The rule book, AGENTS.md, is not scanned either: untracked and ignored since
 2026-12-15, on the owner's word, because nothing that builds or runs reads it.
 """
@@ -26,8 +30,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # Retired names, titles and assurance words, as AGENTS.md's vocabulary lists them,
-# and the project's name misspelled: hac followed by three of the letters s, v and p
-# in any order but the right one. Two forms have been written. Hacsvp, in the four
+# the em dash (the rule book: none in anything rendered for a client, and none in
+# files added or edited), and the project's name misspelled: hac followed by three of
+# the letters s, v and p in any order but the right one. Two forms have been written. Hacsvp, in the four
 # EIP-712 type names from commit 59bfa55, reaching fourteen files before the owner
 # had it corrected (2026-12-14). Hacssp, twice in the docstrings of governance.py,
 # found and corrected 2026-12-15. The same slips made a stray package directory once
@@ -45,6 +50,7 @@ RETIRED = [
     r"audited",
     r"guaranteed",
     r"\bhac(?!vsp)[svp]{3}",
+    "\u2014",
 ]
 PATTERN = re.compile("|".join(RETIRED), re.IGNORECASE)
 EXEMPT_FILES = ("lib/hacvsp/brand.py", "tests/test_brand.py")

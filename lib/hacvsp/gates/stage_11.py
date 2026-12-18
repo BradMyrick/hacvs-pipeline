@@ -41,8 +41,7 @@ and only when that is ratified.
 Not checked here, because no artifact can show it: how far a Mythril analysis went,
 and whether a proof's symbolic inputs are the ones its property is about.
 
-Artifacts the runner must seal for this gate (names are this gate's contract). The
-runner on this branch does not do any of this yet:
+Artifacts the runner seals for this gate (names are this gate's contract):
   out/build-info/*.json          forge build --build-info --force: the build all of this is about
   forge-build-command.json       the forge build the runner ran, with forge's dynamic test
                                  linking off (build.forge_command reads it)

@@ -4,7 +4,7 @@ pragma solidity >=0.8.38 <0.10.0;
 import {Test} from "forge-std/Test.sol";
 import {console2} from "forge-std/console2.sol";
 
-/// @title Actors — spec Stage 10 handler architecture: ghost accounts
+/// @title Actors: spec Stage 10 handler architecture: ghost accounts
 ///        separating admin vs non-privileged users.
 contract Actors {
     address public immutable ADMIN = makeAddr("hacvsp:admin");

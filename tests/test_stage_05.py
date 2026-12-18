@@ -2,10 +2,13 @@
 (a doubled path), the old gate required no diff, and an initializer check that
 examined nothing passed (reproduction R3)."""
 import copy
+import os
+import shutil
+import subprocess
 import unittest
 
 import support
-from support import COMMIT, evaluate
+from support import COMMIT, Engagement, evaluate, failed_ids
 from test_gates import FIXTURES
 
 STAGE = 5
@@ -36,6 +39,44 @@ GAP_TOO_BIG = layout(row("owner", "t_address", 0), row("newVar", "t_uint256", 1)
 
 def clean(name="Vault"):
     return {"contract": name, "collisions": [], "gap_issues": [], "namespace_issues": []}
+
+
+VAULT = "pragma solidity ^0.8.0;\ncontract Vault { uint256 public x; }\n"
+# The tool reads a namespace from a source text as `<name>.erc7201<suffix>`.
+NS_V1 = VAULT + '// storage location: "vault.v1.erc7201.sol"\n'
+NS_V2 = VAULT + '// storage location: "vault.v2.erc7201.sol"\n'
+MOVED_NS = [{"issue": "new ERC-7201 namespace introduced: vault.v2.erc7201.sol"},
+            {"issue": "ERC-7201 namespace removed: vault.v1.erc7201.sol"}]
+
+
+def repository(eng, commits: list[dict]) -> list[str]:
+    """The client's checkout as a git repository: one commit a dictionary, each the
+    whole of src/ at that commit. The engagement's target points at it, as
+    engagement.create makes it. The commit hashes, in order."""
+    repo = eng.dir / "repo"
+    repo.mkdir(parents=True, exist_ok=True)
+    env = {**os.environ, **support.GIT_IDENTITY}
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True,
+                              env=env, text=True).stdout.strip()
+
+    git("init", "-q", "-b", "main")
+    hashes = []
+    for files in commits:
+        shutil.rmtree(repo / "src", ignore_errors=True)
+        if files:
+            (repo / "src").mkdir()
+            for rel, text in files.items():
+                (repo / "src" / rel).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "--allow-empty", "-m", "sources")
+        hashes.append(git("rev-parse", "HEAD"))
+    target = eng.dir / "target"
+    if not target.is_symlink():
+        target.rmdir()
+    target.symlink_to("repo", target_is_directory=True)
+    return hashes
 
 
 class Stage5(support.FixtureCase):
@@ -109,10 +150,84 @@ class Stage5(support.FixtureCase):
         self.assertIn("baseline.diff:Vault", self.failed(
             self.baseline("diffed", cur=APPENDED, diff=noisy), baseline_commit=BASELINE))
 
+    def sources(self, before: dict, now: dict) -> tuple:
+        """An engagement whose checkout is a git repository with two commits, `before`
+        then `now`: the whole of src/ at each. The engagement, and the two hashes."""
+        self._n += 1
+        eng = Engagement(self.root / f"sources-{self._n}")
+        old, new = repository(eng, [before, now])
+        eng.commit = new
+        return eng, old, new
+
+    def diffed(self, eng, old, report, cur=APPENDED):
+        """A verdict on a run of `eng` at its pinned commit, with `old` declared as the
+        baseline and Vault recorded diffed."""
+        eng.write("engagement.json", support.config(
+            baseline_commit=old, target={"repo": "https://example.invalid/demo", "commit": eng.commit, "subdir": None}))
+        files = self.files((CUR, cur), (BASE, OLD),
+                           (MANIFEST, {"baseline_commit": old, "contracts": {"Vault": {"status": "diffed"}}}),
+                           (DIFF, report))
+        return evaluate(eng, STAGE, eng.run(STAGE, files))
+
     def test_an_append_after_the_gap_with_a_clean_report_is_go(self):
+        eng, old, _ = self.sources({"Vault.sol": VAULT}, {"Vault.sol": VAULT})
+        verdict = self.diffed(eng, old, clean())
+        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+
+    def test_a_checkout_that_is_no_repository_judges_no_diff(self):
+        """The namespace verdict is read from the sources of two commits. Without a
+        repository to read them from, the diff is refused, not passed."""
         files = self.baseline("diffed", cur=APPENDED, diff=clean())
         verdict = self.verdict(files, baseline_commit=BASELINE)
-        self.assertEqual(verdict.decision(), "GO", verdict.failures)
+        self.assertIn("baseline.diff:Vault", failed_ids(verdict))
+
+    def test_the_namespace_verdict_is_derived_again_from_the_two_commits(self):
+        """Until 2026-12-18 the gate took the sealed report's namespace_issues as it
+        stood: a layout holds no namespace, so there was nothing to check it against."""
+        eng, old, _ = self.sources({"Vault.sol": NS_V1}, {"Vault.sol": NS_V2})
+        verdict = self.diffed(eng, old, clean())  # the report says nothing changed
+        self.assertEqual(verdict.decision(), "NO_GO")
+        detail = next(c.detail for c in verdict.checks if c.id == "baseline.diff:Vault")
+        self.assertIn("does not match the sources of the two commits", detail)
+        self.assertIn("it names the namespace issues [] and they hold ", detail)
+        self.assertIn("new ERC-7201 namespace introduced: vault.v2.erc7201.sol", detail)
+        honest = self.diffed(eng, old, {**clean(), "namespace_issues": MOVED_NS})
+        self.assertEqual(honest.decision(), "NO_GO")  # and an honest report is still a finding
+        self.assertIn("new ERC-7201 namespace introduced", next(
+            c.detail for c in honest.checks if c.id == "baseline.diff:Vault"))
+
+    def test_a_report_naming_an_issue_the_sources_do_not_hold_is_no_go(self):
+        invented = {"issue": "ERC-7201 namespace removed: vault.v1.erc7201.sol"}
+        eng, old, _ = self.sources({"Vault.sol": NS_V1}, {"Vault.sol": NS_V1})
+        verdict = self.diffed(eng, old, {**clean(), "namespace_issues": [invented]})
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("does not match the sources of the two commits",
+                      next(c.detail for c in verdict.checks if c.id == "baseline.diff:Vault"))
+
+    def test_a_baseline_with_no_namespace_asks_for_nothing(self):
+        """The tool's rule: with no namespace at the baseline there is nothing to keep."""
+        eng, old, _ = self.sources({"Vault.sol": VAULT}, {"Vault.sol": NS_V1})
+        self.assertEqual(self.diffed(eng, old, clean()).decision(), "GO")
+
+    def test_a_baseline_commit_the_checkout_does_not_hold_is_no_go(self):
+        eng, _, _ = self.sources({"Vault.sol": VAULT}, {"Vault.sol": VAULT})
+        verdict = self.diffed(eng, "e" * 40, clean())
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("cannot be read from the checkout",
+                      next(c.detail for c in verdict.checks if c.id == "baseline.diff:Vault"))
+
+    def test_a_commit_with_no_src_tree_is_refused_rather_than_judged_empty(self):
+        """Nothing was read for the namespace check: an empty result is not a pass. The
+        tool itself reads a missing src/ as no namespace."""
+        eng, old, _ = self.sources({}, {"Vault.sol": NS_V1})
+        verdict = self.diffed(eng, old, clean())
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("baseline commit " + old[:12] + " holds no src/ tree: no source was read",
+                      next(c.detail for c in verdict.checks if c.id == "baseline.diff:Vault"))
+        eng, old, new = self.sources({"Vault.sol": NS_V1}, {})
+        eng.commit = new
+        self.assertIn("current commit " + new[:12] + " holds no src/ tree", next(
+            c.detail for c in self.diffed(eng, old, clean()).checks if c.id == "baseline.diff:Vault"))
 
     def test_a_report_without_its_result_lists_is_no_go(self):
         stripped = {"contract": "Vault", "collisions": [], "gap_issues": []}

@@ -34,7 +34,7 @@
     ]
   },
   "toolchain_environment": {
-    "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
+    "pinned_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env, and hacvsp doctor verifies every pin fail-closed before any stage is permitted to run. Every stage but Stage 1 (the Trivy database, npm audit) and Stage 7 (the fork RPC) runs with no network; tests/test_isolation.py holds the compose file to it.",
     "pinned_tool_versions": {
       "solc": ["0.8.38", "0.8.39", "0.9.0"],
       "z3": "5.5.0",
@@ -309,7 +309,7 @@
         },
         {
           "name": "ERC-4626 Property Test Suite (a16z / OpenZeppelin)",
-          "purpose": "Prove share-to-asset accounting rounding directions (round down on mint/deposit, round up on withdraw/redeem to protect pool solvency)."
+          "purpose": "Check share-to-asset accounting rounding directions (round down on mint/deposit, round up on withdraw/redeem to protect pool solvency)."
         }
       ],
       "requirements": {
@@ -382,7 +382,7 @@
       "order": 8,
       "stage": "access_control_and_privilege_matrix_validation",
       "cadence": "release_gate_tier",
-      "objective": "Generate and mathematically enforce an exhaustive Access Control Matrix mapping roles to external/public state transitions.",
+      "objective": "Generate an Access Control Matrix from the build's ASTs, listing every public and external function with the roles allowed to call it, and run the repository's access-control assertion suite.",
       "software": [
         {
           "name": "Access Matrix Extractor",
@@ -400,7 +400,7 @@
           "components": [
             "forge test --match-path test/access-control/*"
           ],
-          "purpose": "Systematically exercise entry points using non-privileged addresses to prove authorization bounds and enforce 100% concordance between the declared matrix and executable tests."
+          "purpose": "Systematically exercise entry points using non-privileged addresses to check authorization bounds and enforce 100% concordance between the declared matrix and executable tests."
         }
       ],
       "requirements": {
@@ -581,12 +581,12 @@
             "kontrol prove --match-test",
             "kontrol list"
           ],
-          "purpose": "Compile the Foundry test suite to KEVM and prove state-transition and invariant properties for all symbolic input states at the bytecode level."
+          "purpose": "Compile the Foundry test suite to KEVM and check state-transition and invariant properties for all symbolic input states at the bytecode level."
         }
       ],
       "requirements": {
         "spec_verification": [
-          "State transition invariants across all possible inputs and system states, expressed as Foundry tests and proven at the bytecode level",
+          "State transition invariants across all possible inputs and system states, expressed as Foundry tests and checked at the bytecode level",
           "Ghost variable inductive proofs for loop iterations and cross-contract callbacks",
           "Each proof's record from `kontrol list` says PASSED, with no node pending, failing, stuck, refuted or bounded, at least one terminal node, not admitted and without subproofs. review/KONTROL_VACUITY.md names every proof that passed. A record's vacuous count, the nodes no state reaches, is named in a warning."
         ],
@@ -698,7 +698,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present."
+        "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present, and a provenance statement (in-toto, SLSA provenance v0.2) whose subject is the report as it stands, whose source is the pinned commit and whose listed stage runs equal the ledger's latest verdicts for stages 1 to 13."
       }
     }
   ]

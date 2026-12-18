@@ -1,4 +1,4 @@
-# test/differential — reference-implementation diffs (Stage 7)
+# test/differential: reference-implementation diffs (Stage 7)
 
 Side-by-side comparison of the target's math/state against known-good
 references (Solady/OZ or canonical Python/Rust models via FFI-free Solidity

@@ -13,4 +13,4 @@ Load the `hacvsp` skill.
    - what the ordering rules require next (earliest NO_GO stage first),
    - long-running stages still detached (check `logs/` mtimes).
 3. If everything is GO through stage 12, remind the user that stage 13
-   (expert review + sign-off) is the next human action — see `/hacvsp-signoff`.
+   (expert review + sign-off) is the next human action: see `/hacvsp-signoff`.

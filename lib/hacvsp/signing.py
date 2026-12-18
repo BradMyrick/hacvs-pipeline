@@ -38,6 +38,7 @@ from pathlib import Path
 from . import engagement as eng_mod
 from . import evidence as ev
 from . import governance
+from . import ledger
 from . import sig
 from . import spec
 
@@ -211,6 +212,186 @@ def verify_bundle_manifest(eng_dir: Path, commit: str,
         raise ev.EvidenceError(
             f"{BUNDLE_MANIFEST} bundle_digest {manifest.get('bundle_digest')!r} != recomputed {recomputed_digest!r}")
     return "0x" + recomputed_digest, manifest
+
+
+# ---- The provenance statement of the report ------------------------------------------
+# An in-toto Statement v0.1 whose predicate follows SLSA provenance v0.2
+# (https://slsa.dev/spec/v0.2/provenance): builder, buildType, invocation, buildConfig,
+# metadata and materials, and no other field unless its name is a URI. The builder is
+# this pipeline, which renders the report from the engagement's ledger. It writes what
+# it holds, and Stage 14's gate holds the statement to the report, to the engagement
+# and to the ledger. Until 2026-12-18 the statement put `source` and `parameters`
+# where the format has nothing, carried no buildType, and its subject was a hash of
+# the engagement's name and the commit, which named no file.
+STATEMENT_TYPE = "https://in-toto.io/Statement/v0.1"
+PREDICATE_TYPE = "https://slsa.dev/provenance/v0.2"
+BUILDER = "https://kodr.pro/hacvsp"
+BUILD_TYPE = "https://kodr.pro/hacvsp/build-types/audit-report"
+STAGE_RUN_FIELDS = ("stage", "run_id", "decision", "commit")
+
+
+def stage_runs(led: dict) -> list[dict]:
+    """The ledger's latest verdict for every stage but Stage 14, in stage order, each as
+    the statement lists it. Stage 14 is left out on both sides, the writer's and the
+    gate's: the report is assembled before the verdict on its own assembly exists."""
+    latest = ledger.latest_map(led)
+    return [{k: v.get(k) for k in STAGE_RUN_FIELDS}
+            for order, v in sorted(latest.items()) if order != 14]
+
+
+def provenance_statement(report: bytes, *, name: str, repo: str, commit: str, spec_version: str,
+                         led: dict, started: str, finished: str, run_id: str | None = None) -> dict:
+    """The statement one assembly of `report` appends to PROVENANCE.
+
+    Every value is one the pipeline holds. What it does not hold, it says so by
+    leaving completeness false: the governance files and the review documents also
+    shaped the report, the client's dependencies are not listed, and two assemblies
+    of one engagement are not promised to be byte for byte the same."""
+    predicate = {
+        "builder": {"id": f"{BUILDER}@{spec_version}"},
+        "buildType": BUILD_TYPE,
+        "invocation": {
+            "configSource": {"uri": BUILDER, "entryPoint": "hacvsp stage 14"},
+            "parameters": {"commit": commit, "engagement": name},
+        },
+        "buildConfig": {"stages": stage_runs(led)},
+        "metadata": {
+            "buildStartedOn": started,
+            "buildFinishedOn": finished,
+            "completeness": {"parameters": False, "environment": False, "materials": False},
+            "reproducible": False,
+        },
+        "materials": [{"uri": repo, "digest": {"sha1": commit}}],
+    }
+    if run_id:
+        predicate["metadata"]["buildInvocationId"] = run_id
+    return {
+        "_type": STATEMENT_TYPE,
+        "subject": [{"name": name, "digest": {"sha256": hashlib.sha256(report).hexdigest()}}],
+        "predicateType": PREDICATE_TYPE,
+        "predicate": predicate,
+    }
+
+
+def _is_uri(value) -> bool:
+    """in-toto's TypeURI: non-empty, with a scheme. `hacvsp-release-gate`, the buildType
+    the statement carried until 2026-12-18, is a name and not a URI."""
+    return isinstance(value, str) and bool(re.match(r"^[A-Za-z][A-Za-z0-9+.-]*:\S", value))
+
+
+def statement_problems(stmt: dict, *, name, report_digest: str | None, commit: str, repo) -> list[str]:
+    """Why `stmt` does not bind the report to its source. Empty when it does: an in-toto
+    Statement whose predicate is SLSA provenance v0.2 with a builder and a build type,
+    the report as it stands as its subject, and the pinned commit as its source material
+    and as a parameter of its invocation."""
+    problems = []
+    kind = stmt.get("_type")
+    if not (isinstance(kind, str) and kind.startswith(STATEMENT_TYPE)):
+        problems.append(f"its _type is {kind!r}, not an in-toto Statement")
+    if stmt.get("predicateType") != PREDICATE_TYPE:
+        problems.append(f"its predicateType is {stmt.get('predicateType')!r}, not {PREDICATE_TYPE}")
+
+    def says(entry, field: str, algorithm: str, wanted) -> bool:
+        digest = entry.get("digest") if isinstance(entry, dict) else None
+        return (isinstance(digest, dict) and entry.get(field) == wanted[0]
+                and digest.get(algorithm) == wanted[1])
+
+    subject = stmt.get("subject")
+    if report_digest is None:
+        problems.append("the report is missing, so nothing can be its subject")
+    elif not (isinstance(subject, list)
+              and any(says(s, "name", "sha256", (name, report_digest)) for s in subject)):
+        problems.append(f"its subject is not the report as it stands "
+                        f"(name {name!r}, sha256 {str(report_digest)[:12]})")
+
+    pred = stmt.get("predicate")
+    if not isinstance(pred, dict):
+        problems.append("it has no predicate")
+        return problems
+    builder = pred.get("builder")
+    if not (isinstance(builder, dict) and _is_uri(builder.get("id"))):
+        problems.append("its builder.id is not a URI")
+    if not _is_uri(pred.get("buildType")):
+        problems.append("its buildType is not a URI")
+    invocation = pred.get("invocation")
+    params = invocation.get("parameters") if isinstance(invocation, dict) else None
+    if not (isinstance(params, dict) and params.get("commit") == commit):
+        said = params.get("commit") if isinstance(params, dict) else None
+        problems.append(f"its invocation names commit {said!r}, not the pinned commit {commit[:12]}")
+    materials = pred.get("materials")
+    if not (isinstance(materials, list)
+            and any(says(m, "uri", "sha1", (repo, commit)) for m in materials)):
+        problems.append(f"no material is the repository at the pinned commit {commit[:12]}")
+    return problems
+
+
+def bound_statement(prov_text: str, *, report_file: str, **binding) -> tuple[int, dict]:
+    """(line number, statement) of the last statement in the file that binds the report
+    to its source. Raises EvidenceError when no line does, saying why the last does not.
+
+    The last, not the first: a report restored from an earlier assembly is bound by
+    that assembly's statement, and the ledger then judges how old it is."""
+    lines = [ln for ln in prov_text.splitlines() if ln.strip()]
+    if not lines:
+        raise ev.EvidenceError(f"{PROVENANCE} has no provenance statement")
+    bound = last = None
+    for idx, line in enumerate(lines, start=1):
+        try:
+            stmt = json.loads(line)
+        except ValueError as exc:
+            raise ev.EvidenceError(f"{PROVENANCE} line {idx} is not JSON: {exc}") from exc
+        if not isinstance(stmt, dict):
+            raise ev.EvidenceError(f"{PROVENANCE} line {idx} is not a JSON object")
+        problems = statement_problems(stmt, **binding)
+        if problems:
+            last = (idx, problems)
+        else:
+            bound = (idx, stmt)
+    if bound is None:
+        idx, problems = last
+        raise ev.EvidenceError(
+            f"{PROVENANCE}: none of its {len(lines)} statement(s) has {report_file} as its subject and the "
+            f"pinned commit as its source, as a {PREDICATE_TYPE} predicate. Line {idx}, the last: "
+            f"{'; '.join(problems)}. Run Stage 14 again to assemble one")
+    return bound
+
+
+def ledger_problems(stmt: dict, led: dict) -> list[str]:
+    """Why the stage runs the statement lists are not the ledger's latest verdicts for
+    stages 1 to 13. Empty when they are."""
+    pred = stmt.get("predicate")
+    config = pred.get("buildConfig") if isinstance(pred, dict) else None
+    listed = config.get("stages") if isinstance(config, dict) else None
+    if not isinstance(listed, list) or not all(isinstance(e, dict) for e in listed):
+        return ["its buildConfig.stages is not a list of stage runs"]
+    have = []
+    for entry in listed:
+        stage = entry.get("stage")
+        if isinstance(stage, bool) or not isinstance(stage, int):
+            return [f"a listed stage run has no stage number ({str(entry)[:60]})"]
+        have.append({k: entry.get(k) for k in STAGE_RUN_FIELDS})
+    want = stage_runs(led)
+    if have == want:
+        return []
+    problems = []
+    by_stage = {}
+    for entry in have:
+        by_stage.setdefault(entry["stage"], []).append(entry)
+    for w in want:
+        got = by_stage.get(w["stage"])
+        if got is None:
+            problems.append(f"stage {w['stage']} is not listed, and the ledger's latest run is "
+                            f"{w['run_id']} ({w['decision']})")
+        elif len(got) > 1:
+            problems.append(f"stage {w['stage']} is listed {len(got)} times")
+        elif got[0] != w:
+            problems.append(f"stage {w['stage']} lists run {got[0]['run_id']} ({got[0]['decision']}, "
+                            f"commit {str(got[0]['commit'])[:12]}) and the ledger's latest is "
+                            f"{w['run_id']} ({w['decision']}, commit {str(w['commit'])[:12]})")
+    wanted = {w["stage"] for w in want}
+    problems += [f"stage {e['stage']} lists run {e['run_id']} and the ledger holds no verdict for it"
+                 for e in have if e["stage"] not in wanted and len(by_stage[e["stage"]]) == 1]
+    return problems
 
 
 def bundle(eng_dir: Path, commit: str) -> dict:

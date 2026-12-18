@@ -3,7 +3,7 @@
 Born from a real incident: a transposed package name (hacsvp/hacvsp) created a
 stray sibling directory, and nondeterministic glob order sent patches into the
 stray while git tracked the real one. This test makes that class of drift fail
-loudly at `make test` time — forever.
+loudly at `make test` time, forever.
 """
 import pathlib
 import subprocess

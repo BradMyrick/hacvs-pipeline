@@ -74,8 +74,8 @@ The gate is `hacvsp.gates.stage_10`.
   platform medusa 1.5.1 has and at least one target contract, and every contract the report
   names must be a target.
 
-The runner must seal `invariant-results.ndjson` and `out/build-info/*.json` from a
-`forge test --build-info` in the run; `medusa-report.txt` with `medusa-config.json`; and
-`echidna-report.txt` with `echidna-config.yaml`, what echidna wrote to stdout
-and the config it ran with. The runner on this branch does not do that yet, so a real
-run is NO_GO and names what is missing.
+The runner seals `invariant-results.ndjson` and `out/build-info/*.json` from a
+`forge test --build-info` in the run, and for each engine engagement.json declares in
+`fuzz_engines` its report with the config it ran with: `medusa-report.txt` with
+`medusa-config.json`, and `echidna-report.txt` with `echidna-config.yaml`. A run that
+lacks the files of an engine it declared is NO_GO and names them.

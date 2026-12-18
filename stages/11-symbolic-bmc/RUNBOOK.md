@@ -20,8 +20,8 @@ confirmation that sensitive storage slots cannot be overwritten by arbitrary cal
 ## Gate evaluation
 The gate is `hacvsp.gates.stage_11`. It reads what each engine wrote, sealed with the run, and
 the files it judges are the protocol's own sources as the sealed build-info lists them. The
-runner on this branch seals none of that yet: the artifact names are in the evaluator's docstring,
-and until the runner writes them the stage is NO_GO.
+runner seals each engine's output with the run; the artifact names are in the evaluator's
+docstring, and a run that lacks one is NO_GO and names it.
 
 - **SMTChecker** is read from solc's standard JSON, one protocol source at a time, with the input
   beside the output. The input must carry SPEC's engine and targets, a solver timeout at least

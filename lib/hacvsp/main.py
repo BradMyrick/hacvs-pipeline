@@ -324,7 +324,8 @@ def cmd_sign(args) -> None:
 
 
 def cmd_verify(args) -> None:
-    failures = spec.verify_concordance()
+    not_checked: list[str] = []
+    failures = spec.verify_concordance(not_checked)
     if failures:
         print("VERIFY: NO_GO: pipeline drifted from SPEC.json")
         for f in failures:
@@ -332,6 +333,8 @@ def cmd_verify(args) -> None:
         raise SystemExit(1)
     print(f"VERIFY: GO: implementation matches SPEC.json "
           f"({len(spec.stages())} stages, all gates/artifacts/pins concordant)")
+    for f in not_checked:
+        print(f"  not checked here: {f}")
 
 
 def cmd_brand(args) -> None:
@@ -422,17 +425,38 @@ def cmd_fleet(args) -> None:
 
 
 def cmd_findings(args) -> None:
-    from . import insights
+    """`hacvsp findings`: the triage inbox, from the engagement's sealed runs."""
+    from . import findings
     try:
-        items = insights.findings_data(args.engagement)
-    except evidence.EvidenceError as exc:
+        eng_dir = eng_mod.path(args.engagement)
+        items = findings.inbox(eng_dir)
+    except (OSError, ValueError, KeyError, TypeError, evidence.EvidenceError) as exc:
         die(str(exc))
     if args.json:
         print(json.dumps(items, indent=2)); return
-    for f in items:
-        print(f"[{f['severity']:<8}] {f['id']:<12} {f['title']}  {f['where']}")
     if not items:
-        print("(inbox empty)")
+        print("(inbox empty: nothing open in the engagement's latest sealed runs)")
+    for row in items:
+        print(findings.line(row))
+
+
+def cmd_register(args) -> None:
+    """`hacvsp register`: every finding the engagement's sealed runs hold, with its status."""
+    from . import findings
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+        rows = findings.register(eng_dir)
+    except (OSError, ValueError, KeyError, TypeError, evidence.EvidenceError) as exc:
+        die(str(exc))
+    if args.json:
+        print(json.dumps(rows, indent=2)); return
+    print(f"the findings of {eng_dir.name}, from its sealed runs:")
+    print("  open: nothing in governance/ names it. entered: a suppression or an exception names it "
+          "(ratification is Stage 13's). fixed: seen in an earlier run and gone in the latest.")
+    for row in rows:
+        print(findings.line(row))
+    if not rows:
+        print("(no findings recorded)")
 
 
 def cmd_pending(args) -> None:
@@ -557,6 +581,11 @@ def main(argv=None) -> None:
     sp.add_argument("--engagement", required=True)
     sp.add_argument("--json", action="store_true")
     sp.set_defaults(fn=cmd_findings)
+
+    sp = sub.add_parser("register", help="every finding of an engagement, with its status")
+    sp.add_argument("--engagement", required=True)
+    sp.add_argument("--json", action="store_true")
+    sp.set_defaults(fn=cmd_register)
 
     sp = sub.add_parser("pending", help="stage-13 ratification queue")
     sp.add_argument("--engagement", required=True)

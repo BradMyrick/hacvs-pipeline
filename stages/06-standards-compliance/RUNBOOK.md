@@ -1,4 +1,4 @@
-# Stage 6 Runbook — Standards Compliance & Conformance Suite
+# Stage 6 Runbook: Standards Compliance & Conformance Suite
 
 **Cadence:** PR tier · **Gate:** GO/NO-GO
 **Spec criteria:** _100% pass across all applicable reference standard compliance suites._
@@ -7,7 +7,7 @@
 Verify strict conformance to standard interface specifications and mathematical boundary constraints.
 
 ## Applicability
-`engagement.json → applicability.erc_standards` — e.g. `["ERC20", "ERC4626"]`, or explicitly `["NONE"]` for non-standard contracts (recorded, never silently skipped).
+`engagement.json → applicability.erc_standards`: e.g. `["ERC20", "ERC4626"]`, or explicitly `["NONE"]` for non-standard contracts (recorded, never silently skipped).
 
 ## What the runner does
 1. Refuses to run with an empty applicability list (fail-closed: intake must decide).
@@ -16,10 +16,10 @@ Verify strict conformance to standard interface specifications and mathematical 
 4. Emits `artifacts/compliance-summary.json`.
 
 ## ERC-4626 rounding direction
-The reference suite proves: assets = mint/deposit round **down** on shares, withdraw/redeem round **up** on assets (protects pool solvency) and inflation-attack immunity under first-depositor adversarial framing.
+The reference suite checks: assets = mint/deposit round **down** on shares, withdraw/redeem round **up** on assets (protects pool solvency) and inflation-attack immunity under first-depositor adversarial framing.
 
 ## Gate evaluation
 `gate.py` requires: `passed_all == true` (zero failed tests, ≥1 total, every declared standard covered).
 
 ## Operator notes
-- If the target repo lacks `test/compliance/`, copy the canonical suites from `templates/workstation/test/compliance/` and adapt the harness import — suites themselves are pinned dependencies, so adaptation is a reviewable diff.
+- If the target repo lacks `test/compliance/`, copy the canonical suites from `templates/workstation/test/compliance/` and adapt the harness import. The suites themselves are pinned dependencies, so the adaptation is a reviewable diff.

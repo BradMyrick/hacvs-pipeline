@@ -4,9 +4,9 @@ pragma solidity >=0.8.38 <0.10.0;
 import {Actors} from "./Actors.sol";
 import {ReentrancyReceiver} from "./ReentrancyReceiver.sol";
 
-/// @title Handler — spec Stage 10 handler architecture.
+/// @title Handler: spec Stage 10 handler architecture.
 /// Ghost variable state trackers mirror target accounting so invariants can
-/// prove conservation of capital and solvency across call sequences.
+/// check conservation of capital and solvency across call sequences.
 ///
 /// OPERATOR: wire every public/external state-changing function of the target
 /// as a handler that (1) bounds inputs, (2) calls as a ghost actor, and

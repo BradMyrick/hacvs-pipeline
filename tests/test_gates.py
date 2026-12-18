@@ -144,12 +144,32 @@ def stage14_eng(commit: str = COMMIT, spec_version: str | None = None) -> dict:
     for heading in sections:
         report_lines += [f"## {heading}", "", "recorded", ""]
     report_text = "\n".join(report_lines)
+    # The statement one assembly writes (lib/hacvsp/signing.py), written out by hand
+    # rather than by that function: an in-toto Statement whose subject is this report and
+    # whose SLSA provenance v0.2 predicate names the repository at the pinned commit. The
+    # engagement holds no ledger, so no stage run is listed. Until 2026-12-18 the
+    # fixture's subject was "a" * 64, it carried no buildType, and the gate said GO.
     provenance = json.dumps({
         "_type": "https://in-toto.io/Statement/v0.1",
-        "subject": [{"name": "demo", "digest": {"sha256": "a" * 64}}],
+        "subject": [{"name": "demo",
+                     "digest": {"sha256": hashlib.sha256(report_text.encode()).hexdigest()}}],
         "predicateType": "https://slsa.dev/provenance/v0.2",
-        "predicate": {"builder": {"id": "https://kodr.pro/hacvsp"},
-                      "parameters": {"commit": commit}},
+        "predicate": {
+            "builder": {"id": f"https://kodr.pro/hacvsp@{spec_ver}"},
+            "buildType": "https://kodr.pro/hacvsp/build-types/audit-report",
+            "invocation": {
+                "configSource": {"uri": "https://kodr.pro/hacvsp", "entryPoint": "hacvsp stage 14"},
+                "parameters": {"commit": commit, "engagement": "demo"},
+            },
+            "buildConfig": {"stages": []},
+            "metadata": {
+                "buildStartedOn": "2026-12-18T00:00:00+00:00",
+                "buildFinishedOn": "2026-12-18T00:00:01+00:00",
+                "completeness": {"parameters": False, "environment": False, "materials": False},
+                "reproducible": False,
+            },
+            "materials": [{"uri": "https://example.invalid/demo", "digest": {"sha1": commit}}],
+        },
     }) + "\n"
 
     bundle_files: dict[str, str] = {}

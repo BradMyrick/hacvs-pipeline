@@ -11,7 +11,7 @@ SECTION_RE = re.compile(r"^## (.+)$", re.M)
 def split_sections(content: str) -> list[dict]:
     """Split a review doc into sections keyed by '## Title'.
 
-    Returns [{'title': str, 'body': str}] — body includes everything after the
+    Returns [{'title': str, 'body': str}]. The body includes everything after the
     header until the next '## ' (leading prose before the first header becomes
     a 'preamble' section).
     """
@@ -63,7 +63,7 @@ def review_workspace_page(slug: str, doc: str, content: str, warning: str = "") 
   </div>
 </div>
 <p class="dim" style="margin-top:.2rem">engagement <strong>{esc(slug)}</strong> ·
-{progress} · checklist items are <code>- [ ]</code>/<code>- [x]</code> lines —
+{progress} · checklist items are <code>- [ ]</code>/<code>- [x]</code> lines:
 click-position editing happens in the text; the gate verifies content on save.</p>
 <form method="post" action="/e/{slug}/save-workspace/{doc}">
   {''.join(cards)}

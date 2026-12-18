@@ -7,6 +7,10 @@ have been examined. A Diamond must have real 4-byte selectors with no collisions
 """
 from __future__ import annotations
 
+import io
+import subprocess
+import tarfile
+
 from .. import engagement as eng_mod
 from .. import evidence as ev
 from ..gatecore import Collector
@@ -54,8 +58,47 @@ def _count(value) -> bool:
     return True
 
 
-def _rederived(run: ev.Run, name: str):
-    """Diff the two layouts again, here, and compare with the sealed report."""
+def _sources(run: ev.Run, commit: str, what: str) -> dict[str, str]:
+    """The Solidity sources under src/ at `commit`, read from the client's own
+    repository with `git archive`, which writes nothing. A commit that is not there is
+    refused. So is one with no src/ tree: nothing was read, and an empty result is not a
+    pass. (The tool reads a missing src/ as no namespace. A project whose sources live
+    elsewhere needs the runner to name that directory; until then this gate refuses.)"""
+    repo = run.eng / "target"
+    res = subprocess.run(["git", "-C", str(repo), "archive", commit, "src"],
+                         capture_output=True, env=ev.GIT_OPTIONAL_LOCKS)
+    if res.returncode != 0:
+        if b"did not match" in res.stderr:
+            raise ev.EvidenceError(f"the {what} commit {commit[:12]} holds no src/ tree: no source "
+                                   "was read for the namespace check")
+        raise ev.EvidenceError(f"the {what} commit {commit[:12]} cannot be read from the checkout: "
+                               + res.stderr.decode("utf-8", "replace").strip()[:160])
+    out = {}
+    with tarfile.open(fileobj=io.BytesIO(res.stdout)) as tar:
+        for member in tar.getmembers():
+            if member.isfile() and member.name.endswith(".sol"):
+                out[member.name] = tar.extractfile(member).read().decode("utf-8", "replace")
+    return out
+
+
+def _namespaces(run: ev.Run, declared: str) -> list[dict]:
+    """The namespace issues, derived again here from the sources of the two commits in
+    the client's own repository, with the tool's own rule. Until 2026-12-18 the sealed
+    report's list was taken as it stood, since a layout holds no namespace."""
+    diff = load("layout-diff")
+    commit = (run.meta.get("target") or {}).get("commit")
+    if not commit:
+        raise ev.EvidenceError("the run records no commit, so its sources cannot be read")
+
+    def strings(at: str, what: str) -> set:
+        return set().union(*(diff.namespaces_in(text) for text in _sources(run, at, what).values()))
+
+    return diff.namespace_issues(strings(declared, "baseline"), strings(commit, "current"))
+
+
+def _rederived(run: ev.Run, name: str, declared: str):
+    """Diff the two layouts again, here, and compare with the sealed report. The
+    namespace issues are read again from the sources of the two commits."""
     diff = load("layout-diff")
     base = run.json(f"{BASELINE}{name}.json")
     current = run.json(f"{CURRENT}{name}.json")
@@ -65,11 +108,16 @@ def _rederived(run: ev.Run, name: str):
         if not isinstance(sealed.get(key), list):
             raise ev.EvidenceError(f"{DIFF_REPORT.format(name=name)}: '{key}' is missing or not a list")
     disagrees = [key for key in ("collisions", "gap_issues") if sealed[key] != mine[key]]
-    problems = (list(mine["collisions"]) + list(mine["gap_issues"]) + list(sealed["namespace_issues"]))
-    detail = f"{name}: " + "; ".join(str(p) for p in problems[:3])
     if disagrees:
         raise ev.EvidenceError(f"{DIFF_REPORT.format(name=name)} does not match a fresh diff "
                                f"of the two layouts ({', '.join(disagrees)})")
+    namespaces = _namespaces(run, declared)
+    if sealed["namespace_issues"] != namespaces:
+        raise ev.EvidenceError(f"{DIFF_REPORT.format(name=name)} does not match the sources of the "
+                               "two commits: it names the namespace issues "
+                               f"{sealed['namespace_issues'][:2]} and they hold {namespaces[:2]}")
+    problems = (list(mine["collisions"]) + list(mine["gap_issues"]) + list(namespaces))
+    detail = f"{name}: " + "; ".join(str(p) for p in problems[:3])
     return not problems, detail
 
 
@@ -101,7 +149,7 @@ def _baseline(c: Collector, run: ev.Run, current: list[str]) -> None:
         entry = statuses.get(name)
         status = entry.get("status") if isinstance(entry, dict) else entry
         if status == "diffed":
-            c.check(f"baseline.diff:{name}", lambda name=name: _rederived(run, name))
+            c.check(f"baseline.diff:{name}", lambda name=name: _rederived(run, name, declared))
         elif status == "new":
             c.add(f"baseline.new:{name}", not run.has(f"{BASELINE}{name}.json"),
                   f"{name} is recorded new, yet the baseline has a layout for it")

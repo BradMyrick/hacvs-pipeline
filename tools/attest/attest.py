@@ -8,12 +8,19 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
+
+
+def _now() -> str:
+    """The moment, as in-toto's Timestamp writes it (RFC 3339, to the second)."""
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
 
 
 def sha256_file(p: Path) -> str:
@@ -40,6 +47,7 @@ def _load_json_list(path: Path) -> tuple[list[dict], str | None]:
 def assemble(eng: Path) -> int:
     from hacvsp import governance, ledger as L, signing, spec as S  # noqa: E402
 
+    started = _now()
     led = L.load(eng)
     overall, reasons = L.rollup_with_reasons(led)
     meta = json.loads((eng / "engagement.json").read_text())
@@ -185,27 +193,19 @@ def assemble(eng: Path) -> int:
         *dep_lines,
         "",
     ]) + "\n"
-    (eng / report_file).write_text(report_body)
+    # The same bytes are written and digested as the statement's subject.
+    report_bytes = report_body.encode()
+    (eng / report_file).write_bytes(report_bytes)
 
-    # ---- SLSA provenance statement bound to target commit
-    gha = Path("/github/workspace").exists()
-    prov_digest = hashlib.sha256(
-        json.dumps({"eng": meta.get("name"), "commit": commit}, sort_keys=True).encode()
-    ).hexdigest()
-    prov = {
-        "_type": "https://in-toto.io/Statement/v0.1",
-        "subject": [{"name": meta.get("name"), "digest": {"sha256": prov_digest}}],
-        "predicateType": "https://slsa.dev/provenance/v0.2",
-        "predicate": {
-            "builder": {"id": f"https://kodr.pro/hacvsp@{meta.get('spec_version', S.load_spec()['version'])}"},
-            "buildType": "hacvsp-release-gate",
-            "source": meta["target"]["repo"],
-            "parameters": {"commit": commit, "ci_github_attestation": gha},
-        },
-    }
-    (eng / "artifacts").mkdir(parents=True, exist_ok=True)
-    with open(eng / "artifacts" / "provenance.intoto.jsonl", "a") as f:
-        f.write(json.dumps(prov) + "\n")
+    # ---- Provenance of the report: the statement signing.provenance_statement defines,
+    # appended after the statements of earlier assemblies. Stage 14's gate holds it to
+    # the report, to the engagement and to the ledger.
+    statement = signing.provenance_statement(
+        report_bytes, name=meta["name"], repo=meta["target"]["repo"], commit=commit,
+        spec_version=meta.get("spec_version", S.load_spec()["version"]), led=led,
+        run_id=os.environ.get("HACVSP_RUN_ID") or None, started=started, finished=_now())
+    with open(eng / signing.PROVENANCE, "a") as f:
+        f.write(json.dumps(statement) + "\n")
 
     # ---- bundle manifest (all required SPEC bundle files except the signature itself)
     files = {}

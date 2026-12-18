@@ -1,24 +1,33 @@
-# test/proofs — formal property corpus (Stages 11 & 12)
+# test/proofs: the formal property corpus (Stages 11 and 12)
 
-Tests named `Proof*` run symbolically under:
+Functions named `test_Proof*` under `test/proofs/` are the proof corpus that
+both stages read.
 
-- **Halmos** (Stage 11, source-level bounded model checking): symbolically
-  bound inputs, no concrete `vm.assume` over-constraining.
-- **Kontrol** (Stage 12, KEVM bytecode-level theorem proving): the same Foundry
-  tests, proven for all input states at the EVM level. Coverage floor and
-  non-vacuity rationale in `review/KONTROL_VACUITY.md` are gate-enforced.
+- **Stage 11** runs three engines: solc's SMTChecker on each `assert`, hevm on
+  this corpus (`hevm test --prefix test_Proof`), and Mythril. A proof that fails
+  under hevm blocks the stage, a warning from hevm does too, and so does an
+  empty corpus.
+- **Stage 12** runs Kontrol over every function in the build whose name starts
+  with `test_Proof`, at the bytecode level. GO needs each one recorded PASSED by
+  `kontrol list`. No gate measures a coverage percentage: Kontrol 1.0.255 has no
+  command that gives one.
 
 ```solidity
 contract Proofs is Test {
-    function proof_conservation(uint256 amount, address who) public {
+    /// The conservation property, for the inputs the proof engine chooses.
+    function test_Proof_conserves(uint256 amount, address who) public {
         amount = bound(amount, 0, 1e30);
-        // symbolic execution + theorem proving of the conservation property
+        // the property: the balance changes by exactly `amount`
     }
 }
 ```
 
 Guidelines:
-- one property per `Proof*` test, named after the invariant it proves,
-- avoid `vm.prank`-dependent control flow when the property is universal,
-- document non-vacuity: which variables are symbolic and why inputs remain
-  unconstrained.
+- one property per `test_Proof*` function, named after the invariant it checks;
+- write `kontrol_match` as `test_Proof_` to select this corpus and nothing else.
+  A function the pattern selects whose name starts with none of `test`, `prove`
+  and `check` is let through where it reverts, and Stage 12's gate names it;
+- avoid `vm.prank`-dependent control flow when the property is universal;
+- write `review/KONTROL_VACUITY.md`: which variables are symbolic, why inputs
+  stay unconstrained, and the name of every proof that passed. Stage 12's gate
+  requires that it names each one.

@@ -1,4 +1,4 @@
-"""Base HTML shell — pico classless + hacvsp affordances."""
+"""Base HTML shell: pico classless + hacvsp affordances."""
 from __future__ import annotations
 import html as H
 BADGE = {"GO": "\u2705", "NO_GO": "\U0001F534", "PENDING": "\u2b1c"}

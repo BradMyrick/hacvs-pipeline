@@ -48,8 +48,8 @@ services:
       context: .
       dockerfile: docker/hacvsp-tools.Dockerfile
       # host network for BUILD only: apt/pip/npm/downloads use the host's
-      # working DNS; every artifact remains sha256/digest-pinned, so the
-      # hermetic guarantee does not depend on build-network isolation.
+      # working DNS; every artifact remains sha256/digest-pinned, so what the image
+      # holds does not depend on build-network isolation.
       network: host
       args:
         TOOLS_BASE: ${BASE_TOOLS_IMAGE}@${BASE_TOOLS_DIGEST}
