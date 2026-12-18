@@ -188,9 +188,12 @@ Requirements on the server: docker, git, python3. Nothing else.
 
 The engagement directory minus `target/`, `repo/`, `work/` and `.env` is the public audit repo:
 `AUDIT_REPORT.md`, `artifacts/`, `signatures/`, `review/`, ledger,
-logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json`; the auditor
+logs. Push it. Stage 14 assembles `artifacts/bundle-manifest.json` and appends the report's
+provenance statement to `artifacts/provenance.intoto.jsonl`; the auditor
 signs it with `hacvsp sign bundle --engagement <slug> --wallet ...`, writing
 `signatures/bundle-attestation.eip712.json` and `signatures/bundle-attestation.sig`.
+The gate holds that statement to the report, to the pinned commit and to the ledger, so
+after any stage runs again, run Stage 14 again and sign again before `hacvsp gate 14`.
 
 ## 7. Maintenance
 

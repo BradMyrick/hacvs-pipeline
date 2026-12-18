@@ -698,7 +698,7 @@
       },
       "gate": {
         "decision": "GO_NO_GO",
-        "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present."
+        "criteria": "Manifest digests recomputed from disk, HacvspBundleAttestation verified against review/REVIEWERS.json, mandatory report sections and pinned commit present, and a provenance statement (in-toto, SLSA provenance v0.2) whose subject is the report as it stands, whose source is the pinned commit and whose listed stage runs equal the ledger's latest verdicts for stages 1 to 13."
       }
     }
   ]
