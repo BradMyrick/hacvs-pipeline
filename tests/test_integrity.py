@@ -228,16 +228,17 @@ class WorkCopy(unittest.TestCase):
                 self.assertIn("run.work: the run's work copy is not one this gate reads", self.text(verdict))
                 self.assertIn(why, self.text(verdict))
 
-    def test_an_imported_run_records_its_method_and_is_still_a_dry_run(self):
+    def test_the_retired_import_method_is_refused_like_any_other(self):
+        """Until 2026-12-18 a run whose work record said import-legacy was a dry run at
+        best, and passed the copy check. `hacvsp import-legacy` is gone with that branch:
+        the method is refused by name, as any other is."""
         eng = Engagement(self.root / "imported")
         run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], allow=("import-legacy",),
                          work={"method": "import-legacy", "path": None, "files": 9})
         verdict = evaluate(eng, STAGE, run_id)
-        self.assertEqual(verdict.decision(), "DRY_RUN", verdict.failures)
-        run_id = eng.run(STAGE, GOOD, tools=[dict(support.OK_TOOL)], allow=("import-legacy",),
-                         work={"method": "import-legacy", "path": None, "commit": "e" * 40})
-        self.assertIn("the imported run is not for this commit: it was copied from eeeeeeeeeeee",
-                      self.text(evaluate(eng, STAGE, run_id)))
+        self.assertEqual(verdict.decision(), "NO_GO")
+        self.assertIn("run.work: the run's work copy is not one this gate reads", self.text(verdict))
+        self.assertIn("its method is 'import-legacy', not 'checkout-index'", self.text(verdict))
 
     def test_a_dirty_checkout_after_the_run_is_named(self):
         eng = Engagement(self.root / "dirty")

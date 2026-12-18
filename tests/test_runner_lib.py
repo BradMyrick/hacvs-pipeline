@@ -1,4 +1,4 @@
-"""Tests for stages/_lib.sh, docker.run_stage run lifecycle, and evidence.import_legacy."""
+"""Tests for stages/_lib.sh and docker.run_stage run lifecycle."""
 import json
 import os
 import stat
@@ -361,64 +361,6 @@ class DockerRunStage(support.FixtureCase):
         self.assertEqual(stat.S_IMODE(work.stat().st_mode) & 0o007, 0o007, work)
         self.assertEqual(stat.S_IMODE((self.eng.dir / "engagement.json").stat().st_mode), before)
 
-
-class ImportLegacy(support.FixtureCase):
-    def test_import_legacy_is_dry_run_at_best_and_never_go(self):
-        eng = Engagement(self.root / "legacy-import")
-        # Write valid Stage 4 evidence at the old fixed artifacts/ path.
-        for rel, content in FIXTURES[4]["run"].items():
-            eng.write(f"artifacts/{rel}", content)
-        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
-                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
-            meta = ev.import_legacy(eng.dir, 4)
-        self.assertEqual(meta["allow"], ["import-legacy"])
-        self.assertEqual(meta["status"], "completed")
-        v = evaluate(eng, 4, meta["run_id"])
-        self.assertEqual(v.decision(), "DRY_RUN", v.failures)
-        self.assertTrue(any("import-legacy" in r for r in v.dry_run), v.dry_run)
-
-    def test_import_legacy_writes_the_handoff_a_v0_1_0_engagement_never_had(self):
-        """A v0.1.0 engagement holds the audit alone. The importer writes the same record a
-        run writes, so the audit is judged as a run's is and not refused for lacking it."""
-        from hacvsp import handoff
-        real = (support.ROOT / "tests" / "fixtures" / "event-audit-20261215" / handoff.AUDIT).read_text()
-        eng = Engagement(self.root / "legacy-handoff")
-        eng.write(f"artifacts/{handoff.AUDIT}", real)
-        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
-                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
-            meta = ev.import_legacy(eng.dir, 4)
-        run_dir = ev.run_dir(eng.dir, meta["run_id"])
-        self.assertEqual(json.loads((run_dir / handoff.FILE).read_text()),
-                         handoff.from_audit(json.loads(real), "demo"))
-        v = evaluate(eng, 4, meta["run_id"])
-        failed = {c.id for c in v.checks if not c.ok}
-        self.assertEqual(v.decision(), "NO_GO")  # the real finding, judged as a run's is
-        self.assertIn("events.missing", failed)
-        self.assertFalse([i for i in failed if i.startswith("handoff.")], failed)  # the record is not refused
-
-    def test_import_legacy_leaves_a_defective_audit_as_it_is_and_the_gate_names_it(self):
-        """An old audit without its lists is imported to be judged, not refused at the door:
-        no record can come of it, and the gate refuses the audit by name."""
-        from hacvsp import handoff
-        eng = Engagement(self.root / "legacy-defective")
-        eng.write(f"artifacts/{handoff.AUDIT}", {"summary": {"contracts": 0}})  # no lists
-        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
-                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
-            meta = ev.import_legacy(eng.dir, 4)
-        self.assertFalse((ev.run_dir(eng.dir, meta["run_id"]) / handoff.FILE).exists())
-        v = evaluate(eng, 4, meta["run_id"])
-        self.assertEqual(v.decision(), "NO_GO")
-        failed = {c.id for c in v.checks if not c.ok}
-        self.assertIn("audit.missing_events", failed)  # the audit is refused for what it is, first
-
-    def test_import_legacy_catches_defects_with_no_go(self):
-        eng = Engagement(self.root / "legacy-bad")
-        eng.write("artifacts/EVENT_EMISSION_AUDIT.json", {"summary": {"contracts": 0}})
-        with mock.patch.object(ev, "toolchain", return_value=TOOLCHAIN), \
-                mock.patch.object(ev, "target_state", return_value={"commit": COMMIT, "clean": True}):
-            meta = ev.import_legacy(eng.dir, 4)
-        v = evaluate(eng, 4, meta["run_id"])
-        self.assertEqual(v.decision(), "NO_GO")
 
 
 class AllRunnersContract(support.FixtureCase):

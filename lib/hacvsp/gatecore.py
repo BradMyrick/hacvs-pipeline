@@ -210,15 +210,13 @@ def _work_copy(work, run_id: str, commit) -> tuple[bool, str]:
     ran in (lib/hacvsp/workcopy.py). Stages 1 to 12 run tools, so they need one. A run
     without it may have run in the client's checkout, which is not evidence.
 
-    A run made by `hacvsp import-legacy` records that method and no copy: it sealed
-    files that already existed, and it is a dry run whatever its checks say."""
+    A run records one method only, the copy the CLI makes; a run with any other method,
+    or none, is refused by name."""
     if not isinstance(work, dict):
         return False, "the run records no work copy, so it may have run in the client's checkout"
     wrong = []
     if work.get("commit") != commit:
         wrong.append(f"it was copied from {str(work.get('commit'))[:12]}, not the run's commit {str(commit)[:12]}")
-    if work.get("method") == "import-legacy":
-        return not wrong, "the imported run is not for this commit: " + "; ".join(wrong)
     if work.get("method") != ev.WORK_METHOD:
         wrong.append(f"its method is {work.get('method')!r}, not {ev.WORK_METHOD!r}")
     if work.get("run_id") != run_id or work.get("path") != f"{ev.WORK_REL}/{run_id}":

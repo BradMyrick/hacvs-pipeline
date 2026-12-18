@@ -122,11 +122,6 @@ class TestActions(unittest.TestCase):
             "# TM\n## Actor Matrix\n## Trust Boundaries\n## Economic Vectors\n## MEV Exposure\n")
         self.assertEqual(missing2, [])
 
-    def test_dashboard_ssh_signoff_is_retired(self):
-        for fn in (actions.do_signoff, actions.do_signoff_ui):
-            with self.assertRaisesRegex(RuntimeError, "hacvsp sign signoff"):
-                fn("t-eng", "tester")
-
 
 class TestServer(unittest.TestCase):
     def setUp(self):

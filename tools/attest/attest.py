@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""HACVSP Attestation Engine: assemble, hash, and verify the evidence bundle.
+"""HACVSP Attestation Engine: assemble and hash the evidence bundle.
 
-Subcommands:
+Subcommand:
   assemble --engagement DIR   render report + bundle-manifest.json + provenance.intoto.jsonl
-  verify   --engagement DIR   recompute digests and check signatures/bundle-attestation.sig
+
+Verifying a bundle is `hacvsp gate 14`: it recomputes the manifest and verifies the wallet
+signature through cast. Nothing here does either.
 """
 from __future__ import annotations
 
@@ -231,37 +233,13 @@ def assemble(eng: Path) -> int:
     return 0
 
 
-def verify(eng: Path) -> int:
-    manifest_path = eng / "artifacts" / "bundle-manifest.json"
-    if not manifest_path.exists():
-        print("[attest] bundle-manifest.json missing", file=sys.stderr)
-        return 1
-    manifest = json.loads(manifest_path.read_text())
-    mismatches = []
-    for rel, want in manifest["files"].items():
-        if want is None:
-            mismatches.append(f"{rel}: was missing at assembly")
-            continue
-        p = eng / rel
-        got = sha256_file(p) if p.exists() else None
-        if got != want:
-            mismatches.append(f"{rel}: digest drift {got} != {want}")
-    sig_file = eng / "signatures" / "bundle-attestation.sig"
-    if not sig_file.exists():
-        mismatches.append("signatures/bundle-attestation.sig missing")
-    print(json.dumps({"ok": not mismatches, "mismatches": mismatches}, indent=2))
-    return 0 if not mismatches else 1
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("assemble", "verify"):
-        s = sub.add_parser(name)
-        s.add_argument("--engagement", type=Path, required=True)
+    s = sub.add_parser("assemble")
+    s.add_argument("--engagement", type=Path, required=True)
     args = ap.parse_args(argv)
-    eng = args.engagement.resolve()
-    return assemble(eng) if args.cmd == "assemble" else verify(eng)
+    return assemble(args.engagement.resolve())
 
 
 if __name__ == "__main__":

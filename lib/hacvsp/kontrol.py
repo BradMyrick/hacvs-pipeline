@@ -55,7 +55,6 @@ LOGGED = re.compile(r"^WARNING \d{4}-\d{2}-\d{2} [\d:,]+ (?P<logger>\S+) - (?P<m
 EARLY = re.compile(r"^Terminating proof early because fail_fast is set: (?P<id>\S+)$")
 NOT_A_TEST = "is not prefixed with 'test', 'prove', or 'check'"
 # What Kontrol itself counts as a test. The rest is not reported as failing.
-TEST_PREFIXES = ("test", "prove", "check")
 
 
 def split_id(proof_id: str) -> dict:
@@ -244,8 +243,3 @@ def parse_build(text: str, name: str = "kontrol build log") -> str | None:
                 break
         return why.strip()[:300]
     return lines[-1][:300]
-
-
-def is_test(function: str) -> bool:
-    """Whether Kontrol reports this function as failing where it reverts."""
-    return function.startswith(TEST_PREFIXES)

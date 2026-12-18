@@ -81,16 +81,3 @@ def write(audit_path: Path, out_path: Path, slug: str) -> Path:
     out_path.write_text(render(from_audit(_read(audit_path), slug)))
     return out_path
 
-
-def write_if_possible(audit_path: Path, out_path: Path, slug: str) -> Path | None:
-    """import-legacy's step. A v0.1.0 engagement's audit is imported to be judged, not
-    refused at the door: when it gives no record (not JSON, a list missing, a finding
-    without what an id needs), none is written and this returns None. The gate then
-    refuses that audit for what it is, by name."""
-    try:
-        record = from_audit(_read(audit_path), slug)
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-    out_path = Path(out_path)
-    out_path.write_text(render(record))
-    return out_path

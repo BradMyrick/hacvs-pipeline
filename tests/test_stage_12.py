@@ -176,13 +176,6 @@ class BuildReader(unittest.TestCase):
         with self.assertRaisesRegex(EvidenceError, "wrote nothing"):
             kontrol.parse_build("")
 
-    def test_what_kontrol_counts_as_a_test(self):
-        self.assertTrue(kontrol.is_test("test_Proof_x"))
-        self.assertTrue(kontrol.is_test("prove_x"))
-        self.assertTrue(kontrol.is_test("check_x"))
-        self.assertFalse(kontrol.is_test("counter"))
-        self.assertFalse(kontrol.is_test("setUp"))
-
 
 DOC_TWO = ("# Kontrol vacuity\n\n## test_Proof_setThenRead\n\n`value` is the proof's argument.\n\n"
            "## test_Proof_staysBelow100\n\n`value` is the proof's argument.\n")

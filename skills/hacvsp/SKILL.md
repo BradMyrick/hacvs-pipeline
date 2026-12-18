@@ -78,7 +78,7 @@ hacvsp sign ratifications|signoff|bundle --engagement SLUG --wallet W [--account
 hacvsp logs N --engagement SLUG
 hacvsp doctor | verify | brand | gates | list
 hacvsp report --engagement SLUG           # AUDIT_REPORT.md draft
-hacvsp import-legacy --engagement SLUG [--stage N]
+hacvsp repin --engagement SLUG [--commit SHA]  # re-audit at a new commit: earlier verdicts superseded
 ```
 
 ### 5. Server / laptop workflow (overnight runs)

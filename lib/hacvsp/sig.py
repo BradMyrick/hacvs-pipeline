@@ -238,11 +238,6 @@ def cast_status(cast: str = "cast") -> tuple[str | None, str | None]:
     return found[1], None
 
 
-def cast_version(cast: str = "cast") -> str | None:
-    """The version `cast --version` prints, or None where cast cannot be used."""
-    return cast_status(cast)[0]
-
-
 def verify(payload: dict, address: str, signature: str, cast: str = "cast") -> tuple[bool, str]:
     """Whether `cast` says this address signed this typed data. (ok, why not, or how).
 

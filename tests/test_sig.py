@@ -433,8 +433,9 @@ class WithCast(unittest.TestCase):
     """The real `cast`. Every signature is Anvil's public test key's."""
 
     def setUp(self):
-        self.assertTrue(sig.cast_version(), "cast did not answer")
-        self.assertEqual(sig.cast_version(), sig.pinned_cast(), "another cast is on the PATH")
+        found, problem = sig.cast_status()
+        self.assertIsNotNone(found, problem)  # cast did not answer
+        self.assertEqual(found, sig.pinned_cast(), "another cast is on the PATH")
 
     def test_anvil_signs_and_cast_verifies_against_anvils_address(self):
         signature = anvil_sign(ratification())

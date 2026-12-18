@@ -260,21 +260,6 @@ def cmd_gate(args) -> None:
         raise SystemExit(1)
 
 
-def cmd_import_legacy(args) -> None:
-    eng_dir = eng_mod.path(args.engagement)
-    stages = [args.stage] if args.stage is not None else [s["order"] for s in spec.stages()]
-    for n in stages:
-        try:
-            meta = evidence.import_legacy(eng_dir, n)
-        except evidence.EvidenceError as exc:
-            die(f"import-legacy stage {n} failed: {exc}")
-        verdict = _gate_eval(eng_dir, n, meta["run_id"])
-        print(f"stage {n:02d} ({meta['run_id']}): {verdict['decision']} "
-              f"(failures={len(verdict.get('failures', []))}, dry_run={len(verdict.get('dry_run', []))})")
-        for fail_msg in verdict.get("failures", [])[:5]:
-            print(f"  - {fail_msg}")
-
-
 def cmd_status(args) -> None:
     if args.engagement:
         dirs = [eng_mod.path(args.engagement)]
@@ -558,12 +543,6 @@ def main(argv=None) -> None:
     sp.add_argument("--engagement", required=True)
     sp.add_argument("--commit", default=None)
     sp.set_defaults(fn=cmd_repin)
-
-    sp = sub.add_parser("import-legacy",
-                        help="import legacy artifacts/ into a DRY_RUN sealed run for parser checks")
-    sp.add_argument("--engagement", required=True)
-    sp.add_argument("--stage", type=int, default=None, choices=range(1, 15))
-    sp.set_defaults(fn=cmd_import_legacy)
 
     sp = sub.add_parser("fleet", help="all engagements + rollups (--json)")
     sp.add_argument("--json", action="store_true")

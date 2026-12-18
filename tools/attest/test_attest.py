@@ -42,7 +42,7 @@ def make_engagement(td: Path) -> Path:
 
 
 class TestAttest(unittest.TestCase):
-    def test_assemble_and_verify_header_commit_and_unsigned_banner(self):
+    def test_assemble_header_commit_and_unsigned_banner(self):
         with tempfile.TemporaryDirectory() as td:
             eng = make_engagement(Path(td))
             self.assertEqual(attest.assemble(eng), 0)
@@ -73,7 +73,6 @@ class TestAttest(unittest.TestCase):
                              [{"uri": "https://example.invalid/repo", "digest": {"sha1": "a" * 40}}])
             self.assertEqual(predicate["invocation"]["parameters"], {"commit": "a" * 40, "engagement": "demo"})
             self.assertNotIn("buildInvocationId", predicate["metadata"])  # not launched by hacvsp stage
-            self.assertEqual(attest.verify(eng), 1)  # signature absent
 
     def test_the_statement_follows_the_format_it_names_and_lists_the_stage_runs(self):
         """SLSA provenance v0.2 (https://slsa.dev/spec/v0.2/provenance) has these fields

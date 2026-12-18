@@ -39,6 +39,12 @@ methodology against the target repo: **$ARGUMENTS**
    (`hacvsp sign bundle --engagement <slug> --wallet ...`). Then show the published bundle
    and the `hacvsp report` summary.
 
+**Re-audit after a fix.** When the client pushes the fixes, do not open a second
+engagement: `hacvsp repin --engagement <slug> --commit <new-sha>` (with no `--commit`,
+the branch's upstream). It fetches and checks out the new commit in the engagement's
+clone, re-pins `engagement.json`, and appends a `superseded` record to the ledger, so no
+verdict at the old commit counts any more. Then run the tiers again from stage 1.
+
 Fail-closed discipline throughout: never mark a stage GO the ledger doesn't
 say is GO. If the user asks to skip a stage, record `--force` and say why in
 the final report.

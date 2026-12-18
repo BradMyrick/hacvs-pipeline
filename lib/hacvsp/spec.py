@@ -158,12 +158,6 @@ def solc_path(version: str) -> str:
     return f"/root/.svm/{version}/solc-{version}"
 
 
-def stage_slug(n: int) -> str:
-    """e.g. 1 -> '01-dependency-hygiene' (the directory name)."""
-    d = stage_dir(n)
-    return d.name
-
-
 AIWRANGLER_PACKAGE = "@kodr/aiwrangler"
 
 

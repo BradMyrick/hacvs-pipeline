@@ -153,11 +153,6 @@ class UiHandler(BaseHTTPRequestHandler):
                 return self._redirect(base + f"/review/{doc}",
                                       f"saved. missing sections: {warn}" if warn else "saved")
 
-            if parts[2] in ("signoff-ui", "signoff"):
-                return self._redirect(
-                    base + "/ratify",
-                    f"wallet sign-off runs in a terminal: hacvsp sign signoff --engagement {slug} --wallet ledger")
-
             if parts[2] == "stage" and len(parts) == 5 and parts[4] == "run":
                 n = int(parts[3])
                 actions.run_stage(slug, n, detach=f.get("detach") == "1")

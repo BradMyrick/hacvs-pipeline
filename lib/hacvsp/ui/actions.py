@@ -85,14 +85,6 @@ def save_review_doc(slug: str, doc: str, content: str) -> list[str]:
     return missing
 
 
-def do_signoff(slug: str, reviewer: str) -> dict:
-    """Retired: Stage 13 sign-off is an EIP-712 wallet signature made via `hacvsp sign signoff`."""
-    raise RuntimeError(
-        "dashboard ssh-keygen sign-off is retired; sign from the terminal with: "
-        f"hacvsp sign signoff --engagement {slug} --wallet ledger"
-    )
-
-
 def run_stage(slug: str, n: int, detach: bool = False) -> None:
     """Launch the exact CLI invocation, detached from the UI process."""
     cmd = [str(spec.REPO_ROOT / "bin" / "hacvsp"), "stage", str(n),
@@ -132,8 +124,3 @@ def save_workspace(slug: str, doc: str, sections: list[str]) -> list[str]:
     if not content.lstrip().startswith("#"):
         content = f"# {doc}\n\n{content}"
     return save_review_doc(slug, doc, content)
-
-
-def do_signoff_ui(slug: str, reviewer: str) -> dict:
-    """Retired: Stage 13 sign-off is an EIP-712 wallet signature made via `hacvsp sign signoff`."""
-    return do_signoff(slug, reviewer)
