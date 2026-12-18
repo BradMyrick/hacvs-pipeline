@@ -49,7 +49,13 @@ class TestAttest(unittest.TestCase):
             report_file, _, _ = signing.stage14_spec()
             report = (eng / report_file).read_text()
             self.assertIn("a" * 40, report.splitlines()[2])
-            self.assertIn("UNSIGNED", report)
+            # The published report states no status of its own: it is written before the
+            # signature exists. Until 2026-12-18 it said UNSIGNED for ever, signed or not.
+            # It names where its signature is and what verifies it.
+            self.assertNotIn("UNSIGNED", report)
+            self.assertNotIn("SIGNED (", report)
+            self.assertIn("signature: `signatures/bundle-attestation.sig`, verified by `hacvsp gate 14` "
+                          "against `review/REVIEWERS.json`", report.splitlines()[2])
             header = report.split("## Verification Methodology", 1)[0]
             self.assertIn("Auditor: **the auditor**", header)
             self.assertIn("kodr.pro smart contract audit pipeline", header)

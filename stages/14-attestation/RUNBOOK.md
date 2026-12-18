@@ -20,4 +20,6 @@
 `AUDIT_REPORT.md` · `artifacts/sbom.cyclonedx.json` · `artifacts/ACCESS_CONTROL_MATRIX.json` · `artifacts/EVENT_EMISSION_AUDIT.json` · `artifacts/kontrol-proofs.json` · `artifacts/mutation-report.json` · `artifacts/mythril-results.json` · `artifacts/provenance.intoto.jsonl` · `signatures/bundle-attestation.sig`
 
 ## Publishing
-The engagement directory (minus `target/`, `repo/`, `work/` and `.env`) is the audit bundle repository. `hacvsp report --engagement <slug>` regenerates an unsigned draft at `review/AUDIT_REPORT.draft.md` any time.
+The engagement directory (minus `target/`, `repo/`, `work/` and `.env`) is the audit bundle repository.
+
+The draft and the published report come from one renderer, `lib/hacvsp/report.py`. `hacvsp report --engagement <slug>` writes an unsigned draft at `review/AUDIT_REPORT.draft.md` at any time, then prints what the ledger records of the bundle's signature: Stage 14's latest verdict, and to run `hacvsp gate 14` to judge the bundle as it stands. The published `AUDIT_REPORT.md` names where its signature is and what verifies it. It states no status of its own, because it is written before the signature exists.

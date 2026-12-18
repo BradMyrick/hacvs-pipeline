@@ -2,7 +2,9 @@
 """HACVSP Attestation Engine: assemble and hash the evidence bundle.
 
 Subcommand:
-  assemble --engagement DIR   render report + bundle-manifest.json + provenance.intoto.jsonl
+  assemble --engagement DIR   write AUDIT_REPORT.md, bundle-manifest.json and the provenance
+                              statement into the engagement (lib/hacvsp/report.py renders
+                              the report; hacvsp report writes the same body as a draft)
 
 Verifying a bundle is `hacvsp gate 14`: it recomputes the manifest and verifies the wallet
 signature through cast. Nothing here does either.
@@ -31,172 +33,18 @@ def sha256_file(p: Path) -> str:
     return h.hexdigest()
 
 
-def _load_json_list(path: Path) -> tuple[list[dict], str | None]:
-    if not path.is_file():
-        return [], None
-    try:
-        data = json.loads(path.read_text())
-    except ValueError as exc:
-        return [], f"{path.name} unparseable: {exc}"
-    if not isinstance(data, list):
-        return [], f"{path.name} is not a JSON array"
-    bad = [i for i, e in enumerate(data) if not isinstance(e, dict)]
-    if bad:
-        return [], f"{path.name} has non-object entry at index {bad[0]}"
-    return data, None
-
-
 def assemble(eng: Path) -> int:
-    from hacvsp import governance, ledger as L, signing, spec as S  # noqa: E402
+    from hacvsp import engagement as eng_mod, ledger as L, report, signing, spec as S  # noqa: E402
 
     started = _now()
     led = L.load(eng)
-    overall, reasons = L.rollup_with_reasons(led)
-    meta = json.loads((eng / "engagement.json").read_text())
+    meta = eng_mod.load_meta(eng)
     commit = meta["target"]["commit"]
     report_file, _, required_files = signing.stage14_spec()
 
-    # ---- stage-by-stage table
-    rows = []
-    for s in S.stages():
-        v = L.latest(led, s["order"])
-        rows.append(
-            f"| {s['order']} | {s['stage']} | {s['cadence']} | "
-            f"{v['decision'] if v else 'PENDING'} | {s.get('gate', {}).get('criteria', '')} |"
-        )
-
-    # ---- suppressions inventory (governance/ first; both present is an explicit conflict)
-    supp_rows = ["| Tool | Rule ID | File:Lines | Justification | Reviewer | Commit |",
-                 "|---|---|---|---|---|---|"]
-    new_supp = eng / governance.SUPPRESSIONS
-    old_supp = eng / governance.LEGACY_SUPPRESSIONS
-    if new_supp.is_file() and old_supp.is_file():
-        supps, supp_err = [], f"conflict: both {governance.SUPPRESSIONS} and {governance.LEGACY_SUPPRESSIONS} exist"
-    else:
-        supp_path = new_supp if new_supp.is_file() else old_supp
-        supps, supp_err = _load_json_list(supp_path)
-    if supp_err:
-        supp_rows.append(f"| _{supp_err}_ | | | | | |")
-    elif supps:
-        for e in supps:
-            csha = e.get("commit") or e.get("git_commit_hash") or "?"
-            loc = e.get("line_range") or e.get("function") or e.get("package") or "?"
-            supp_rows.append(
-                f"| {e.get('tool', '?')} | {e.get('finding_id', '?')} "
-                f"| {e.get('file', '?')}:{loc} "
-                f"| {str(e.get('justification', '?'))[:70]} "
-                f"| {e.get('reviewer', '?')} | {str(csha)[:12]} |"
-            )
-    else:
-        supp_rows.append("| _none_ | | | | | |")
-
-    # ---- coverage and other exceptions inventory
-    exc_path = eng / governance.EXCEPTIONS
-    excs, exc_err = _load_json_list(exc_path)
-    if exc_err:
-        cov_text = f"_governance/EXCEPTIONS.json {exc_err}_"
-    elif excs:
-        exc_lines = ["| Kind | Tool | Finding ID | File | Locator | Justification | Reviewer |",
-                     "|---|---|---|---|---|---|---|"]
-        for e in excs:
-            loc = e.get("function") or e.get("line_range") or e.get("package") or "-"
-            exc_lines.append(
-                f"| {e.get('kind', '?')} | {e.get('tool', '?')} | {e.get('finding_id', '?')} "
-                f"| {e.get('file', '?')} | {loc} "
-                f"| {str(e.get('justification', '?'))[:70]} | {e.get('reviewer', '?')} |"
-            )
-        cov_text = "\n".join(exc_lines)
-    else:
-        cov_exc = eng / "target" / "COVERAGE_EXCEPTIONS.md"
-        cov_text = cov_exc.read_text()[:2000] if cov_exc.exists() else "_No exceptions._"
-
-    # ---- summary counts from ledger and governance (never hard-coded)
-    latest_verdicts = L.latest_map(led)
-    go_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "GO")
-    nogo_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "NO_GO")
-    dry_count = sum(1 for v in latest_verdicts.values() if v.get("decision") == "DRY_RUN")
-    pending_count = len(S.stages()) - len(latest_verdicts)
-
-    deploys = meta.get("deployment", {}).get("addresses", {})
-    if deploys:
-        dep_lines = []
-        for addr, info in deploys.items():
-            if isinstance(info, dict):
-                dep_lines.append(
-                    f"- `{addr}` -> `{info.get('name', '?')}` on `{info.get('chain', '?')}` "
-                    f"(bytecode match: `{info.get('bytecode_match', 'pending')}`)")
-            else:
-                dep_lines.append(f"- `{addr}` -> `{info}`")
-    else:
-        dep_lines = ["_No on-chain deployment recorded. This audit examines the "
-                     "source code at the commit above; deployed bytecode matching "
-                     "is pending deployment._"]
-
-    reviewer = meta.get("reviewer", {})
-    rev_name = reviewer.get("name", "the auditor")
-    rev_type = reviewer.get("type", "self-review")
-    rev_ai = reviewer.get("ai_assistance",
-                          "OpenCode assisted with drafting and triage; the auditor reviewed "
-                          "findings and signed with a wallet in review/REVIEWERS.json")
-
-    signed_bundle = (eng / "signatures" / "bundle-attestation.sig").is_file() \
-        and (eng / "signatures" / "bundle-attestation.eip712.json").is_file()
-    sig_status = ("SIGNED (wallet attestation present in signatures/bundle-attestation.*)"
-                  if signed_bundle else "UNSIGNED (draft; run `hacvsp sign bundle` to sign)")
-
-    pr_note = f" ({reasons['pr_commit_tier']})" if "pr_commit_tier" in reasons else ""
-    rel_note = f" ({reasons['release_gate_tier']})" if "release_gate_tier" in reasons else ""
-
-    report_body = "\n".join([
-        f"# {report_file}",
-        "",
-        f"_kodr.pro smart contract audit pipeline ({meta.get('spec_version', S.load_spec()['version'])}) "
-        f"| commit `{commit}` | {sig_status}_",
-        "",
-        "## Executive Summary & Target Commit",
-        "",
-        f"- Engagement: `{meta.get('name')}`",
-        f"- Target: `{meta['target']['repo']}` @ `{commit}`",
-        f"- Canonical source: `{meta.get('canonical_source', meta['target']['repo'])}`",
-        f"- Overall: PR tier **{overall['pr_commit_tier']}**{pr_note}, "
-        f"Release tier **{overall['release_gate_tier']}**{rel_note}",
-        f"- Auditor: **{rev_name}**",
-        f"- Review type: {rev_type}",
-        f"- Tooling and assistance: {rev_ai}",
-        f"- Attestation status: {sig_status}",
-        "",
-        "### Audit Summary Counts",
-        "",
-        "| Metric | Count |",
-        "|---|---|",
-        f"| Stages GO | {go_count} |",
-        f"| Stages NO_GO | {nogo_count} |",
-        f"| Stages DRY_RUN | {dry_count} |",
-        f"| Stages PENDING | {pending_count} |",
-        f"| Governance suppressions | {len(supps)} |",
-        f"| Governance exceptions | {len(excs)} |",
-        "",
-        "## Verification Methodology & Stage-by-Stage Results",
-        "",
-        "| # | Stage | Cadence | Verdict | Gate criteria (SPEC) |",
-        "|---|---|---|---|---|",
-        *rows,
-        "",
-        "## Active Suppressions & Exceptions Inventory",
-        "",
-        *supp_rows,
-        "",
-        "## Coverage Exceptions Audit",
-        "",
-        cov_text,
-        "",
-        "## On-Chain Deployment & Bytecode Verification Mapping",
-        "",
-        *dep_lines,
-        "",
-    ]) + "\n"
-    # The same bytes are written and digested as the statement's subject.
-    report_bytes = report_body.encode()
+    # The report, by the one renderer. The same bytes are written and digested as the
+    # statement's subject.
+    report_bytes = report.final(eng).encode()
     (eng / report_file).write_bytes(report_bytes)
 
     # ---- Provenance of the report: the statement signing.provenance_statement defines,

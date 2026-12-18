@@ -337,10 +337,18 @@ def cmd_logs(args) -> None:
 
 
 def cmd_report(args) -> None:
-    from .report import render_draft
-    eng_dir = eng_mod.path(args.engagement)
-    out = render_draft(eng_dir)
+    """`hacvsp report`: the unsigned draft, written from the ledger; then what the ledger
+    records of the bundle's signature."""
+    from . import report
+    try:
+        eng_dir = eng_mod.path(args.engagement)
+    except OSError as exc:
+        die(str(exc))
+        return
+    out = report.render_draft(eng_dir)
     print(f"==> draft rendered: {out}")
+    for line in report.bundle_status(eng_dir):
+        print(f"    {line}")
 
 
 def cmd_acks(args) -> None:
