@@ -24,6 +24,14 @@ GO = "GO"
 NO_GO = "NO_GO"
 DRY_RUN = "DRY_RUN"
 
+
+def named(items: list, show=None) -> str:
+    """`items` by their number and by their first three, each through `show`: the detail
+    of a failure that names what it found. Without `show`, each is its own text, cut
+    at 160 characters."""
+    first = show or (lambda item: str(item)[:160])
+    return f"{len(items)}: " + "; ".join(first(item) for item in items[:3])
+
 # Parsed errors that mean the evidence is not what the gate expected. A bug in an
 # evaluator lands here too, and fails the gate with its message rather than passing it.
 EVIDENCE_ERRORS = (ValueError, KeyError, TypeError, IndexError, AttributeError)

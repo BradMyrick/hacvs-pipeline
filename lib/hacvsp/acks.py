@@ -66,7 +66,7 @@ import subprocess
 from pathlib import Path
 
 from . import engagement as eng_mod, sig, signing, spec
-from .evidence import GIT_OPTIONAL_LOCKS, EvidenceError
+from .evidence import GIT_OPTIONAL_LOCKS, EvidenceError, is_count
 
 CONFIG = "aiwrangler.config.json"
 DEFAULT_LEDGER = ".aiwrangler/ledger.jsonl"
@@ -99,11 +99,12 @@ def _text(value, where: str, field: str, optional: bool = False):
     return value
 
 
-def _count(value, where: str, field: str):
-    """A number of files: a whole number, or None when the tool wrote none."""
+def _count_field(value, where: str, field: str):
+    """A number of files as a record's field: a whole number, or None when the tool
+    wrote none; anything else fails naming the field."""
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    if not is_count(value):
         _fail(where, f"{field} is {value!r}, not a count")
     return value
 
@@ -164,7 +165,7 @@ def _check(record: dict, where: str) -> dict:
         _fail(where, f"diffHash is {diff!r}")
     return {"kind": "check", "ts": record["ts"], "action": action, "diff_hash": diff,
             "files": _list(record.get("files"), where, "files", _file),
-            "examined": _count(record.get("examinedFiles"), where, "examinedFiles"),
+            "examined": _count_field(record.get("examinedFiles"), where, "examinedFiles"),
             "findings": _list(record.get("findings"), where, "findings", _finding),
             "reasons": _list(record.get("reasons"), where, "reasons", _entry),
             "overrides_active": _flag(record.get("overridesActive"), where, "overridesActive")}

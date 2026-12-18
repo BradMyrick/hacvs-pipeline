@@ -43,7 +43,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import spec
-from .evidence import EvidenceError
+from .evidence import EvidenceError, is_count
 
 REPO_ROOT = spec.REPO_ROOT
 REVIEWERS = REPO_ROOT / "review" / "REVIEWERS.json"
@@ -150,10 +150,6 @@ def commit32(commit: str) -> str:
     return "0x" + "0" * 24 + str(commit).lower()
 
 
-def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _hex32(value, name: str) -> str:
     if not isinstance(value, str) or not DIGEST.match(value):
         raise EvidenceError(f"{name} is {value!r}, not a bytes32 digest")
@@ -182,7 +178,7 @@ def typed_data(primary: str, message: dict) -> dict:
         if kind == "bytes32":
             value = _hex32(value, name)
         elif kind == "uint64":
-            if not _count(value):
+            if not is_count(value):
                 raise EvidenceError(f"{name} is {value!r}, not a count of seconds")
         elif not isinstance(value, str):
             raise EvidenceError(f"{name} is {value!r}, not a string")

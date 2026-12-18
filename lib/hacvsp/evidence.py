@@ -49,6 +49,14 @@ PROFILES = ("audit", "scan")
 MODES = ("enforce", "warn")
 
 
+def is_count(value) -> bool:
+    """A number of things, zero or more: an int that is not a bool and not negative.
+    One definition for the gates and for the signature fields. Until 2026-12-18 the
+    same three tests were written in seven places. A number above zero, printed as
+    text (a timeout, say), is another question, and a gate asks it by its own name."""
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
 class EvidenceError(Exception):
     """Missing, stale, unparseable or mismatched evidence."""
 

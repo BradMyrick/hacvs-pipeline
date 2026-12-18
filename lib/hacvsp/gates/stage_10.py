@@ -86,16 +86,12 @@ ECHIDNA_CONFIG = "echidna-config.yaml"
 FORGE_IN_SPEC = "Foundry Invariant Engine"
 
 
-def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def targets() -> tuple[int, int]:
     """(runs, depth) SPEC sets for the forge invariant engine."""
     for tool in spec.stage_by_order(10)["software"]:
         if tool.get("name") == FORGE_IN_SPEC:
             runs, depth = (tool.get("config") or {}).get("runs"), (tool.get("config") or {}).get("depth")
-            if _count(runs) and _count(depth) and runs > 0 and depth > 0:
+            if ev.is_count(runs) and ev.is_count(depth) and runs > 0 and depth > 0:
                 return runs, depth
             raise ev.EvidenceError(
                 f"SPEC.json stage 10 gives {FORGE_IN_SPEC} runs {runs!r} and depth {depth!r}")
@@ -118,7 +114,7 @@ def minimum_limit(engine: str) -> int:
     for tool in spec.stage_by_order(10)["software"]:
         if tool.get("name") == named:
             limit = (tool.get("config") or {}).get("testLimit")
-            if _count(limit) and limit > 0:
+            if ev.is_count(limit) and limit > 0:
                 return limit
             raise ev.EvidenceError(f"SPEC.json stage 10 gives {named} a test limit of {limit!r}")
     raise ev.EvidenceError(f"SPEC.json stage 10 lists no software named {named}")
@@ -224,7 +220,7 @@ def _asked_of_medusa(c: Collector, run: ev.Run):
         if not isinstance(fuzzing, dict) or not isinstance(compilation, dict):
             raise ev.EvidenceError(f"{MEDUSA_CONFIG} has no fuzzing and compilation objects")
         limit, targets = fuzzing.get("testLimit"), fuzzing.get("targetContracts")
-        if not _count(limit) or limit <= 0:
+        if not ev.is_count(limit) or limit <= 0:
             raise ev.EvidenceError(
                 f"{MEDUSA_CONFIG}: fuzzing.testLimit is {limit!r}, not a positive count")
         if not isinstance(targets, list) or not targets or any(

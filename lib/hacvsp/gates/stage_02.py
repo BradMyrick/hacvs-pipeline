@@ -83,7 +83,7 @@ def _sizes(run: ev.Run, held: set, source_dirs: tuple):
         if not isinstance(entry, dict):
             raise ev.EvidenceError("a contract entry is not an object")
         runtime, initcode = entry.get("runtime_bytes"), entry.get("initcode_bytes")
-        if not _count(runtime) or not _count(initcode):
+        if not ev.is_count(runtime) or not ev.is_count(initcode):
             raise ev.EvidenceError(f"{entry.get('artifact')}: runtime or initcode size is missing")
         name, source = entry.get("name"), entry.get("source")
         if not isinstance(name, str) or not name.strip() or not isinstance(source, str) or not source.strip():
@@ -120,10 +120,6 @@ def _sizes(run: ev.Run, held: set, source_dirs: tuple):
     return on_chain, bad
 
 
-def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def _built_twice(run: ev.Run):
     builds = run.json("builds.json")
     made = builds.get("builds")
@@ -131,7 +127,7 @@ def _built_twice(run: ev.Run):
         raise ev.EvidenceError(f"expected two builds {BUILDS}; got {sorted(made) if isinstance(made, dict) else made!r}")
     for name in BUILDS:
         entry = made[name]
-        if not isinstance(entry, dict) or not _count(entry.get("files")) or entry.get("files") == 0:
+        if not isinstance(entry, dict) or not ev.is_count(entry.get("files")) or entry.get("files") == 0:
             raise ev.EvidenceError(f"build {name} produced no files")
     return made
 

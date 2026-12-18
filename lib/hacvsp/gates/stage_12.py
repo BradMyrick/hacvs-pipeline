@@ -63,7 +63,7 @@ import re
 from .. import evidence as ev
 from .. import kontrol
 from .. import solast
-from ..gatecore import Collector
+from ..gatecore import Collector, named
 
 STAGE = 12
 BUILD_LOG, PROVE_LOG, PROVE_ERR = "kontrol-build.log", "kontrol-prove.log", "kontrol-prove.err"
@@ -76,10 +76,6 @@ PASSED, FAILED, PENDING = "PASSED", "FAILED", "PENDING"
 BUCKETS = ("passed", "failed", "errored", "timed_out")
 # A record that says PASSED with one of these above zero says something else too.
 OPEN = ("pending", "failing", "stuck", "refuted", "bounded")
-
-
-def _named(items: list) -> str:
-    return f"{len(items)}: " + "; ".join(str(item)[:160] for item in items[:3])
 
 
 def _build(c: Collector, run: ev.Run) -> None:
@@ -204,19 +200,19 @@ def _judge(c: Collector, run: ev.Run, log: dict, stderr: dict, wrong: list, kill
     undecided = [n for n, code in enumerate(exits, 1) if code == 1
                  and not any(r["status"] in (FAILED, PENDING) for r in selected_records)]
 
-    c.add("proofs.none_failed", not buckets["failed"], _named(buckets["failed"]))
+    c.add("proofs.none_failed", not buckets["failed"], named(buckets["failed"]))
     c.add("proofs.none_errored", not buckets["errored"],
           "; ".join(f"{name}: {why.get(name, '')}" for name in buckets["errored"][:3]))
     c.add("proofs.none_timed_out", not buckets["timed_out"],
           "; ".join(f"{name}: {why.get(name, '')}" for name in buckets["timed_out"][:3]))
     c.add("proofs.selected_failed", not others["failed"],
-          "a function the run selected is FAILED: " + _named(others["failed"]))
+          "a function the run selected is FAILED: " + named(others["failed"]))
     c.add("proofs.selected_ended", not others["errored"],
-          "a function the run selected has no sound record: " + _named(others["errored"]))
+          "a function the run selected has no sound record: " + named(others["errored"]))
     c.add("proofs.no_stale_record", not stale,
           "kontrol list holds a proof this run did not select, so its directory was not "
-          "empty: " + _named(stale))
-    c.add("proofs.set_up_passed", not bad_set_ups, "setUp did not pass: " + _named(bad_set_ups))
+          "empty: " + named(stale))
+    c.add("proofs.set_up_passed", not bad_set_ups, "setUp did not pass: " + named(bad_set_ups))
     c.add("prove.exits", not wrong and not undecided,
           "; ".join(wrong[:3] + [f"call {n} exited 1 and no selected proof is FAILED or PENDING"
                                  for n in undecided[:2]]))
@@ -236,7 +232,7 @@ def _vacuity(c: Collector, run: ev.Run, records: list, proofs: list, buckets: di
         text = c.eng_text(VACUITY_DOC)
         missing = [name for name in proofs if name in buckets["passed"]
                    and re.search(rf"(?<![\w$]){re.escape(name)}(?![\w$])", text) is None]
-        c.add("vacuity.doc", not missing, f"KONTROL_VACUITY.md does not name {_named(missing)}")
+        c.add("vacuity.doc", not missing, f"KONTROL_VACUITY.md does not name {named(missing)}")
         path = c.eng_path(VACUITY_DOC)
         c.note("vacuity_doc", {"path": VACUITY_DOC, "sha256": ev.sha256_file(path),
                                "bytes": path.stat().st_size})
@@ -245,7 +241,7 @@ def _vacuity(c: Collector, run: ev.Run, records: list, proofs: list, buckets: di
     if vacuous:
         c.add("vacuity.nodes", False,
               "nodes no state reaches, which the vacuity document has to account for: "
-              + _named(vacuous), blocking=False)
+              + named(vacuous), blocking=False)
 
 
 def evaluate(c: Collector, run: ev.Run) -> None:

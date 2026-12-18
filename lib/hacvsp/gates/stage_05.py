@@ -40,7 +40,7 @@ def _initializer(c: Collector, run: ev.Run) -> None:
     checked = init.get("checked")
     if not (c.is_list("initializer.issues", issues)
             and c.is_list("initializer.initializable", initializable)
-            and c.check("initializer.checked", lambda: _count(checked))):
+            and c.check("initializer.checked", lambda: _checked(checked))):
         return
     if initializable:
         c.add("initializer.lock", checked > 0 and not issues,
@@ -52,8 +52,9 @@ def _initializer(c: Collector, run: ev.Run) -> None:
     c.note("initializer_checked", checked)
 
 
-def _count(value) -> bool:
-    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+def _checked(value) -> bool:
+    """For `c.check`: a whole number, or the check fails saying what it read."""
+    if not ev.is_count(value):
         raise ev.EvidenceError(f"checked count is {value!r}")
     return True
 
@@ -165,7 +166,7 @@ def _selectors(c: Collector, run: ev.Run) -> None:
     collisions = selectors.get("collisions")
     scanned = selectors.get("contracts_scanned")
     if not (c.is_list("selectors.collisions", collisions)
-            and c.check("selectors.scanned", lambda: _count(scanned))):
+            and c.check("selectors.scanned", lambda: _checked(scanned))):
         return
     detail = "; ".join(str(x) for x in collisions[:3])
     if _is_diamond(run.eng):

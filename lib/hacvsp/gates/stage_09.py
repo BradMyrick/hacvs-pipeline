@@ -86,10 +86,6 @@ def stable_id(mutant: dict) -> str:
     return hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:16]
 
 
-def _count(value) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
-
-
 def kill_rate(killed: int, runnable: int) -> float:
     """Killed over runnable, in percent. For display."""
     return round(100.0 * killed / runnable, 2) if runnable else 0.0
@@ -132,7 +128,7 @@ def _results(run: ev.Run) -> list[dict]:
 
 def _fact_problem(record: dict) -> str:
     """Why what a record says forge reported is not something forge reports."""
-    if not _count(record["passed"]):
+    if not ev.is_count(record["passed"]):
         return f"passed is {record['passed']!r}, not a count"
     failing = record["failing"]
     if (not isinstance(failing, list)
@@ -217,7 +213,7 @@ def evaluate(c: Collector, run: ev.Run) -> None:
     limit = (run.meta.get("params") or {}).get("mutation_limit")
 
     def recorded() -> bool:
-        if not _count(limit):
+        if not ev.is_count(limit):
             raise ev.EvidenceError(f"params.mutation_limit is {limit!r}, not a count")
         return True
 

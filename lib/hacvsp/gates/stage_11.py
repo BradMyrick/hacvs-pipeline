@@ -78,7 +78,7 @@ from .. import solast
 from .. import spec
 # Stage 7's rule for which files are the protocol's own, used as it stands.
 from .stage_07 import DEFAULT_SOURCE_DIRS, _protocol
-from ..gatecore import Collector, compilers_of
+from ..gatecore import Collector, compilers_of, named
 
 STAGE = 11
 SPEC_SMT = "solc SMTChecker"
@@ -127,7 +127,8 @@ def _value(flags: list[str], option: str) -> str:
     return flags[flags.index(option) + 1]
 
 
-def _count(text: str) -> bool:
+def _positive_number(text: str) -> bool:
+    """A whole number above zero, printed as text: what a tool was given for a timeout."""
     return isinstance(text, str) and text.isdigit() and int(text) > 0
 
 
@@ -135,7 +136,7 @@ def smt_target() -> tuple[str, list[str], int]:
     """(engine, targets, solver timeout in ms) SPEC sets for solc's SMTChecker."""
     flags = _spec_flags(SPEC_SMT)
     timeout = _value(flags, "--model-checker-timeout")
-    if not _count(timeout):
+    if not _positive_number(timeout):
         raise ev.EvidenceError(f"SPEC.json stage {STAGE} gives --model-checker-timeout {timeout!r}")
     return (_value(flags, "--model-checker-engine"),
             _value(flags, "--model-checker-targets").split(","), int(timeout))
@@ -147,7 +148,7 @@ def mythril_target() -> tuple[int, int, str]:
     if "analyze" not in flags:
         raise ev.EvidenceError(f"SPEC.json stage {STAGE} does not have Mythril run analyze")
     execution, solver = _value(flags, "--execution-timeout"), _value(flags, "--solver-timeout")
-    if not (_count(execution) and _count(solver)):
+    if not (_positive_number(execution) and _positive_number(solver)):
         raise ev.EvidenceError(f"SPEC.json stage {STAGE} gives Mythril an execution timeout of "
                                f"{execution!r} and a solver timeout of {solver!r}")
     return int(execution), int(solver), _value(flags, "--strategy")
@@ -176,10 +177,6 @@ def _tolerated(c: Collector, tool: str, id: str, record: dict) -> bool:
 
 def _first(message: str) -> str:
     return (message.splitlines() or [""])[0][:160]
-
-
-def _named(items: list, show) -> str:
-    return f"{len(items)}: " + "; ".join(show(item) for item in items[:3])
 
 
 def _excepted(c: Collector, run: ev.Run, items: list[dict]) -> list[dict]:
@@ -300,14 +297,14 @@ def _smt(c: Collector, run: ev.Run, files: list[str], entries, ratified: bool, c
         governance.covers(e, tool=SMT_TOOL, finding_id=f"{v['engine']}: {v['what']}",
                           file=v["file"], line_range=str(v["line"])) for e in entries))]
     c.add("smt.violations", not uncovered,
-          _named(uncovered, lambda v: f"{v['file']}:{v['line']} {v['engine']}: {v['what']}"))
+          named(uncovered, lambda v: f"{v['file']}:{v['line']} {v['engine']}: {v['what']}"))
     if imported:
         c.add("smt.imported", False,
-              _named(imported, lambda v: f"{v['file']}:{v['line']} {v['engine']}: {v['what']}")
+              named(imported, lambda v: f"{v['file']}:{v['line']} {v['engine']}: {v['what']}")
               + ". These are in files the protocol imports", blocking=False)
     if unfinished:
         # A run that did not finish counts as failed, and nothing excuses it.
-        c.add("smt.finished", not unfinished, _named(unfinished, lambda i: f"{i['file']}: {i['what']}"))
+        c.add("smt.finished", not unfinished, named(unfinished, lambda i: f"{i['file']}: {i['what']}"))
     c.note("smtchecker", {"files": len(files), "evaluated": evaluated, "violations": len(violations),
                           "in_imported_files": len(imported),
                           "did_not_finish": [i["file"] for i in unfinished]})
@@ -356,9 +353,9 @@ def _hevm(c: Collector, run: ev.Run, proofs: list[str]) -> None:
     c.add("hevm.announced", bool(announced) and counted == len(announced),
           f"hevm said it would check {counted} function(s) and announced {len(announced)}")
     c.add("hevm.none_failed", not report["failed"],
-          _named(report["failed"], lambda n: f"{n}, {report['counterexamples'].get(n, 'no counterexample line')}"))
+          named(report["failed"], lambda n: f"{n}, {report['counterexamples'].get(n, 'no counterexample line')}"))
     c.add("hevm.finished", not report["warnings"],
-          _named(report["warnings"], lambda w: w.replace("\n", " ")[:200]))
+          named(report["warnings"], lambda w: w.replace("\n", " ")[:200]))
     c.note("hevm", {"corpus": proofs, "announced": announced, "passed": report["passed"],
                     "failed": report["failed"], "warnings": len(report["warnings"])})
 
@@ -382,7 +379,7 @@ def _command_wrongly(argv: list[str], file: str, execution: int, solver: int, st
             wrong.append(f"{flag} is {options.get(flag)!r}, and this gate reads {want!r}")
     for flag, least in (("--execution-timeout", execution), ("--solver-timeout", solver)):
         value = options.get(flag)
-        if not (_count(value) and int(value) >= least):
+        if not (_positive_number(value) and int(value) >= least):
             wrong.append(f"{flag} is {value!r}, and SPEC asks for at least {least}")
     if options.get("--solv") != compiler:
         wrong.append(f"--solv is {options.get('--solv')!r}, and the build was made with {compiler}")
@@ -438,14 +435,14 @@ def _mythril(c: Collector, run: ev.Run, files: list[str], entries, ratified: boo
     # A file Mythril could not analyze passes only through an exception that names it.
     still = _excepted(c, run, errored) if errored else []
     c.add("mythril.analyzed", not still,
-          _named(still, lambda i: f"{i['file']}: {i['what']}"),
+          named(still, lambda i: f"{i['file']}: {i['what']}"),
           passed=f"{analyzed} file(s) analyzed" + (f", {len(errored)} excepted" if errored and not still else ""))
     # SPEC asks for zero unmitigated issues. Each one blocks unless a suppression covers it.
     uncovered = [i for i in issues if not (ratified and any(
         governance.covers(e, tool=MYTHRIL_TOOL, finding_id=i["id"], file=i["file"],
                           function=i["function"], line_range=str(i["line"])) for e in entries))]
     c.add("mythril.issues", not uncovered,
-          _named(uncovered, lambda i: f"{i['file']}:{i['line']} {i['id']} ({i['severity']}) "
+          named(uncovered, lambda i: f"{i['file']}:{i['line']} {i['id']} ({i['severity']}) "
                                       f"in {i['contract']}.{i['function']}"))
     c.note("mythril", {"files": len(files), "analyzed": analyzed, "unsuppressed": len(uncovered),
                        "not_analyzed": [i["file"] for i in errored], "did_not_finish": unfinished})
