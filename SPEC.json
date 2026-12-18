@@ -34,7 +34,7 @@
     ]
   },
   "toolchain_environment": {
-    "hermetic_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env; hacvsp doctor verifies every pin fail-closed before any stage is permitted to run.",
+    "pinned_runtime": "Pinned Docker image digests. All stages execute inside containers whose base images and tool artifacts are digest/sha256-pinned in docker/pins.env, and hacvsp doctor verifies every pin fail-closed before any stage is permitted to run. Every stage but Stage 1 (the Trivy database, npm audit) and Stage 7 (the fork RPC) runs with no network; tests/test_isolation.py holds the compose file to it.",
     "pinned_tool_versions": {
       "solc": ["0.8.38", "0.8.39", "0.9.0"],
       "z3": "5.5.0",
@@ -382,7 +382,7 @@
       "order": 8,
       "stage": "access_control_and_privilege_matrix_validation",
       "cadence": "release_gate_tier",
-      "objective": "Generate and mathematically enforce an exhaustive Access Control Matrix mapping roles to external/public state transitions.",
+      "objective": "Generate an Access Control Matrix from the build's ASTs, listing every public and external function with the roles allowed to call it, and run the repository's access-control assertion suite.",
       "software": [
         {
           "name": "Access Matrix Extractor",

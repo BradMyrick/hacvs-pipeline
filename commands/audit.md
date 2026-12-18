@@ -35,9 +35,9 @@ methodology against the target repo: **$ARGUMENTS**
    `hacvsp logs N` / `hacvsp status`.
 8. **Stage 13:** draft THREAT_MODEL.md / SPEC_AUDIT.md / the diff triage,
    present to the user for adversarial review, then drive `/hacvsp-signoff`.
-9. **Stage 14:** `hacvsp stage 14 --engagement <slug>` (requires COSIGN_KEY in
-   the engagement .env), then show the published bundle and
-   `hacvsp report` summary.
+9. **Stage 14:** `hacvsp stage 14 --engagement <slug>`, then the auditor signs the bundle
+   (`hacvsp sign bundle --engagement <slug> --wallet ...`). Then show the published bundle
+   and the `hacvsp report` summary.
 
 Fail-closed discipline throughout: never mark a stage GO the ledger doesn't
 say is GO. If the user asks to skip a stage, record `--force` and say why in

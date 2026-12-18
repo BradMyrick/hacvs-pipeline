@@ -1,3 +1,4 @@
+import hashlib
 import json
 import sys
 import tempfile
@@ -57,6 +58,13 @@ class TestAttest(unittest.TestCase):
             self.assertEqual(manifest["missing"], [])
             prov = (eng / "artifacts" / "provenance.intoto.jsonl").read_text().strip()
             self.assertIn("in-toto.io/Statement", prov)
+            # The statement's subject is the report it is about. Until 2026-12-18 it was a
+            # hash of the engagement's name and the commit, which named no artifact.
+            statement = json.loads(prov.splitlines()[-1])
+            report = (eng / report_file).read_text()
+            self.assertEqual(statement["subject"],
+                             [{"name": "demo", "digest": {"sha256": hashlib.sha256(report.encode()).hexdigest()}}])
+            self.assertEqual(statement["predicate"]["parameters"]["commit"], "a" * 40)
             self.assertEqual(attest.verify(eng), 1)  # signature absent
 
     def test_no_client_specific_strings_in_drafts(self):

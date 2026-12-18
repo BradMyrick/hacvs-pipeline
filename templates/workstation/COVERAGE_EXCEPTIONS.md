@@ -11,7 +11,7 @@
 
 <!--
 Template row:
-| src/X.sol | branch | 92.3 | Defensive panic catch unreachable without ... | <sha> | <cosign sig over entry> |
+| src/X.sol | branch | 92.3 | Defensive panic catch unreachable without ... | <sha> | <reviewer, ratified at Stage 13> |
 -->
 
 ## Reviewer-Signature

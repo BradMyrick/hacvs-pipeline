@@ -187,11 +187,12 @@ def assemble(eng: Path) -> int:
     ]) + "\n"
     (eng / report_file).write_text(report_body)
 
-    # ---- SLSA provenance statement bound to target commit
+    # ---- Provenance of the report: an in-toto statement whose subject is the report
+    # just written, built by this pipeline from the source at the pinned commit. Until
+    # 2026-12-18 the subject was a hash of the engagement's name and the commit, which
+    # named no artifact.
     gha = Path("/github/workspace").exists()
-    prov_digest = hashlib.sha256(
-        json.dumps({"eng": meta.get("name"), "commit": commit}, sort_keys=True).encode()
-    ).hexdigest()
+    prov_digest = hashlib.sha256(report_body.encode()).hexdigest()
     prov = {
         "_type": "https://in-toto.io/Statement/v0.1",
         "subject": [{"name": meta.get("name"), "digest": {"sha256": prov_digest}}],
